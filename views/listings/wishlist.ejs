@@ -1,0 +1,24 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const _wish = new Set((typeof wishIds !== 'undefined' && Array.isArray(wishIds)) ? wishIds : []);
+  const _list = (typeof listings !== 'undefined' && Array.isArray(listings)) ? listings : [];
+  const _total = (typeof total !== 'undefined') ? Number(total) || 0 : _list.length;
+%>
+<div class="ix">
+  <div class="sx-pagehead">
+    <h1>Your wishlist</h1>
+    <p><%= _total %> saved stay<%= _total === 1 ? '' : 's' %></p>
+  </div>
+  <% if (_list.length) { %>
+    <div class="lc-grid">
+      <% _list.forEach(l => { %><%- include('../includes/listing-card', { l, wished: true, nextPath: '/wishlist' }) %><% }) %>
+    </div>
+  <% } else { %>
+    <div class="sx-empty">
+      <i class="fa-regular fa-heart"></i>
+      <strong>Nothing saved yet</strong>
+      <span>Tap the heart on any stay to keep it here for later.</span>
+      <a class="sx-btn" href="/listings">Explore stays</a>
+    </div>
+  <% } %>
+</div>

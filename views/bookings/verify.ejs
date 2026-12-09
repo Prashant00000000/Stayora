@@ -1,0 +1,30 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap vf">
+  <% if (!info) { %>
+    <div class="ap-card vf-card vf-bad">
+      <span class="vf-ico"><i class="fa-solid fa-circle-xmark"></i></span>
+      <h1>Booking not found</h1>
+      <p class="ap-mute">This QR code or link isn't valid. Ask the guest to open the booking in their Stayora account.</p>
+    </div>
+  <% } else {
+       const good = ['confirmed', 'checked_in', 'completed'].includes(info.stage);
+       const st = STAGES[info.stage] || { label: info.stage, cls: 'done' }; %>
+    <div class="ap-card vf-card <%= good ? 'vf-ok' : 'vf-bad' %>">
+      <span class="vf-ico"><i class="fa-solid <%= good ? 'fa-circle-check' : 'fa-circle-xmark' %>"></i></span>
+      <h1><%= good ? 'Valid booking' : 'Not a valid booking' %></h1>
+      <span class="chip lg <%= st.cls %>"><%= st.label %></span>
+      <dl class="vf-facts">
+        <div><dt>Code</dt><dd><%= info.code %></dd></div>
+        <div><dt>Stay</dt><dd><%= info.title %><small><%= info.location %></small></dd></div>
+        <div><dt>Dates</dt><dd><%= fmtDate(info.checkIn) %> to <%= fmtDate(info.checkOut) %><small><%= info.nights %> night<%= info.nights > 1 ? 's' : '' %> · <%= info.guests %> guest<%= info.guests > 1 ? 's' : '' %></small></dd></div>
+        <div><dt>Guest</dt><dd><%= info.guestFirst %></dd></div>
+        <% if (info.checkedInAt) { %><div><dt>Checked in</dt><dd><%= fmtDateTime(info.checkedInAt) %></dd></div><% } %>
+      </dl>
+      <% if (info.isHost && info.stage === 'confirmed') { %>
+        <a class="sx-btn" href="/bookings/<%= info.id %>"><i class="fa-solid fa-key"></i> Open to check in guest</a>
+      <% } else if (!currentUser) { %>
+        <p class="ap-mute">Host? <a href="/login?next=<%= encodeURIComponent('/host') %>">Log in</a> to check this guest in.</p>
+      <% } %>
+    </div>
+  <% } %>
+</div>

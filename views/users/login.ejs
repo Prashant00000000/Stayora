@@ -1,0 +1,50 @@
+<% layout('layouts/boilerplate') %>
+<div class="sa-wrap">
+  <div class="sa-card">
+    <div class="sa-logo"><i class="fa-solid fa-house-chimney"></i> Stayora</div>
+    <h1 class="sa-title">Welcome back</h1>
+    <p class="sa-sub">Log in to review stays and manage your listings.</p>
+
+    <p class="sa-err" id="saErr" role="alert" <%- (typeof error !== 'undefined' && error) ? '' : 'hidden' %>><%= (typeof error !== 'undefined' && error) ? error : '' %></p>
+
+    <form method="POST" action="/login" id="saForm" novalidate>
+      <div class="sa-field">
+        <input type="text" id="saUser" name="username" placeholder=" " maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" required
+               value="<%= (typeof values !== 'undefined' && values && values.username) || '' %>">
+        <label for="saUser">Username</label>
+      </div>
+
+      <div class="sa-field">
+        <input type="password" id="saPass" name="password" placeholder=" " maxlength="128" autocomplete="current-password" required>
+        <label for="saPass">Password</label>
+        <button type="button" class="sa-eye" id="saEye" aria-label="Show password"><i class="fa-regular fa-eye"></i></button>
+      </div>
+      <p class="sa-forgot"><a href="/forgot">Forgot password?</a></p>
+
+      <button type="submit" class="sa-btn" id="saBtn">Log in</button>
+    </form>
+
+    <p class="sa-alt">New to Stayora? <a href="/signup">Create an account</a></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var f = document.getElementById("saForm"), err = document.getElementById("saErr"), btn = document.getElementById("saBtn");
+  var pass = document.getElementById("saPass"), eye = document.getElementById("saEye");
+  eye.addEventListener("click", function () {
+    var show = pass.type === "password";
+    pass.type = show ? "text" : "password";
+    eye.innerHTML = show ? '<i class="fa-regular fa-eye-slash"></i>' : '<i class="fa-regular fa-eye"></i>';
+    eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  });
+  f.addEventListener("submit", function (e) {
+    var msg = "";
+    if (!f.username.value.trim()) msg = "Enter your username";
+    else if (!pass.value) msg = "Enter your password";
+    if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
+    btn.disabled = true; btn.textContent = "Logging in…";
+  });
+  window.addEventListener("pageshow", function () { btn.disabled = false; btn.textContent = "Log in"; });
+})();
+</script>

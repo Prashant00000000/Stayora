@@ -1,0 +1,109 @@
+// Listing page par booking widget: date range calendar (booked dates cut ke dikhti hain), live price, "kitni raatein khaali hain".
+(function () {
+  "use strict";
+  var root = document.getElementById("bw");
+  if (!root || !window.flatpickr) return;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var LID = root.dataset.id, AUTH = root.dataset.auth === "1";
+  var inr = function (n) { return "₹" + Math.round(n).toLocaleString("en-IN"); };
+  var ISO = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+  var form = $("bwForm"), go = $("bwGo"), goTxt = $("bwGoTxt"), msg = $("bwMsg"), slots = $("bwSlots"), brk = $("bwBreak");
+  var inEl = $("bwIn"), outEl = $("bwOut"), inTxt = $("bwInTxt"), outTxt = $("bwOutTxt"), guests = $("bwGuests"), pick = $("bwDates");
+  var booked = {}, ready = false, quoteSeq = 0, fp = null, valid = false;
+
+  function say(text, ok) { msg.hidden = !text; msg.textContent = text || ""; msg.className = "bw-msg" + (ok ? " ok" : ""); }
+  function setBtn(enabled, text) { go.disabled = !enabled; goTxt.textContent = text; }
+  function reset() { valid = false; brk.hidden = true; setBtn(false, "Select dates"); }
+
+  // Raat-wise check: check-in se checkout se PEHLE tak koi raat booked na ho (checkout wala din free hota hai)
+  function rangeFree(start, end) {
+    for (var d = new Date(start); d < end; d.setDate(d.getDate() + 1)) { if (booked[ISO(d)]) return false; }
+    return true;
+  }
+
+  function freeNightsIn(year, month, today) {
+    var n = 0, last = new Date(year, month + 1, 0).getDate();
+    for (var day = 1; day <= last; day++) {
+      var d = new Date(year, month, day);
+      if (ISO(d) < today) continue;
+      if (!booked[ISO(d)]) n++;
+    }
+    return n;
+  }
+
+  function updateSlots(inst, today) {
+    if (!ready) return;
+    var y = inst.currentYear, m = inst.currentMonth, left = freeNightsIn(y, m, today);
+    var upto = new Date(y, m + 1, 0).getDate();
+    slots.innerHTML = left === 0
+      ? '<i class="fa-solid fa-circle-xmark"></i> Fully booked in ' + MONTHS[m]
+      : '<i class="fa-solid fa-circle-check"></i> ' + left + ' of ' + upto + ' nights open in ' + MONTHS[m];
+    slots.className = "bw-slots " + (left === 0 ? "bad" : left <= 5 ? "low" : "ok");
+  }
+
+  function quote() {
+    if (!outEl.value || !inEl.value) return;
+    var my = ++quoteSeq;
+    setBtn(false, "Checking…");
+    fetch("/listings/" + encodeURIComponent(LID) + "/quote?checkIn=" + inEl.value + "&checkOut=" + outEl.value + "&guests=" + guests.value, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (q) {
+        if (my !== quoteSeq) return;
+        if (!q.ok) { say(q.message, false); reset(); return; }
+        if (!q.available) { say("Those dates just got booked. Please pick other dates.", false); reset(); return; }
+        say("");
+        $("bwCalc").textContent = inr(q.pricePerNight) + " × " + q.nights + " night" + (q.nights > 1 ? "s" : "");
+        $("bwBase").textContent = inr(q.subtotal); $("bwFee").textContent = inr(q.serviceFee);
+        $("bwTaxL").textContent = "GST (" + Math.round(q.taxRate * 100) + "%)"; $("bwTax").textContent = inr(q.tax); $("bwTotal").textContent = inr(q.total);
+        brk.hidden = false; valid = true;
+        setBtn(true, AUTH ? "Reserve" : "Log in to reserve");
+      })
+      .catch(function () { if (my === quoteSeq) { say("Couldn't check the price. Please try again.", false); reset(); } });
+  }
+
+  function onPick(sel) {
+    reset(); say("");
+    if (sel.length === 0) { inEl.value = outEl.value = ""; inTxt.textContent = outTxt.textContent = "Add date"; return; }
+    var a = sel[0], b = sel[1];
+    inEl.value = ISO(a); inTxt.textContent = a.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    if (!b) { outEl.value = ""; outTxt.textContent = "Add date"; return; }
+    outEl.value = ISO(b); outTxt.textContent = b.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    if (!rangeFree(a, b)) { say("Some nights in this range are already booked. Please pick other dates.", false); return; }
+    quote();
+  }
+
+  function init(data) {
+    (data.unavailable || []).forEach(function (d) { booked[d] = 1; });
+    ready = true;
+    fp = flatpickr($("bwRange"), {
+      mode: "range", minDate: data.today, maxDate: data.maxDate, showMonths: window.innerWidth > 760 ? 2 : 1,
+      dateFormat: "Y-m-d", disableMobile: true, positionElement: pick, static: false, animate: true,
+      onReady: function (sel, str, inst) { updateSlots(inst, data.today); },
+      onMonthChange: function (sel, str, inst) { updateSlots(inst, data.today); },
+      onYearChange: function (sel, str, inst) { updateSlots(inst, data.today); },
+      onDayCreate: function (a, b, inst, el) {
+        var d = el.dateObj; if (!d) return;
+        if (booked[ISO(d)]) { el.classList.add("bw-booked"); el.title = "Booked"; }
+      },
+      onChange: function (sel) { onPick(sel); }
+    });
+    pick.addEventListener("click", function () { fp.open(); });
+  }
+
+  fetch("/listings/" + encodeURIComponent(LID) + "/availability", { credentials: "same-origin", headers: { Accept: "application/json" } })
+    .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(init)
+    .catch(function () { say("Couldn't load the calendar. Please refresh the page.", false); });
+
+  guests.addEventListener("change", function () { if (inEl.value && outEl.value) quote(); });
+
+  form.addEventListener("submit", function (e) {
+    if (!AUTH) { e.preventDefault(); location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
+    if (!valid) { e.preventDefault(); say("Please choose your dates first.", false); return; }
+    go.disabled = true; goTxt.textContent = "Holding your dates…";
+  });
+  window.addEventListener("pageshow", function () { if (valid) setBtn(true, AUTH ? "Reserve" : "Log in to reserve"); });
+})();

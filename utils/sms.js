@@ -1,0 +1,60 @@
+// SMS / OTP bhejna.
+//
+// .env mein ek provider chuno:
+//   SMS_PROVIDER=twilio     TWILIO_SID=...  TWILIO_TOKEN=...  TWILIO_FROM=+1xxxxxxxxxx
+//   SMS_PROVIDER=msg91      MSG91_AUTHKEY=...  MSG91_TEMPLATE_ID=...      (India, DLT template chahiye)
+//   (kuch bhi set nahi) ->  console mode: OTP terminal mein print hota hai
+//
+// Node 18+ ka built-in fetch use hota hai, koi extra package nahi.
+const provider = () => (process.env.SMS_PROVIDER || "console").toLowerCase();
+const isProd = process.env.NODE_ENV === "production";
+
+// number = "+919876543210" (E.164)
+async function sendSms(number, text, meta = {}) {
+    const p = provider();
+    try {
+        if (p === "twilio") {
+            const sid = process.env.TWILIO_SID, token = process.env.TWILIO_TOKEN;
+            const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+                method: "POST",
+                headers: { Authorization: "Basic " + Buffer.from(`${sid}:${token}`).toString("base64"), "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({ To: number, From: process.env.TWILIO_FROM, Body: text }),
+                signal: AbortSignal.timeout(8000)
+            });
+            if (!r.ok) throw new Error("Twilio " + r.status);
+            return { ok: true, dev: false };
+        }
+        if (p === "msg91") {
+            // MSG91 OTP API: template mein ##OTP## variable hona chahiye
+            const mobile = number.replace(/^\+/, "");
+            const r = await fetch(`https://control.msg91.com/api/v5/otp?template_id=${encodeURIComponent(process.env.MSG91_TEMPLATE_ID)}&mobile=${encodeURIComponent(mobile)}&otp=${encodeURIComponent(meta.otp || "")}`, {
+                method: "POST",
+                headers: { authkey: process.env.MSG91_AUTHKEY, "Content-Type": "application/json" },
+                body: "{}",
+                signal: AbortSignal.timeout(8000)
+            });
+            if (!r.ok) throw new Error("MSG91 " + r.status);
+            return { ok: true, dev: false };
+        }
+    } catch (e) {
+        console.error("[sms] bhejne mein error:", e.message);
+        return { ok: false, error: e.message };
+    }
+    // console mode
+    console.log(`\n[sms:console] To: ${number}\n  ${text}\n`);
+    return { ok: true, dev: true };
+}
+
+// "9876543210", "+91 98765 43210", "09876543210" sab ko "+919876543210" banata hai. Galat ho to null.
+function normalizePhone(input) {
+    if (typeof input !== "string") return null;
+    let s = input.replace(/[\s\-().]/g, "");
+    if (/^0\d{10}$/.test(s)) s = s.slice(1);
+    if (/^\d{10}$/.test(s)) s = "+91" + s;
+    if (/^91\d{10}$/.test(s)) s = "+" + s;
+    if (!/^\+[1-9]\d{9,14}$/.test(s)) return null;
+    if (s.startsWith("+91") && !/^\+91[6-9]\d{9}$/.test(s)) return null;   // Indian mobile 6-9 se shuru hota hai
+    return s;
+}
+
+module.exports = { sendSms, normalizePhone, smsDevMode: () => provider() === "console" && !isProd };

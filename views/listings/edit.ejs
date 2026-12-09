@@ -1,0 +1,2 @@
+<% layout('layouts/boilerplate') %>
+<%- include('../includes/listing-form', { L: listing, action: '/listings/' + listing._id + '?_method=PUT', isEdit: true }) %>

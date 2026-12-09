@@ -1,0 +1,32 @@
+<% layout('layouts/boilerplate') %>
+<div class="sa-wrap">
+  <div class="sa-card">
+    <div class="sa-logo"><i class="fa-solid fa-house-chimney"></i> Stayora</div>
+    <h1 class="sa-title">Forgot your password?</h1>
+
+    <% if (sent) { %>
+      <div class="ap-note ap-note-ok" role="status">
+        <i class="fa-solid fa-envelope-circle-check"></i>
+        <div>
+          <strong>Check your inbox</strong>
+          <p>If an account exists for <b><%= email %></b>, we have sent a link to reset your password. It works for 1 hour.</p>
+        </div>
+      </div>
+      <% if (devLink) { %>
+        <div class="ap-dev"><b>Dev mode</b> (no email server set up): <a href="<%= devLink %>">open the reset link</a></div>
+      <% } %>
+      <p class="sa-alt"><a href="/login">Back to log in</a></p>
+    <% } else { %>
+      <p class="sa-sub">Enter your email and we will send you a link to choose a new password.</p>
+      <p class="sa-err" role="alert" <%- error ? '' : 'hidden' %>><%= error || '' %></p>
+      <form method="POST" action="/forgot" novalidate>
+        <div class="sa-field">
+          <input type="email" id="fpEmail" name="email" placeholder=" " maxlength="254" autocomplete="email" required value="<%= email || '' %>">
+          <label for="fpEmail">Email</label>
+        </div>
+        <button type="submit" class="sa-btn">Send reset link</button>
+      </form>
+      <p class="sa-alt">Remembered it? <a href="/login">Log in</a></p>
+    <% } %>
+  </div>
+</div>

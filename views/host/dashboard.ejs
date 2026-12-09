@@ -1,0 +1,72 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <div class="sx-pagehead hd-top"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div>
+
+  <div class="hd-stats">
+    <div class="hd-stat"><span>Total earned</span><b><%= inr(stats.earned) %></b><small>excl. fees and GST</small></div>
+    <div class="hd-stat"><span>This month</span><b><%= inr(stats.monthEarned) %></b><small>by check-in date</small></div>
+    <div class="hd-stat"><span>Upcoming</span><b><%= stats.upcoming %></b><small><%= stats.inHouse %> in house now</small></div>
+    <div class="hd-stat"><span>Occupancy (30d)</span><b><%= stats.occupancy %>%</b><small><%= stats.listings %> listing<%= stats.listings === 1 ? '' : 's' %></small></div>
+  </div>
+
+  <section class="ap-card" id="verify">
+    <h3>Check in a guest</h3>
+    <p class="ap-mute">Enter the booking code from the guest's e-ticket (e.g. STY-AB12CD) or scan their QR with your phone camera.</p>
+    <form method="POST" action="/host/verify" class="ap-inline">
+      <input name="code" placeholder="STY-XXXXXX" maxlength="12" required autocomplete="off" style="text-transform:uppercase">
+      <button class="sx-btn" type="submit">Find booking</button>
+    </form>
+  </section>
+
+  <section class="ap-card">
+    <h3>Upcoming bookings</h3>
+    <% if (!upcoming.length) { %><p class="ap-mute">No upcoming bookings yet.</p><% } %>
+    <% upcoming.forEach(b => { const st = STAGES[b.stage] || { label: b.stage, cls: 'done' }; %>
+      <a class="hd-row" href="/bookings/<%= b._id %>">
+        <span><b><%= b.guestName %></b><small><%= b.snapshot && b.snapshot.title %></small></span>
+        <span><%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %><small><%= b.nights %> night<%= b.nights > 1 ? 's' : '' %> · <%= b.guests %> guest<%= b.guests > 1 ? 's' : '' %></small></span>
+        <span><span class="chip <%= st.cls %>"><%= st.label %></span><small><%= b.code %></small></span>
+      </a>
+    <% }) %>
+  </section>
+
+  <section class="ap-card" id="listings">
+    <h3>Your listings</h3>
+    <% if (!listings.length) { %><p class="ap-mute">You haven't listed a property yet.</p><% } %>
+    <% listings.forEach(l => { const bl = blockedBy[String(l._id)] || []; %>
+      <div class="hd-listing">
+        <div class="hd-ltop">
+          <a href="/listings/<%= l._id %>"><b><%= l.title %></b></a>
+          <span class="ap-mute"><%= l.location %> · <%= inr(l.price) %>/night</span>
+          <a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>/edit">Edit</a>
+        </div>
+        <form method="POST" action="/host/listings/<%= l._id %>/block" class="ap-inline">
+          <label>Block from <input type="date" name="from" min="<%= todayISO %>" required></label>
+          <label>to (last night) <input type="date" name="to" min="<%= todayISO %>" required></label>
+          <button class="sx-btn sx-btn-ghost" type="submit">Block dates</button>
+        </form>
+        <% if (bl.length) { %>
+          <div class="hd-blocked"><span class="ap-mute">Blocked nights (tap to open):</span>
+            <% bl.slice(0, 30).forEach(n => { %>
+              <form method="POST" action="/host/listings/<%= l._id %>/unblock"><input type="hidden" name="night" value="<%= n %>"><button class="chip warn" type="submit" title="Open this night"><%= n %> &times;</button></form>
+            <% }) %>
+            <% if (bl.length > 30) { %><span class="ap-mute">+<%= bl.length - 30 %> more</span><% } %>
+          </div>
+        <% } %>
+      </div>
+    <% }) %>
+  </section>
+
+  <section class="ap-card">
+    <h3>Past and cancelled</h3>
+    <% const hist = past.concat(cancelled).slice(0, 20); %>
+    <% if (!hist.length) { %><p class="ap-mute">Nothing here yet.</p><% } %>
+    <% hist.forEach(b => { const st = STAGES[b.stage] || { label: b.stage, cls: 'done' }; %>
+      <a class="hd-row" href="/bookings/<%= b._id %>">
+        <span><b><%= b.guestName %></b><small><%= b.snapshot && b.snapshot.title %></small></span>
+        <span><%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %></span>
+        <span><span class="chip <%= st.cls %>"><%= st.label %></span><small><%= inr(b.subtotal) %></small></span>
+      </a>
+    <% }) %>
+  </section>
+</div>

@@ -1,0 +1,272 @@
+// Integration tests: real Express app + real MongoDB (test database).
+// Run:  npm test      (MongoDB must be running; uses database "stayora_test", never your real data)
+// Needs Node 20+.
+process.env.NODE_ENV = "test";
+process.env.SESSION_STORE = "memory";
+process.env.AUTH_RATE_LIMIT = "1000";
+process.env.SESSION_SECRET = "test-secret";
+process.env.MONGO_URL = process.env.MONGO_URL_TEST || "mongodb://127.0.0.1:27017/stayora_test";
+
+const { describe, it, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+const { app, main } = require("../app.js");
+const User = require("../Models/user.js");
+const Listing = require("../Models/listing.js");
+const Review = require("../Models/reviews.js");
+const ContactMessage = require("../Models/contact.js");
+const fs = require("node:fs");
+
+let server, base;
+
+// Tiny HTTP client with its own cookie jar (one per "browser")
+function client() {
+  const jar = {};
+  const req = async (method, path, form, headers = {}) => {
+    const h = { cookie: Object.entries(jar).map(([k, v]) => k + "=" + v).join("; "), ...headers };
+    let body;
+    if (form instanceof FormData) body = form;
+    else if (form) { h["content-type"] = "application/x-www-form-urlencoded"; body = new URLSearchParams(form); }
+    const r = await fetch(base + path, { method, redirect: "manual", headers: h, body });
+    (r.headers.getSetCookie ? r.headers.getSetCookie() : []).forEach((c) => {
+      const [kv] = c.split(";"); const i = kv.indexOf("="); jar[kv.slice(0, i)] = kv.slice(i + 1);
+    });
+    return r;
+  };
+  return { get: (p, h) => req("GET", p, null, h), post: (p, f, h) => req("POST", p, f, h) };
+}
+const loc = (r) => r.headers.get("location");
+
+before(async () => {
+  await main();
+  await mongoose.connection.dropDatabase();
+  await Promise.all([User.init(), Listing.init(), Review.init(), ContactMessage.init()]);
+  await new Promise((resolve) => { server = app.listen(0, resolve); });
+  base = "http://127.0.0.1:" + server.address().port;
+});
+
+after(async () => {
+  if (server) await new Promise((r) => server.close(r));
+  await mongoose.connection.dropDatabase();
+  await mongoose.connection.close();
+});
+
+describe("basics", () => {
+  it("health check works", async () => {
+    const r = await client().get("/healthz");
+    assert.equal(r.status, 200);
+  });
+  it("unknown page gives 404 and a friendly page without stack trace", async () => {
+    const r = await client().get("/no-such-page");
+    const t = await r.text();
+    assert.equal(r.status, 404);
+    assert.ok(!t.includes("at Layer.handle") && !t.includes("node_modules"));
+  });
+  it("bad listing id gives 404, not 500", async () => {
+    const r = await client().get("/listings/not-an-id");
+    assert.equal(r.status, 404);
+  });
+  it("security headers are set and x-powered-by is hidden", async () => {
+    const r = await client().get("/listings");
+    assert.equal(r.headers.get("x-powered-by"), null);
+    assert.ok(r.headers.get("x-content-type-options"));
+  });
+  it("all footer pages load", async () => {
+    for (const p of ["help", "safety", "contact", "hosting", "community", "about", "careers", "news", "privacy", "terms"]) {
+      const r = await client().get("/" + p);
+      assert.equal(r.status, 200, p);
+    }
+  });
+});
+
+describe("authentication", () => {
+  it("rejects a weak password", async () => {
+    const r = await client().post("/signup", { username: "weakuser", email: "w@example.com", password: "short" });
+    assert.ok(r.status >= 400 && r.status < 500);
+    assert.equal(await User.countDocuments({ username: "weakuser" }), 0);
+  });
+  it("signs up, logs out, logs in; rejects wrong password; blocks duplicates", async () => {
+    const c = client();
+    let r = await c.post("/signup", { username: "alice", email: "alice@example.com", password: "Passw0rd123" });
+    assert.equal(r.status, 302);
+    const u = await User.findOne({ username: "alice" });
+    assert.ok(u && u.hash && u.hash !== "Passw0rd123", "password must be hashed");
+    r = await c.post("/logout", {});
+    assert.equal(r.status, 302);
+    r = await c.post("/login", { username: "alice", password: "wrong-password1" });
+    assert.equal(r.status, 401);
+    r = await c.post("/login", { username: "alice", password: "Passw0rd123" });
+    assert.equal(r.status, 302);
+    r = await client().post("/signup", { username: "alice", email: "other@example.com", password: "Passw0rd123" });
+    assert.equal(r.status, 409);
+  });
+  it("blocks cross-site POST requests", async () => {
+    const r = await client().post("/login", { username: "alice", password: "Passw0rd123" }, { origin: "https://evil.example" });
+    assert.equal(r.status, 403);
+  });
+  it("logged-out user is sent to login for protected pages", async () => {
+    const r = await client().get("/listings/new");
+    assert.equal(r.status, 302);
+    assert.equal(loc(r), "/login");
+  });
+});
+
+describe("listings, ownership, reviews, cascade delete", () => {
+  const alice = client(), bob = client(), anon = client();
+  let lid, bobReviewId;
+
+  it("owner creates a listing", async () => {
+    await alice.post("/login", { username: "alice", password: "Passw0rd123" });
+    await bob.post("/signup", { username: "bob", email: "bob@example.com", password: "Passw0rd123" });
+    const r = await alice.post("/listings", {
+      "listing[title]": "Sea Villa", "listing[description]": "Nice view of the sea",
+      "listing[price]": "5000", "listing[location]": "Goa", "listing[country]": "India",
+    });
+    assert.equal(r.status, 302);
+    const l = await Listing.findOne({ title: "Sea Villa" });
+    assert.ok(l);
+    lid = String(l._id);
+    assert.equal(String(l.owner), String((await User.findOne({ username: "alice" }))._id));
+  });
+
+  it("only the owner can edit or delete", async () => {
+    assert.equal((await bob.get(`/listings/${lid}/edit`)).status, 403);
+    assert.equal((await bob.post(`/listings/${lid}?_method=PUT`, { "listing[title]": "hacked" })).status, 403);
+    assert.equal((await bob.post(`/listings/${lid}?_method=DELETE`, {})).status, 403);
+    assert.ok(await Listing.findById(lid));
+  });
+
+  it("empty or logged-out reviews are rejected", async () => {
+    assert.equal((await anon.post(`/listings/${lid}/reviews`, { "review[rating]": "5", "review[comment]": "Great place to stay!" })).status, 302);
+    assert.equal((await bob.post(`/listings/${lid}/reviews`, { "review[rating]": "", "review[comment]": "" })).status, 400);
+    assert.equal(await Review.countDocuments({ listing: lid }), 0);
+  });
+
+  it("a user can review once, and the author is taken from the session", async () => {
+    let r = await bob.post(`/listings/${lid}/reviews`, { "review[rating]": "5", "review[comment]": "Great place to stay!", "review[name]": "Fake", "review[author]": "x" });
+    assert.equal(r.status, 302);
+    const rv = await Review.findOne({ listing: lid });
+    assert.equal(rv.name, "bob");
+    bobReviewId = String(rv._id);
+    r = await bob.post(`/listings/${lid}/reviews`, { "review[rating]": "4", "review[comment]": "Trying to review twice" });
+    assert.equal(r.status, 409);
+    assert.equal(await Review.countDocuments({ listing: lid }), 1);
+  });
+
+  it("review text is escaped (no XSS)", async () => {
+    await alice.post(`/listings/${lid}/reviews`, { "review[rating]": "3", "review[comment]": "<script>alert(1)</script> hello there" });
+    const t = await (await anon.get(`/listings/${lid}`)).text();
+    assert.ok(!t.includes("<script>alert(1)</script>"));
+  });
+
+  it("only the author can delete a review", async () => {
+    assert.equal((await alice.post(`/listings/${lid}/reviews/${bobReviewId}?_method=DELETE`, {})).status, 403);
+    assert.ok(await Review.findById(bobReviewId));
+    assert.equal((await bob.post(`/listings/${lid}/reviews/${bobReviewId}?_method=DELETE`, {})).status, 302);
+    assert.equal(await Review.findById(bobReviewId), null);
+    const l = await Listing.findById(lid);
+    assert.ok(!l.reviews.map(String).includes(bobReviewId));
+  });
+
+  it("deleting a listing deletes all its reviews (cascade)", async () => {
+    assert.ok((await Review.countDocuments({ listing: lid })) >= 1);
+    const r = await alice.post(`/listings/${lid}?_method=DELETE`, {});
+    assert.equal(r.status, 302);
+    assert.equal(await Listing.findById(lid), null);
+    assert.equal(await Review.countDocuments({ listing: lid }), 0);
+  });
+});
+
+describe("contact form", () => {
+  it("rejects invalid input, saves valid input, ignores bots", async () => {
+    const c = client();
+    let r = await c.post("/contact", { name: "", email: "bad", topic: "x", message: "hi" });
+    assert.equal(r.status, 400);
+    assert.equal(await ContactMessage.countDocuments(), 0);
+    r = await c.post("/contact", { name: "Test", email: "t@example.com", topic: "support", message: "I need some help please" });
+    assert.equal(r.status, 302);
+    assert.equal(await ContactMessage.countDocuments(), 1);
+    r = await c.post("/contact", { name: "Bot", email: "b@example.com", topic: "support", message: "spam spam spam spam", website: "http://spam.example" });
+    assert.equal(r.status, 302);
+    assert.equal(await ContactMessage.countDocuments(), 1);
+  });
+});
+
+describe("search, photos and wishlist", () => {
+  const owner = client(), guest = client(), anon = client();
+  const JSON_HDR = { "x-requested-with": "fetch", accept: "application/json" };
+  const jpeg = () => new Blob([Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(300, 7)])], { type: "image/jpeg" });
+  const fields = (extra = {}) => {
+    const f = new FormData();
+    const d = { title: "Hill Cottage", description: "Quiet cottage in the hills", price: "3200", location: "Manali", country: "India", category: "mountain", guests: "3", ...extra };
+    Object.entries(d).forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    return f;
+  };
+  let lid, photo;
+
+  it("creates a listing with a photo, category and amenities", async () => {
+    await owner.post("/signup", { username: "host1", email: "host1@example.com", password: "Passw0rd123" });
+    await guest.post("/signup", { username: "guest1", email: "guest1@example.com", password: "Passw0rd123" });
+    const f = fields();
+    f.append("listing[amenities][]", "wifi");
+    f.append("listing[amenities][]", "pool");
+    f.append("photos", jpeg(), "a.jpg");
+    const r = await owner.post("/listings", f);
+    assert.equal(r.status, 302);
+    const l = await Listing.findOne({ title: "Hill Cottage" });
+    assert.ok(l);
+    lid = String(l._id);
+    assert.equal(l.images.length, 1);
+    photo = l.images[0];
+    assert.ok(fs.existsSync("public" + photo), "photo file should exist");
+    assert.deepEqual(l.amenities, ["wifi", "pool"]);
+    assert.equal(l.category, "mountain");
+  });
+
+  it("rejects a fake image (wrong bytes) and a non-image file", async () => {
+    let f = fields({ title: "Fake Photo Place" });
+    f.append("photos", new Blob(["not an image"], { type: "image/jpeg" }), "fake.jpg");
+    assert.equal((await owner.post("/listings", f)).status, 400);
+    f = fields({ title: "Script Place" });
+    f.append("photos", new Blob(["<?php ?>"], { type: "application/x-php" }), "x.php");
+    assert.equal((await owner.post("/listings", f)).status, 400);
+    assert.equal(await Listing.countDocuments({ title: { $in: ["Fake Photo Place", "Script Place"] } }), 0);
+  });
+
+  it("search, category and price filters work and junk parameters do not crash", async () => {
+    const find = async (qs) => (await (await anon.get("/listings" + qs)).text());
+    assert.ok((await find("?q=manali")).includes("Hill Cottage"));
+    assert.ok((await find("?category=mountain")).includes("Hill Cottage"));
+    assert.ok(!(await find("?category=beach")).includes("Hill Cottage"));
+    assert.ok(!(await find("?min=5000")).includes("Hill Cottage"));
+    assert.ok((await find("?max=4000&guests=2")).includes("Hill Cottage"));
+    assert.equal((await anon.get("/listings?q[$ne]=x&min=abc&page=-3&sort=evil")).status, 200);
+  });
+
+  it("home page loads", async () => {
+    const r = await anon.get("/");
+    assert.equal(r.status, 200);
+    assert.ok((await r.text()).includes("Find your place."));
+  });
+
+  it("wishlist: needs login, toggles on and off, rejects bad ids", async () => {
+    assert.equal(loc(await anon.post("/wishlist/" + lid, {})), "/login");
+    let r = await guest.post("/wishlist/" + lid, {}, JSON_HDR);
+    let j = await r.json();
+    assert.equal(r.status, 200);
+    assert.equal(j.wished, true);
+    assert.ok((await (await guest.get("/wishlist")).text()).includes("Hill Cottage"));
+    r = await guest.post("/wishlist/" + lid, {}, JSON_HDR);
+    j = await r.json();
+    assert.equal(j.wished, false);
+    assert.equal((await guest.post("/wishlist/not-an-id", {}, JSON_HDR)).status, 404);
+  });
+
+  it("deleting the listing removes its photo file and its wishlist entries", async () => {
+    await guest.post("/wishlist/" + lid, {}, JSON_HDR);
+    assert.equal((await owner.post(`/listings/${lid}?_method=DELETE`, {})).status, 302);
+    assert.equal(fs.existsSync("public" + photo), false);
+    const u = await User.findOne({ username: "guest1" });
+    assert.equal(u.wishlist.length, 0);
+  });
+});

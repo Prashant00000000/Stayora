@@ -1,0 +1,47 @@
+<%
+  // Variables: listing, price, maxGuests, isOwner, user (currentUser ya null)
+  const _max = Math.max(1, Math.min(20, Number(maxGuests) || 2));
+%>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
+<div class="bw" id="bw" data-id="<%= listing._id %>" data-price="<%= price %>" data-max="<%= _max %>" data-auth="<%= user ? '1' : '0' %>" data-owner="<%= isOwner ? '1' : '0' %>">
+  <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small>/ night</small></p>
+
+  <% if (isOwner) { %>
+    <div class="bw-own"><i class="fa-solid fa-house-user"></i> This is your listing. Guests book it from here.<br><a href="/host">Open your host dashboard</a></div>
+  <% } else { %>
+  <form method="POST" action="/listings/<%= listing._id %>/book" id="bwForm" novalidate>
+    <input type="hidden" name="checkIn" id="bwIn">
+    <input type="hidden" name="checkOut" id="bwOut">
+
+    <button type="button" class="bw-dates" id="bwDates" aria-haspopup="dialog">
+      <span><small>Check-in</small><b id="bwInTxt">Add date</b></span>
+      <span><small>Checkout</small><b id="bwOutTxt">Add date</b></span>
+    </button>
+    <input type="text" id="bwRange" class="bw-hidden-input" readonly tabindex="-1" aria-hidden="true">
+
+    <div class="bw-guests">
+      <label for="bwGuests">Guests</label>
+      <select id="bwGuests" name="guests">
+        <% for (let g = 1; g <= _max; g++) { %><option value="<%= g %>"><%= g %> guest<%= g > 1 ? 's' : '' %></option><% } %>
+      </select>
+    </div>
+
+    <p class="bw-slots" id="bwSlots" aria-live="polite"></p>
+    <p class="bw-msg" id="bwMsg" role="alert" hidden></p>
+
+    <button type="submit" class="sy-btn sy-btn-primary" id="bwGo" disabled><i class="fa-regular fa-calendar-check"></i> <span id="bwGoTxt">Select dates</span></button>
+    <p class="sy-note" id="bwNote">You won't be charged yet</p>
+
+    <div class="bw-break" id="bwBreak" aria-live="polite" hidden>
+      <div><span id="bwCalc"></span><span id="bwBase"></span></div>
+      <div><span>Service fee</span><span id="bwFee"></span></div>
+      <div><span id="bwTaxL">GST</span><span id="bwTax"></span></div>
+      <div class="total"><span>Total</span><span id="bwTotal"></span></div>
+    </div>
+  </form>
+  <% } %>
+</div>
+<% if (!isOwner) { %>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
+<script src="/js/booking.js" defer></script>
+<% } %>

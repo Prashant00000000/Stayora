@@ -1,0 +1,909 @@
+// .env file se settings padho (npm i dotenv). Agar nahi hai to defaults chalenge.
+try { require("dotenv").config(); } catch (e) { }
+
+const express = require('express');
+const app = express();
+const mongoose = require('mongoose');
+const path = require('path');
+const methodOverride = require('method-override');
+const ejsmate = require('ejs-mate');
+const session = require("express-session");
+const passport = require("passport");
+
+const Listing = require('./Models/listing.js');
+const Review = require("./Models/reviews.js");
+const User = require("./Models/user.js");
+const wrapAsync = require("./utils/wrapAsync.js");
+const Expresserror = require("./utils/ExpressError.js");
+const { listingSchema } = require("./schema.js");
+const { reviewSchema } = require("./reviewSchema.js");
+const { signupSchema, loginSchema } = require("./authSchema.js");
+const { uploadPhotos, removeFiles } = require("./utils/upload.js");
+const { persistFiles, removeStored } = require("./utils/storage.js");
+const { geocode } = require("./utils/geocode.js");
+const Booking = require("./Models/booking.js");
+const BookingNight = require("./Models/bookingNight.js");
+const Payment = require("./Models/payment.js");
+const ContactMessage = require("./Models/contact.js");
+const bookingService = require("./services/bookingService.js");
+const pricing = require("./utils/pricing.js");
+const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, inferCategory } = require("./utils/constants.js");
+
+// Optional packages: install nahi hon to app chalegi, bas wo protection band rahegi
+const optional = (name, hint) => {
+    try { return require(name); } catch (e) { console.warn(`[warn] "${name}" installed nahi hai (${hint}).`); return null; }
+};
+const rateLimit = optional("express-rate-limit", "npm i express-rate-limit");
+const helmet = optional("helmet", "npm i helmet");
+const compression = optional("compression", "npm i compression");
+// connect-mongo ke har version (v4, v5, v6) ke saath chalta hai
+const connectMongo = process.env.SESSION_STORE === "memory" ? null : optional("connect-mongo", "npm i connect-mongo");
+const MongoStore = connectMongo
+    ? [connectMongo, connectMongo.default, connectMongo.MongoStore].find(c => c && typeof c.create === "function") || null
+    : null;
+
+
+// ---------- CONFIG ----------
+const isProd = process.env.NODE_ENV === "production";
+const PORT = process.env.PORT || 3000;
+const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/Stayora";
+const SESSION_SECRET = process.env.SESSION_SECRET || "dev-only-secret-change-me";
+
+if (isProd && !process.env.SESSION_SECRET) {
+    console.error("Production mein SESSION_SECRET environment variable set karna zaroori hai.");
+    process.exit(1);
+}
+
+// Purani listings/reviews (jin par owner/author nahi hai) ko login wala koi bhi edit/delete kar sake?
+// Development mein true (tumhara purana data chalta rahe). Production mein false rakho.
+const ALLOW_UNOWNED = process.env.ALLOW_UNOWNED_EDIT ? process.env.ALLOW_UNOWNED_EDIT === "true" : !isProd;
+
+// Review control: "stay" = sirf checked-in ya poora ruke hue guest review kar sakte hain (default), "open" = koi bhi logged-in user
+const REVIEW_POLICY = process.env.REVIEW_POLICY === "open" ? "open" : "stay";
+const hasCompletedStay = (userId, listingId) => Booking.exists({
+    listing: listingId, guest: userId, status: "confirmed",
+    $or: [{ checkedInAt: { $exists: true } }, { checkOut: { $lte: pricing.todayIST() } }]
+});
+
+const MAX_REVIEWS_PER_LISTING = 5000;   // ek listing par max reviews
+const REVIEWS_PAGE_SIZE = 6;            // page par itne reviews dikhenge
+const REVIEWS_MAX_VISIBLE = 120;        // "Show more" se itne tak
+
+// Listing model mein owner field hona zaroori hai, warna owner save hi nahi hoga (security hole)
+if (!Listing.schema.path("owner") || !Listing.schema.path("reviews")) {
+    console.error(
+        "\n[ERROR] Models/listing.js mein 'owner' (aur 'reviews') field nahi mila.\n" +
+        "Listing schema mein ye add karo:\n" +
+        "    owner: { type: Schema.Types.ObjectId, ref: \"User\" },\n" +
+        "    reviews: [{ type: Schema.Types.ObjectId, ref: \"Review\" }],\n"
+    );
+    process.exit(1);
+}
+
+
+// ---------- BASIC MIDDLEWARE ----------
+
+app.disable("x-powered-by");
+if (compression) app.use(compression());   // responses chhote (gzip)
+
+// Proxy ke peeche deploy karo (Render, Nginx, Heroku...) to TRUST_PROXY=1 set karo
+if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || 1);
+
+// Security headers (CSP band: tumhari CDN/inline scripts chalti rahein)
+// referrerPolicy: browser ka normal default (helmet ka no-referrer form submit par Origin: null bhejta hai)
+if (helmet) app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" }
+}));
+
+// Form data (bade bodies reject)
+app.use(express.urlencoded({ extended: true, limit: "20kb" }));
+
+// ?_method=PUT/DELETE
+app.use(methodOverride('_method'));
+
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+app.engine('ejs', ejsmate);
+
+// Har template mein milne wale helpers
+app.locals.CATEGORIES = CATEGORIES;
+app.locals.AMENITIES = AMENITIES;
+app.locals.MAX_PHOTOS = MAX_PHOTOS;
+app.locals.imgOf = (l) => {
+    if (!l) return "";
+    if (Array.isArray(l.images) && l.images[0]) return l.images[0];
+    const i = l.image;
+    if (typeof i === "string") return i;
+    return (i && i.url) || "";
+};
+app.locals.inr = (n) => "\u20B9" + (Number(n) || 0).toLocaleString("en-IN");
+app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+app.locals.fmtDay = (d) => d ? new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
+app.locals.fmtDateTime = (d) => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+app.locals.STAGES = {
+    pending_payment: { label: "Awaiting payment", cls: "warn" }, confirmed: { label: "Confirmed", cls: "ok" }, checked_in: { label: "Checked in", cls: "ok" },
+    completed: { label: "Completed", cls: "done" }, cancelled: { label: "Cancelled", cls: "bad" }, expired: { label: "Expired", cls: "bad" }
+};
+
+// Static files (session se pehle, taaki CSS/JS par session na bane)
+app.use(express.static(path.join(__dirname, '/public'), { maxAge: isProd ? '7d' : 0 }));
+
+// Health check (hosting platforms ke liye)
+app.get("/healthz", (req, res) => res.json({ ok: true }));
+// Readiness: load balancer tabhi traffic bheje jab database connected ho
+app.get("/readyz", (req, res) => mongoose.connection.readyState === 1 ? res.json({ ok: true }) : res.status(503).json({ ok: false }));
+
+
+// ---------- SESSION + PASSPORT ----------
+const sessionConfig = {
+    name: "sid",
+    secret: SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+        httpOnly: true,                       // JS cookie nahi padh sakti
+        sameSite: "lax",                      // cross-site POST par cookie nahi jati (CSRF se bachav)
+        secure: isProd,                       // production (HTTPS) mein sirf secure cookie
+        maxAge: 1000 * 60 * 60 * 24 * 14      // 14 din
+    }
+};
+
+if (MongoStore) {
+    // Sessions MongoDB mein: server restart ya multiple servers par bhi login bana rehta hai
+    sessionConfig.store = MongoStore.create({ mongoUrl: MONGO_URL, touchAfter: 24 * 3600, ttl: 14 * 24 * 3600 });
+} else if (isProd) {
+    console.error("Production mein connect-mongo zaroori hai: npm i connect-mongo");
+    process.exit(1);
+} else {
+    console.warn("[warn] MemoryStore use ho raha hai (sirf development ke liye).");
+}
+
+app.use(session(sessionConfig));
+app.use(passport.initialize());
+app.use(passport.session());
+
+passport.use(User.createStrategy());
+passport.serializeUser(User.serializeUser());
+passport.deserializeUser(User.deserializeUser());
+
+// Flash message helper (ek baar dikhta hai, phir hat jata hai)
+const setFlash = (req, type, msg) => { req.session.flash = { type, msg }; };
+
+// Har template mein: currentUser aur flash
+app.use((req, res, next) => {
+    // Admin ne suspend kiya hua user turant logout ho jata hai
+    if (req.user && req.user.disabled) {
+        return req.logout(() => {
+            setFlash(req, "error", "Your account has been suspended. Please contact support.");
+            res.redirect("/login");
+        });
+    }
+    res.locals.currentUser = req.user || null;
+    res.locals.flash = req.session.flash || null;
+    res.locals.devVerifyLink = (!isProd && req.user && !req.user.emailVerified && req.session.devVerifyLink) || null;
+    if (req.session.flash) delete req.session.flash;
+    next();
+});
+
+// CSRF se bachav: dusri website se aayi POST/PUT/DELETE request reject
+// (Origin ya Referer ka host hamare host se match hona chahiye).
+// Cookie vaise bhi sameSite=lax hai, to cross-site request mein login cookie jaati hi nahi.
+app.use((req, res, next) => {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+
+    const origin = req.get("origin");
+    // Origin: "null" ka matlab browser ne batane se mana kiya (privacy), to Referer dekho
+    const source = (origin && origin !== "null") ? origin : req.get("referer");
+
+    // Kuch bhi verify karne ko nahi mila: allow (cookie sameSite=lax se safe)
+    if (!source) return next();
+
+    const ourHost = process.env.TRUST_PROXY ? (req.get("x-forwarded-host") || req.get("host")) : req.get("host");
+
+    try {
+        if (new URL(source).host !== ourHost) throw new Error("cross-site");
+    } catch (e) {
+        console.warn(`[csrf] blocked ${req.method} ${req.originalUrl} | from "${source}" | our host "${ourHost}"`);
+        return next(new Expresserror("Cross-site request blocked", 403));
+    }
+    next();
+});
+
+
+// ---------- RATE LIMITERS ----------
+const makeLimiter = (max, windowMs) => rateLimit
+    ? rateLimit({
+        windowMs,
+        max,
+        standardHeaders: true,
+        legacyHeaders: false,
+        handler: (req, res, next) => next(new Expresserror("Too many requests. Please try again in a few minutes.", 429))
+    })
+    : (req, res, next) => next();
+
+const authLimiter = makeLimiter(Number(process.env.AUTH_RATE_LIMIT) || 10, 15 * 60 * 1000);   // login/signup: 15 min mein 10 / IP (AUTH_RATE_LIMIT se badlo)
+const reviewPostLimiter = makeLimiter(5, 10 * 60 * 1000);     // 10 min mein 5 reviews / IP
+const reviewDeleteLimiter = makeLimiter(20, 10 * 60 * 1000);  // 10 min mein 20 deletes / IP
+const writeLimiter = makeLimiter(60, 10 * 60 * 1000);         // listing create/update/delete
+const suggestLimiter = makeLimiter(240, 60 * 1000);           // search suggestions: 1 min mein 240 / IP
+
+
+// ---------- DATABASE ----------
+async function main() {
+    await mongoose.connect(MONGO_URL, { serverSelectionTimeoutMS: 10000, maxPoolSize: Number(process.env.DB_POOL) || 20 });
+    console.log('Connected to MongoDB');
+    // Booking ka UNIQUE index (double-booking guard) pehle ban jana chahiye, tabhi traffic lo
+    await Promise.all([BookingNight.init(), Booking.init(), Payment.init()]);
+    await Promise.all([User.init(), Listing.init(), Review.init()]).catch(e => console.error("[index] kuch index ban nahi paye:", e.message));
+}
+
+
+// ---------- LISTING CARD HELPERS ----------
+const LISTINGS_PER_PAGE = 12;
+
+// Cards ke liye listings + har ek ka average rating (sirf is page ke listings par $lookup chalta hai)
+const fetchCards = (filter, sort, skip, limit) => Listing.aggregate([
+    { $match: filter },
+    { $sort: sort },
+    { $skip: skip },
+    { $limit: limit },
+    { $lookup: { from: Review.collection.name, localField: "reviews", foreignField: "_id", as: "rv" } },
+    { $addFields: {
+        ratingCount: { $size: "$rv" },
+        ratingAvg: { $cond: [{ $gt: [{ $size: "$rv" }, 0] }, { $avg: "$rv.rating" }, 0] }
+    } },
+    { $project: { rv: 0, description: 0, reviews: 0 } }
+]);
+
+// Logged-in user ki saved listings ki IDs (cards par heart bharne ke liye)
+const wishIdsOf = (req) => (req.user && Array.isArray(req.user.wishlist)) ? req.user.wishlist.map(String) : [];
+
+
+// ---------- AUTH HELPERS ----------
+
+// Sirf apni site ke andar ke path par redirect (open redirect attack se bachav)
+const safePath = (u) => (typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\")) ? u : "/listings";
+
+// Login zaroori hai
+const isLoggedIn = (req, res, next) => {
+    if (req.isAuthenticated()) return next();
+    if (req.method === "GET") req.session.returnTo = req.originalUrl;
+    setFlash(req, "error", "Please log in to continue");
+    res.redirect("/login");
+};
+
+// Email verified aur admin guards
+const { requireVerified, requireAdmin } = require("./utils/guards.js")({ setFlash, Expresserror });
+
+// Login ke baad session regenerate hota hai, isliye returnTo pehle bacha lo
+const storeReturnTo = (req, res, next) => {
+    if (req.session.returnTo) res.locals.returnTo = req.session.returnTo;
+    next();
+};
+
+// Kya ye user is listing ka malik hai?
+const ownsListing = (listing, user) => {
+    if (!user) return false;
+    if (!listing.owner) return ALLOW_UNOWNED;
+    return String(listing.owner._id || listing.owner) === String(user._id);
+};
+
+// Sirf listing ka owner
+const isListingOwner = wrapAsync(async (req, res, next) => {
+    const listing = await Listing.findById(req.params.id).select("owner");
+
+    if (!listing) {
+        throw new Expresserror("Listing Not Found", 404);
+    }
+    if (!ownsListing(listing, req.user)) {
+        throw new Expresserror("You don't have permission to do that", 403);
+    }
+    next();
+});
+
+
+// ---------- VALIDATION MIDDLEWARES ----------
+
+// Listing validation (Joi). Fail hone par upload ki hui photos bhi hata do
+const validateListing = (req, res, next) => {
+    const { error, value } = listingSchema.validate(req.body, { abortEarly: true, stripUnknown: true });
+
+    if (error) {
+        removeFiles(req.files);
+        throw new Expresserror(error.details[0].message, 400);
+    }
+    req.body = value;
+    next();
+};
+
+// Review validation (Joi): galat/extra fields reject ya remove
+const validateReview = (req, res, next) => {
+    const { error, value } = reviewSchema.validate(req.body, { abortEarly: true, stripUnknown: true });
+
+    if (error) {
+        throw new Expresserror(error.details[0].message, 400);
+    }
+
+    // Hidden/control characters hatao
+    const comment = String(value.review.comment)
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+
+    if (comment.length < 10) {
+        throw new Expresserror("Review must be at least 10 characters", 400);
+    }
+
+    req.body.review = { rating: value.review.rating, comment };
+    next();
+};
+
+// Signup validation: galti par wahi page dobara dikhta hai (error ke saath)
+const validateSignup = (req, res, next) => {
+    const { error, value } = signupSchema.validate(req.body, { abortEarly: true, stripUnknown: true });
+
+    if (error) {
+        return res.status(400).render("users/signup.ejs", {
+            error: error.details[0].message,
+            values: { username: String(req.body.username || "").slice(0, 30), email: String(req.body.email || "").slice(0, 254) }
+        });
+    }
+    req.body = value;
+    next();
+};
+
+// Login validation: sirf strings aage jayengi (NoSQL injection se bachav)
+const validateLogin = (req, res, next) => {
+    const { error, value } = loginSchema.validate(req.body, { abortEarly: true, stripUnknown: true });
+
+    if (error) {
+        return res.status(400).render("users/login.ejs", {
+            error: error.details[0].message,
+            values: { username: typeof req.body.username === "string" ? req.body.username.slice(0, 30) : "" }
+        });
+    }
+    req.body = value;
+    next();
+};
+
+
+// ---------- ID VALIDATION (galat ID par 500 ki jagah 404) ----------
+app.param("id", (req, res, next, id) => {
+    if (!mongoose.isValidObjectId(id)) {
+        return next(new Expresserror("Listing Not Found", 404));
+    }
+    next();
+});
+app.param("reviewId", (req, res, next, reviewId) => {
+    if (!mongoose.isValidObjectId(reviewId)) {
+        return next(new Expresserror("Review Not Found", 404));
+    }
+    next();
+});
+
+
+// ---------- AUTH ROUTES ----------
+const accountRouter = require("./routes/account.js")({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, makeLimiter });
+
+app.get("/signup", (req, res) => {
+    if (req.isAuthenticated()) return res.redirect("/listings");
+    res.render("users/signup.ejs", { error: null, values: {} });
+});
+
+app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async (req, res, next) => {
+    const { username, email, password } = req.body;
+
+    try {
+        const registeredUser = await User.register(new User({ username, email }), password);
+
+        req.login(registeredUser, async (err) => {
+            if (err) return next(err);
+            try { await accountRouter.issueEmailVerification(registeredUser, req); } catch (e) { console.error("[verify mail]", e.message); }
+            setFlash(req, "success", `Welcome to Stayora, ${registeredUser.username}! Please verify your email (check your inbox).`);
+            res.redirect(safePath(res.locals.returnTo));
+        });
+    } catch (err) {
+        let message = null;
+
+        if (err.name === "UserExistsError") message = "That username is already taken";
+        else if (err.code === 11000) message = "An account with this email already exists";
+
+        if (!message) throw err;
+
+        res.status(409).render("users/signup.ejs", { error: message, values: { username, email } });
+    }
+}));
+
+app.get("/login", (req, res) => {
+    if (req.isAuthenticated()) return res.redirect("/listings");
+    // /login?next=/listings/xyz => login ke baad wahin wapas
+    if (typeof req.query.next === "string") req.session.returnTo = safePath(req.query.next);
+    res.render("users/login.ejs", { error: null, values: {} });
+});
+
+app.post("/login", authLimiter, validateLogin, storeReturnTo, (req, res, next) => {
+    passport.authenticate("local", (err, user, info) => {
+        if (err) return next(err);
+
+        if (!user) {
+            const locked = info && info.name === "TooManyAttemptsError";
+            return res.status(locked ? 429 : 401).render("users/login.ejs", {
+                error: locked ? "Too many wrong attempts. Your account is locked. Use \"Forgot password\" to unlock it." : "Incorrect username or password",
+                values: { username: req.body.username }
+            });
+        }
+        if (user.disabled) {
+            return res.status(403).render("users/login.ejs", { error: "This account has been suspended. Please contact support.", values: { username: req.body.username } });
+        }
+
+        req.login(user, (err) => {
+            if (err) return next(err);
+            User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => { });
+            setFlash(req, "success", `Welcome back, ${user.username}!`);
+            res.redirect(safePath(res.locals.returnTo));
+        });
+    })(req, res, next);
+});
+
+// Logout POST hai (GET logout se koi bhi link ke zariye logout kara sakta tha)
+app.post("/logout", (req, res, next) => {
+    req.logout((err) => {
+        if (err) return next(err);
+        setFlash(req, "success", "You've been logged out");
+        res.redirect("/listings");
+    });
+});
+
+
+// ---------- LISTING ROUTES ----------
+
+// HOME ROUTE
+app.get('/', wrapAsync(async (req, res) => {
+    const [latest, places, total] = await Promise.all([
+        fetchCards({}, { _id: -1 }, 0, 8),
+        Listing.aggregate([
+            { $match: { location: { $type: "string" } } },
+            { $group: { _id: { $toLower: "$location" }, name: { $first: "$location" }, country: { $first: "$country" }, count: { $sum: 1 }, image: { $first: "$image" }, images: { $first: "$images" } } },
+            { $sort: { count: -1, _id: 1 } },
+            { $limit: 6 }
+        ]),
+        Listing.estimatedDocumentCount()
+    ]);
+    res.render('home.ejs', { latest, places, totalListings: total, wishIds: wishIdsOf(req) });
+}));
+
+
+
+// SEARCH SUGGESTIONS (autocomplete dropdown). Sirf string query, regex escaped.
+app.get("/api/suggest", suggestLimiter, wrapAsync(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 60) : "";
+    res.set("Cache-Control", "no-store");
+    if (q.length < 2) return res.json({ items: [] });
+    const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const rows = await Listing.find({ $or: [{ title: rx }, { location: rx }, { country: rx }] })
+        .select("title location country").limit(40).lean();
+    const seen = new Set(), places = [], stays = [];
+    for (const r of rows) {
+        const place = [r.location, r.country].filter(Boolean).join(", ");
+        if (place && rx.test(place) && !seen.has("p:" + place.toLowerCase())) {
+            seen.add("p:" + place.toLowerCase());
+            places.push({ type: "place", label: place, value: r.location || place });
+        }
+        if (r.title && rx.test(r.title) && !seen.has("t:" + r.title.toLowerCase())) {
+            seen.add("t:" + r.title.toLowerCase());
+            stays.push({ type: "stay", label: r.title, sub: place, value: r.title });
+        }
+    }
+    res.json({ items: places.slice(0, 4).concat(stays.slice(0, 4)) });
+}));
+
+// INDEX ROUTE
+// INDEX ROUTE: search + filters + sort + pagination
+app.get("/listings", wrapAsync(async (req, res) => {
+    const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    const intOrNull = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : null; };
+
+    const q = text(req.query.q, 80);
+    const category = CATEGORY_KEYS.includes(req.query.category) ? req.query.category : "";
+    const min = intOrNull(req.query.min);
+    const max = intOrNull(req.query.max);
+    const guests = intOrNull(req.query.guests);
+    const sort = ["price_asc", "price_desc"].includes(req.query.sort) ? req.query.sort : "new";
+    const page = Math.min(500, Math.max(1, parseInt(req.query.page, 10) || 1));
+
+    // Sirf string values filter mein jati hain (q[$ne] jaisi NoSQL injection nahi chalegi)
+    const filter = {};
+    if (q) {
+        const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        filter.$or = [{ title: rx }, { location: rx }, { country: rx }];
+    }
+    if (category) filter.category = category;
+    if (min !== null || max !== null) {
+        filter.price = {};
+        if (min !== null) filter.price.$gte = min;
+        if (max !== null) filter.price.$lte = max;
+    }
+    if (guests) filter.guests = { $gte: guests };
+
+    const sortStage = sort === "price_asc" ? { price: 1, _id: -1 } : sort === "price_desc" ? { price: -1, _id: -1 } : { _id: -1 };
+
+    const [total, listings, catRows] = await Promise.all([
+        Listing.countDocuments(filter),
+        fetchCards(filter, sortStage, (page - 1) * LISTINGS_PER_PAGE, LISTINGS_PER_PAGE),
+        Listing.aggregate([{ $group: { _id: "$category", n: { $sum: 1 } } }])
+    ]);
+    const catCounts = {};
+    let catAll = 0;
+    for (const r of catRows) { catAll += r.n; if (r._id) catCounts[r._id] = r.n; }
+
+    res.render('listings/index.ejs', {
+        pageTitle: "Explore stays",
+        catCounts,
+        catAll,
+        listings,
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / LISTINGS_PER_PAGE)),
+        filters: { q, category, min: min === null ? "" : min, max: max === null ? "" : max, guests: guests || "", sort },
+        wishIds: wishIdsOf(req)
+    });
+}));
+
+
+// NEW ROUTE (login zaroori)
+app.get("/listings/new", isLoggedIn, requireVerified, wrapAsync(async (req, res) => {
+    res.render("listings/new.ejs", { pageTitle: "List your property" });
+}));
+
+
+// SHOW ROUTE
+// Reviews page-wise aate hain (newest pehle), average/bars saare reviews se calculate hote hain
+app.get("/listings/:id", wrapAsync(async (req, res) => {
+    let { id } = req.params;
+
+    const listing = await Listing.findById(id).populate("owner", "username");
+
+    if (!listing) {
+        throw new Expresserror("Listing Not Found", 404);
+    }
+
+    const reviewIds = listing.toObject().reviews || [];
+    const uid = req.user ? req.user._id : null;
+
+    let limit = parseInt(req.query.rl, 10);
+    if (!Number.isFinite(limit) || limit < REVIEWS_PAGE_SIZE) limit = REVIEWS_PAGE_SIZE;
+    if (limit > REVIEWS_MAX_VISIBLE) limit = REVIEWS_MAX_VISIBLE;
+
+    const [reviews, grouped, alreadyReviewed, hasStay] = await Promise.all([
+        Review.find({ _id: { $in: reviewIds } }).sort({ createdAt: -1 }).limit(limit).lean(),
+        Review.aggregate([
+            { $match: { _id: { $in: reviewIds } } },
+            { $group: { _id: "$rating", count: { $sum: 1 } } }
+        ]),
+        uid ? Review.exists({ _id: { $in: reviewIds }, author: uid }) : Promise.resolve(null),
+        uid ? hasCompletedStay(uid, listing._id) : Promise.resolve(false)
+    ]);
+    const isOwner = !!(uid && listing.owner && String(listing.owner._id || listing.owner) === String(uid));
+    // Review control: apni listing par review nahi, aur (REVIEW_POLICY=stay) sirf wahi jo wahan ruka ho
+    const reviewGate = !uid ? null : isOwner ? "owner" : (REVIEW_POLICY === "open" || hasStay) ? null : "no_stay";
+
+    let count = 0, sum = 0;
+    const dist = [5, 4, 3, 2, 1].map(n => {
+        const row = grouped.find(g => g._id === n);
+        const c = row ? row.count : 0;
+        count += c;
+        sum += c * n;
+        return { n, c };
+    });
+
+    res.render('listings/show.ejs', {
+        pageTitle: listing.title,
+        listing,
+        pageReviews: reviews,
+        reviewStats: { count, avg: count ? sum / count : 0, dist },
+        reviewsHasMore: reviews.length < count && limit < REVIEWS_MAX_VISIBLE,
+        reviewsNextLimit: Math.min(limit + REVIEWS_PAGE_SIZE, REVIEWS_MAX_VISIBLE),
+        canManage: ownsListing(listing, req.user),
+        isWished: wishIdsOf(req).includes(String(listing._id)),
+        userHasReviewed: !!alreadyReviewed,
+        reviewGate,
+        geo: (Number.isFinite(listing.lat) && Number.isFinite(listing.lng)) ? { lat: listing.lat, lng: listing.lng } : null,
+        maxGuests: listing.guests || 2,
+        isOwner,
+        allowUnowned: ALLOW_UNOWNED
+    });
+}));
+
+
+// CREATE ROUTE (login zaroori, owner = logged in user). Photos: form field "photos" (max 5)
+app.post("/listings", isLoggedIn, requireVerified, writeLimiter, uploadPhotos, validateListing, wrapAsync(async (req, res) => {
+    const images = await persistFiles(req.files);   // Cloudinary ho to cloud par, warna local disk
+    const data = { ...req.body.listing, images };
+    data.image = images[0] || data.image || undefined;
+    if (!data.category) data.category = inferCategory(data);
+    const geo = await geocode(data.location, data.country);   // map ke liye (fail ho to koi baat nahi)
+    if (geo) { data.lat = geo.lat; data.lng = geo.lng; }
+
+    const newListing = new Listing(data);
+    newListing.owner = req.user._id;
+
+    try {
+        await newListing.save();
+    } catch (e) {
+        removeFiles(req.files);   // save fail hua to photos bhi hatao
+        throw e;
+    }
+
+    setFlash(req, "success", "Your listing is live!");
+    res.redirect(`/listings/${newListing._id}`);
+}));
+
+
+// EDIT ROUTE (sirf owner)
+app.get("/listings/:id/edit", isLoggedIn, isListingOwner, wrapAsync(async (req, res) => {
+    let { id } = req.params;
+
+    const listing = await Listing.findById(id);
+
+    if (!listing) {
+        throw new Expresserror("Listing Not Found", 404);
+    }
+
+    res.render("listings/edit.ejs", { listing, pageTitle: "Edit listing" });
+}));
+
+
+// UPDATE ROUTE (sirf owner). Nayi photos jodo ya purani hatao (total max 5)
+app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos, validateListing, wrapAsync(async (req, res) => {
+    let { id } = req.params;
+
+    const existing = await Listing.findById(id).select("images location country lat lng");
+    if (!existing) {
+        removeFiles(req.files);
+        throw new Expresserror("Listing Not Found", 404);
+    }
+
+    const remove = new Set(req.body.removeImages || []);
+    const oldImages = existing.images || [];
+    const kept = oldImages.filter(p => !remove.has(p));
+    if (kept.length + (req.files || []).length > MAX_PHOTOS) {
+        removeFiles(req.files);
+        throw new Expresserror(`A listing can have at most ${MAX_PHOTOS} photos`, 400);
+    }
+
+    const added = await persistFiles(req.files);
+
+    // owner/reviews kabhi form se change nahi honge (Joi unhe pehle hi hata deta hai)
+    const data = { ...req.body.listing };
+    delete data.owner;
+    delete data.reviews;
+    data.images = kept.concat(added);
+    data.image = data.images[0] || data.image || "";
+    if (!data.category) data.category = inferCategory(data);
+    if (existing.lat === undefined || existing.location !== data.location || existing.country !== data.country) {
+        const geo = await geocode(data.location, data.country);
+        if (geo) { data.lat = geo.lat; data.lng = geo.lng; }
+    }
+
+    let updatedListing;
+    try {
+        updatedListing = await Listing.findByIdAndUpdate(id, data, { runValidators: true, new: true });
+    } catch (e) {
+        removeFiles(req.files);
+        throw e;
+    }
+
+    // Jo photos hata di gayi unki files bhi delete karo
+    removeStored(oldImages.filter(p => remove.has(p))).catch(() => { });
+
+    setFlash(req, "success", "Listing updated");
+    res.redirect(`/listings/${updatedListing._id}`);
+}));
+
+
+// DELETE ROUTE (sirf owner)
+// ONE-TO-MANY CASCADE: listing delete hone par uske saare reviews bhi automatically delete hote hain
+// (jaise Instagram account delete hone par uski saari posts delete ho jati hain)
+app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(async (req, res) => {
+    let { id } = req.params;
+
+    // Upcoming paid bookings hon to listing delete nahi ho sakti (guest ka paisa/plan fasega)
+    const upcoming = await Booking.exists({ listing: id, status: "confirmed", checkOut: { $gt: pricing.todayIST() } });
+    if (upcoming) throw new Expresserror("This listing has upcoming bookings. Cancel them first, then delete the listing.", 409);
+
+    const deletedListing = await Listing.findByIdAndDelete(id);
+
+    if (!deletedListing) {
+        throw new Expresserror("Listing Not Found", 404);
+    }
+
+    await Review.deleteMany({ _id: { $in: deletedListing.reviews } });
+    await User.updateMany({ wishlist: deletedListing._id }, { $pull: { wishlist: deletedListing._id } });   // kisi ki wishlist mein bhi na rahe
+    removeStored(deletedListing.images).catch(() => { });
+    await BookingNight.deleteMany({ listing: deletedListing._id });                                    // calendar saaf
+    await Booking.updateMany({ listing: deletedListing._id, status: "pending_payment" }, { status: "cancelled" });
+
+    setFlash(req, "success", "Listing deleted");
+    res.redirect("/listings");
+}));
+
+
+// ---------- REVIEW ROUTES ----------
+
+// POST: login zaroori. Review author ke saath save hoga aur listing se link hoga
+app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, validateReview, wrapAsync(async (req, res) => {
+    let { id } = req.params;
+
+    const listing = await Listing.findById(id).select("reviews owner");
+
+    if (!listing) {
+        throw new Expresserror("Listing Not Found", 404);
+    }
+
+    if (listing.owner && String(listing.owner) === String(req.user._id)) {
+        throw new Expresserror("You can't review your own listing", 403);
+    }
+    if (REVIEW_POLICY === "stay" && !(await hasCompletedStay(req.user._id, listing._id))) {
+        throw new Expresserror("Only guests who have stayed here can write a review", 403);
+    }
+
+    // Ek user, ek listing, ek review
+    const already = await Review.exists({ _id: { $in: listing.toObject().reviews || [] }, author: req.user._id });
+
+    if (already) {
+        throw new Expresserror("You have already reviewed this stay", 409);
+    }
+
+    let review;
+    try {
+        review = await Review.create({
+            ...req.body.review,
+            name: req.user.username,
+            author: req.user._id,
+            listing: id
+        });
+    } catch (err) {
+        // Unique index ne parallel duplicate pakda
+        if (err.code === 11000) throw new Expresserror("You have already reviewed this stay", 409);
+        throw err;
+    }
+
+    // Atomic push (parallel requests mein bhi safe) + listing par max reviews ki limit
+    const updated = await Listing.findOneAndUpdate(
+        { _id: id, [`reviews.${MAX_REVIEWS_PER_LISTING - 1}`]: { $exists: false } },
+        { $push: { reviews: review._id } }
+    );
+
+    if (!updated) {
+        // Link nahi hua to orphan review hata do
+        await Review.findByIdAndDelete(review._id);
+        throw new Expresserror("Unable to add review to this listing right now.", 409);
+    }
+
+    // ?reviewed=1 se "thank you" toast, #reviews se seedha reviews section par
+    res.redirect(`/listings/${id}?reviewed=1#reviews`);
+}));
+
+
+// DELETE: sirf review ka author (Review collection se bhi aur listing ke reviews array se bhi)
+app.delete("/listings/:id/reviews/:reviewId", isLoggedIn, reviewDeleteLimiter, wrapAsync(async (req, res) => {
+    let { id, reviewId } = req.params;
+
+    const review = await Review.findById(reviewId).select("author");
+
+    if (!review) {
+        throw new Expresserror("Review Not Found", 404);
+    }
+
+    const isAuthor = review.author
+        ? String(review.author) === String(req.user._id)
+        : ALLOW_UNOWNED;   // purane author-less reviews
+
+    if (!isAuthor && req.user.role !== "admin") {
+        throw new Expresserror("You can only delete your own reviews", 403);
+    }
+
+    // Sirf tab pull hoga jab ye review isi listing ka ho
+    const listing = await Listing.findOneAndUpdate(
+        { _id: id, reviews: reviewId },
+        { $pull: { reviews: reviewId } }
+    );
+
+    if (!listing) {
+        throw new Expresserror("Review Not Found", 404);
+    }
+
+    await Review.findByIdAndDelete(reviewId);
+
+    // Usi page par wapas, reviews section par, "deleted" toast ke saath
+    res.redirect(`/listings/${id}?deleted=1#reviews`);
+}));
+
+
+// 404 ERROR HANDLING MIDDLEWARE
+// Account (verify email, reset password, profile, OTP)
+app.use(accountRouter);
+
+// Bookings, payments, e-ticket, trips
+app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Payment, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter }));
+
+// Host dashboard + Admin panel
+app.use(require("./routes/host.js")({ Listing, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
+app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }));
+
+// Wishlist
+app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
+
+// Footer pages (Help, Safety, Contact, Privacy, Terms ...)
+app.use(require("./routes/pages.js"));
+
+app.use((req, res, next) => {
+    next(new Expresserror('Page Not Found', 404));
+});
+
+
+// ERROR HANDLING MIDDLEWARE
+app.use((err, req, res, next) => {
+
+    // Mongoose errors ko sahi status do
+    if (err.name === "ValidationError") err.statusCode = 400;
+    if (err.name === "CastError") err.statusCode = 404;
+
+    const statusCode = err.statusCode || err.status || 500;
+
+    // Andar ki detail user ko nahi dikhani (sirf console mein)
+    if (statusCode >= 500) {
+        console.error(err);
+        err.message = "Oh No, Something Went Wrong!";
+    }
+    err.statusCode = statusCode;
+
+    if (res.headersSent) return next(err);
+
+    res.status(statusCode).render('error.ejs', { err });
+
+});
+
+process.on("unhandledRejection", (reason) => console.error("Unhandled rejection:", reason));
+
+
+// START SERVER AFTER DATABASE CONNECTION
+// start() ko `node app.js` bhi chalata hai aur cluster.js ke har worker bhi (multi-core / multi-server scaling).
+function start() {
+    return main()
+        .then(() => {
+            const server = app.listen(PORT, () => {
+                console.log(`Server is running on port ${PORT} (pid ${process.pid})`);
+            });
+            server.keepAliveTimeout = 65000;   // load balancer (nginx/ALB) ke idle timeout se zyada, taaki 502 na aaye
+
+            // Payment hold ki expire hui dates har minute saaf (har worker karta hai, kaam idempotent hai)
+            const sweeper = setInterval(() => bookingService.sweepExpired().catch(e => console.error("[sweep]", e.message)), 60 * 1000);
+            sweeper.unref();
+
+            // Graceful shutdown: deploy/restart par chalti requests poori hone do, phir band karo
+            const shutdown = (signal) => {
+                console.log(`${signal} mila, server band ho raha hai...`);
+                clearInterval(sweeper);
+                server.close(async () => {
+                    try { await mongoose.connection.close(); } catch (e) { /* ignore */ }
+                    process.exit(0);
+                });
+                setTimeout(() => process.exit(1), 10000).unref();   // atak jaye to 10s baad zabardasti band
+            };
+            process.on("SIGTERM", () => shutdown("SIGTERM"));
+            process.on("SIGINT", () => shutdown("SIGINT"));
+            return server;
+        })
+        .catch((err) => {
+            console.error("Database connection failed:", err.message);
+            process.exit(1);   // hosting platform ko pata chale ki app start nahi hui
+        });
+}
+
+// sirf `node app.js` se chalne par; tests app ko require karke khud chalate hain, cluster.js start() call karta hai
+if (require.main === module) start();
+
+module.exports = { app, main, start };

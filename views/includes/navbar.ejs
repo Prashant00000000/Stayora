@@ -1,0 +1,46 @@
+<%
+  const _u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+  const _saved = _u && Array.isArray(_u.wishlist) ? _u.wishlist.length : 0;
+  const _q = (typeof filters !== 'undefined' && filters && typeof filters.q === 'string') ? filters.q : '';
+%>
+<header class="sn">
+  <div class="sn-in">
+    <a class="sn-brand" href="/" aria-label="Stayora home"><i class="fa-solid fa-house-chimney" aria-hidden="true"></i><span>Stayora</span></a>
+
+    <form class="sn-search" action="/listings" method="GET" role="search">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" name="q" value="<%= _q %>" maxlength="80" placeholder="Search stays or places" aria-label="Search stays" autocomplete="off" data-suggest>
+      <button type="submit" aria-label="Search">Search</button>
+    </form>
+
+    <nav class="sn-links" aria-label="Main">
+      <a class="sn-host" href="/listings/new">List your property</a>
+      <% if (_u) { %>
+        <a class="sn-ico" href="/wishlist" aria-label="Wishlist (<%= _saved %> saved)" title="Wishlist">
+          <i class="fa-regular fa-heart" aria-hidden="true"></i>
+          <% if (_saved) { %><span class="sn-badge"><%= _saved > 99 ? '99+' : _saved %></span><% } %>
+        </a>
+        <div class="sn-menu">
+          <button type="button" class="sn-avatarbtn" id="snMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="snDrop">
+            <span class="sn-avatar"><%= String(_u.username).charAt(0).toUpperCase() %></span>
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <div class="sn-drop" id="snDrop" hidden>
+            <div class="sn-drop-h">Signed in as<strong><%= _u.username %></strong></div>
+            <a href="/trips"><i class="fa-solid fa-suitcase-rolling"></i> My trips</a>
+            <a href="/wishlist"><i class="fa-regular fa-heart"></i> Wishlist</a>
+            <a href="/host"><i class="fa-solid fa-chart-line"></i> Host dashboard</a>
+            <a href="/profile"><i class="fa-regular fa-user"></i> Profile and security</a>
+            <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> Admin</a><% } %>
+            <a href="/listings/new"><i class="fa-solid fa-plus"></i> List your property</a>
+            <a href="/help"><i class="fa-regular fa-circle-question"></i> Help Center</a>
+            <form method="POST" action="/logout"><button type="submit"><i class="fa-solid fa-arrow-right-from-bracket"></i> Log out</button></form>
+          </div>
+        </div>
+      <% } else { %>
+        <a class="sn-login" href="/login">Log in</a>
+        <a class="sn-signup" href="/signup">Sign up</a>
+      <% } %>
+    </nav>
+  </div>
+</header>

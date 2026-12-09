@@ -1,0 +1,114 @@
+<%
+  const _L = (typeof L !== 'undefined' && L) ? L : null;
+  const v = (k, d) => (_L && _L[k] !== undefined && _L[k] !== null) ? _L[k] : d;
+  const _imgs = (_L && Array.isArray(_L.images)) ? _L.images : [];
+  const _url = (_L && typeof _L.image === 'string' && /^https?:\/\//.test(_L.image) && !_imgs.length) ? _L.image : '';
+  const _am = (_L && Array.isArray(_L.amenities)) ? _L.amenities : [];
+  const _edit = (typeof isEdit !== 'undefined') && !!isEdit;
+  const _max = (typeof MAX_PHOTOS !== 'undefined') ? MAX_PHOTOS : 5;
+%>
+<div class="lf">
+  <div class="sx-pagehead">
+    <h1><%= _edit ? 'Edit your listing' : 'List your property' %></h1>
+    <p><%= _edit ? 'Update the details, add photos or remove old ones.' : 'Tell guests about your place. You can edit everything later.' %></p>
+  </div>
+
+  <form id="lfForm" method="POST" action="<%= action %>" enctype="multipart/form-data" data-max="<%= _max %>" data-existing="<%= _imgs.length %>">
+
+    <section class="lf-card">
+      <h2>The basics</h2>
+      <div class="lf-field">
+        <label for="lfTitle">Title</label>
+        <input id="lfTitle" name="listing[title]" type="text" required minlength="3" maxlength="100" value="<%= v('title', '') %>" placeholder="e.g. Sea-facing villa in Goa">
+        <div class="lf-count"><span data-count-for="lfTitle">0</span>/100</div>
+      </div>
+      <div class="lf-field">
+        <label for="lfDesc">Description</label>
+        <textarea id="lfDesc" name="listing[description]" rows="5" required minlength="10" maxlength="2000" placeholder="What makes your place special? Nearby sights, the vibe, house rules..."><%= v('description', '') %></textarea>
+        <div class="lf-count"><span data-count-for="lfDesc">0</span>/2000</div>
+      </div>
+    </section>
+
+    <section class="lf-card">
+      <h2>Photos</h2>
+      <p class="lf-hint">Up to <%= _max %> photos. JPG, PNG or WEBP, 3 MB each. The first photo is the cover.</p>
+
+      <% if (_imgs.length) { %>
+        <div class="lf-existing" id="lfExisting">
+          <% _imgs.forEach((src, i) => { %>
+            <label class="lf-ex">
+              <img src="<%= src %>" alt="Photo <%= i + 1 %>" loading="lazy">
+              <input type="checkbox" name="removeImages[]" value="<%= src %>">
+              <span class="lf-ex-x"><i class="fa-solid fa-trash-can"></i> Remove</span>
+            </label>
+          <% }) %>
+        </div>
+      <% } %>
+
+      <label class="lf-drop" for="lfPhotos" id="lfDrop">
+        <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+        <strong>Choose photos</strong>
+        <span>or drag and drop them here</span>
+        <input id="lfPhotos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+      </label>
+      <div class="lf-previews" id="lfPreviews"></div>
+      <p class="lf-err" id="lfPhotoErr" hidden></p>
+
+      <div class="lf-field" style="margin-top:14px">
+        <label for="lfUrl">Or paste a photo link <small>(optional)</small></label>
+        <input id="lfUrl" name="listing[image]" type="url" maxlength="500" value="<%= _url %>" placeholder="https://...">
+      </div>
+    </section>
+
+    <section class="lf-card">
+      <h2>Details</h2>
+      <div class="lf-grid">
+        <div class="lf-field">
+          <label for="lfPrice">Price per night (&#8377;)</label>
+          <input id="lfPrice" name="listing[price]" type="number" required min="0" max="1000000" step="1" inputmode="numeric" value="<%= v('price', '') %>" placeholder="3000">
+        </div>
+        <div class="lf-field">
+          <label for="lfLoc">Location</label>
+          <input id="lfLoc" name="listing[location]" type="text" required minlength="2" maxlength="100" value="<%= v('location', '') %>" placeholder="Goa">
+        </div>
+        <div class="lf-field">
+          <label for="lfCountry">Country</label>
+          <input id="lfCountry" name="listing[country]" type="text" required minlength="2" maxlength="60" value="<%= v('country', 'India') %>">
+        </div>
+      </div>
+
+      <div class="lf-field">
+        <span class="lf-label">Type of stay</span>
+        <div class="lf-pills">
+          <% const _cat = v('category', ''); %>
+          <label class="lf-pill"><input type="radio" name="listing[category]" value="" <%= !_cat ? 'checked' : '' %>><span>Not sure</span></label>
+          <% CATEGORIES.forEach(c => { %>
+            <label class="lf-pill"><input type="radio" name="listing[category]" value="<%= c.key %>" <%= _cat === c.key ? 'checked' : '' %>><span><i class="fa-solid <%= c.icon %>"></i> <%= c.label %></span></label>
+          <% }) %>
+        </div>
+      </div>
+
+      <div class="lf-grid lf-grid4">
+        <div class="lf-field"><label for="lfGuests">Guests</label><input id="lfGuests" name="listing[guests]" type="number" min="1" max="20" value="<%= v('guests', 2) %>"></div>
+        <div class="lf-field"><label for="lfBed">Bedrooms</label><input id="lfBed" name="listing[bedrooms]" type="number" min="0" max="20" value="<%= v('bedrooms', 1) %>"></div>
+        <div class="lf-field"><label for="lfBeds">Beds</label><input id="lfBeds" name="listing[beds]" type="number" min="0" max="40" value="<%= v('beds', 1) %>"></div>
+        <div class="lf-field"><label for="lfBath">Bathrooms</label><input id="lfBath" name="listing[bathrooms]" type="number" min="0" max="20" value="<%= v('bathrooms', 1) %>"></div>
+      </div>
+    </section>
+
+    <section class="lf-card">
+      <h2>Amenities</h2>
+      <p class="lf-hint">Select everything your place offers.</p>
+      <div class="lf-pills">
+        <% AMENITIES.forEach(a => { %>
+          <label class="lf-pill"><input type="checkbox" name="listing[amenities][]" value="<%= a.key %>" <%= _am.includes(a.key) ? 'checked' : '' %>><span><i class="fa-solid <%= a.icon %>"></i> <%= a.label %></span></label>
+        <% }) %>
+      </div>
+    </section>
+
+    <div class="lf-actions">
+      <a class="sx-btn sx-btn-ghost" href="<%= _edit && _L ? '/listings/' + _L._id : '/listings' %>">Cancel</a>
+      <button type="submit" class="sx-btn" id="lfSubmit"><%= _edit ? 'Save changes' : 'Publish listing' %></button>
+    </div>
+  </form>
+</div>

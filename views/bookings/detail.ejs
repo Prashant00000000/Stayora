@@ -1,0 +1,141 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const b = booking, snap = b.snapshot || {};
+  const st = STAGES[stage] || { label: stage, cls: 'done' };
+  const isGuest = role === 'guest';
+  const live = ['confirmed', 'checked_in', 'completed'].includes(stage);
+  const canReview = isGuest && (stage === 'checked_in' || stage === 'completed');
+  const steps = [
+    { k: 'Booked', d: b.createdAt, on: true },
+    { k: 'Paid', d: pay && pay.createdAt, on: b.paymentStatus !== 'unpaid' && b.paymentStatus !== 'failed' },
+    { k: 'Checked in', d: b.checkedInAt, on: !!b.checkedInAt },
+    { k: 'Completed', d: null, on: stage === 'completed' }
+  ];
+%>
+<div class="ap">
+  <a class="ap-back" href="<%= isGuest ? '/trips' : '/host' %>"><i class="fa-solid fa-chevron-left"></i> <%= isGuest ? 'My trips' : 'Host dashboard' %></a>
+
+  <% if (justPaid) { %>
+    <div class="bd-success"><span class="bd-tick"><i class="fa-solid fa-check"></i></span><div><strong>Booking confirmed!</strong><p>Your e-ticket is ready below. We also emailed it to you.</p></div></div>
+  <% } %>
+
+  <div class="bd-head">
+    <div>
+      <p class="ap-mute">Booking code</p>
+      <h1 class="bd-code"><%= b.code %></h1>
+    </div>
+    <span class="chip lg <%= st.cls %>"><%= st.label %></span>
+  </div>
+
+  <div class="bd-grid">
+    <div class="bd-main">
+
+      <section class="ap-card bd-stay">
+        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" onerror="this.style.display='none'"><% } %>
+        <div>
+          <h3><a href="/listings/<%= b.listing %>"><%= snap.title %></a></h3>
+          <p class="ap-mute"><i class="fa-solid fa-location-dot"></i> <%= [snap.location, snap.country].filter(Boolean).join(', ') %></p>
+          <% if (host) { %><p class="ap-mute"><i class="fa-regular fa-user"></i> Hosted by <%= host.name || host.username %></p><% } %>
+        </div>
+      </section>
+
+      <section class="ap-card">
+        <dl class="bd-facts">
+          <div><dt>Check-in</dt><dd><%= fmtDay(b.checkIn) %><small>from 2:00 PM</small></dd></div>
+          <div><dt>Checkout</dt><dd><%= fmtDay(b.checkOut) %><small>before 11:00 AM</small></dd></div>
+          <div><dt>Guests</dt><dd><%= b.guests %><small><%= b.nights %> night<%= b.nights > 1 ? 's' : '' %></small></dd></div>
+          <% if (!isGuest && guest) { %><div><dt>Guest</dt><dd><%= b.guestName %><small><%= guest.email %><% if (guest.phoneVerified) { %> · ••••<%= guest.phoneLast4 %><% } %></small></dd></div><% } %>
+        </dl>
+        <% if (b.note) { %><p class="bd-note"><i class="fa-regular fa-message"></i> <%= b.note %></p><% } %>
+      </section>
+
+      <section class="ap-card">
+        <h3>Progress</h3>
+        <ol class="bd-steps">
+          <% steps.forEach(s => { %>
+            <li class="<%= s.on ? 'on' : '' %>"><span class="dot"><% if (s.on) { %><i class="fa-solid fa-check"></i><% } %></span><div><b><%= s.k %></b><% if (s.on && s.d) { %><small><%= fmtDateTime(s.d) %></small><% } %></div></li>
+          <% }) %>
+        </ol>
+        <% if (stage === 'cancelled' && b.cancel) { %>
+          <div class="ap-note ap-note-warn"><i class="fa-solid fa-ban"></i><div><strong>Cancelled on <%= fmtDateTime(b.cancel.at) %></strong>
+            <p>By <%= b.cancel.byRole %>.<% if (b.cancel.reason) { %> Reason: <%= b.cancel.reason %>.<% } %>
+            <% if (b.cancel.refundAmount) { %> Refund: <b><%= inr(b.cancel.refundAmount) %></b> (<%= b.cancel.refundPercent %>%) <%= b.cancel.refundStatus === 'processed' ? 'processed. It reaches your account in 5 to 7 working days.' : b.cancel.refundStatus === 'failed' ? 'is pending. Our team will complete it soon.' : '' %><% } else { %> No refund applies.<% } %></p></div></div>
+        <% } %>
+      </section>
+
+      <section class="ap-card">
+        <h3>Price details</h3>
+        <div class="ck-lines">
+          <div><span><%= inr(b.pricePerNight) %> &times; <%= b.nights %> night<%= b.nights > 1 ? 's' : '' %></span><span><%= inr(b.subtotal) %></span></div>
+          <div><span>Service fee</span><span><%= inr(b.serviceFee) %></span></div>
+          <div><span>GST (<%= Math.round(b.taxRate * 100) %>%)</span><span><%= inr(b.tax) %></span></div>
+          <div class="total"><span>Total</span><span><%= inr(b.total) %></span></div>
+        </div>
+        <% if (pay) { %>
+          <p class="ap-mute bd-pay"><i class="fa-regular fa-credit-card"></i>
+            Paid via <b><%= pay.method === 'card' ? ((pay.brand || 'card').toUpperCase() + ' card ending ' + (pay.last4 || '----')) : String(pay.method || 'online').toUpperCase() %></b>
+            · Ref <code><%= pay.providerPaymentId || '-' %></code><% if (pay.provider === 'sandbox') { %> <span class="chip warn">Test payment</span><% } %></p>
+        <% } %>
+        <% if (!isGuest) { %><p class="ap-mute">Your earnings from this booking: <b><%= inr(b.subtotal) %></b></p><% } %>
+      </section>
+    </div>
+
+    <aside class="bd-side">
+      <% if (live && qr) { %>
+        <section class="ap-card bd-ticket">
+          <h3>E-ticket</h3>
+          <img src="<%= qr %>" alt="QR code for booking <%= b.code %>" width="180" height="180">
+          <p class="ap-mute">Show this at check-in. The host scans it to confirm your arrival.</p>
+          <a class="sx-btn" href="/bookings/<%= b._id %>/slip.pdf"><i class="fa-solid fa-file-pdf"></i> Download PDF</a>
+        </section>
+      <% } else if (stage === 'pending_payment' && isGuest) { %>
+        <section class="ap-card bd-ticket"><h3>Payment pending</h3><p class="ap-mute">Complete the payment to get your e-ticket.</p><a class="sx-btn" href="/bookings/<%= b._id %>/checkout">Continue to pay</a></section>
+      <% } else if (stage === 'cancelled' && b.paymentStatus !== 'unpaid') { %>
+        <section class="ap-card bd-ticket"><h3>Receipt</h3><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/slip.pdf"><i class="fa-solid fa-file-pdf"></i> Download PDF</a></section>
+      <% } %>
+
+      <% if (canCheckIn) { %>
+        <section class="ap-card">
+          <h3>Guest arrived?</h3>
+          <p class="ap-mute">Check the guest's photo ID, then confirm their arrival.</p>
+          <form method="POST" action="/bookings/<%= b._id %>/checkin"><button class="sx-btn" type="submit"><i class="fa-solid fa-key"></i> Check in guest</button></form>
+        </section>
+      <% } %>
+
+      <% if (canReview) { %>
+        <section class="ap-card"><h3>How was your stay?</h3><p class="ap-mute">Share your experience to help other travellers.</p><a class="sx-btn sx-btn-ghost" href="/listings/<%= b.listing %>#reviews"><i class="fa-regular fa-star"></i> Write a review</a></section>
+      <% } %>
+
+      <% if (cancellable) { %>
+        <section class="ap-card">
+          <h3>Need to cancel?</h3>
+          <% if (refundNow) { %><p class="ap-mute">If you cancel now: <b><%= refundNow.label %></b><% if (refundNow.amount) { %> (<%= inr(refundNow.amount) %>)<% } %>.</p><% } %>
+          <button type="button" class="sx-btn sx-btn-ghost bd-cancel-btn" id="bdCancelOpen">Cancel booking</button>
+        </section>
+      <% } %>
+    </aside>
+  </div>
+</div>
+
+<% if (cancellable) { %>
+<dialog class="sy-dialog" id="bdDialog">
+  <h4>Cancel this booking?</h4>
+  <p><%= refundNow ? refundNow.label : '' %><% if (refundNow && refundNow.amount) { %>: <b><%= inr(refundNow.amount) %></b> will be refunded<% } %>. This can't be undone.</p>
+  <form method="POST" action="/bookings/<%= b._id %>/cancel">
+    <label class="ap-form" style="display:block;margin-bottom:14px">Reason (optional)<input type="text" name="reason" maxlength="300" placeholder="Change of plans"></label>
+    <div class="sy-row">
+      <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="bdCancelNo">Keep booking</button>
+      <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f">Yes, cancel</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var d = document.getElementById("bdDialog"), o = document.getElementById("bdCancelOpen");
+  if (!d || !o) return;
+  o.addEventListener("click", function () { d.showModal ? d.showModal() : d.setAttribute("open", ""); });
+  document.getElementById("bdCancelNo").addEventListener("click", function () { d.close(); });
+  d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
+})();
+</script>
+<% } %>

@@ -1,0 +1,232 @@
+<% layout('layouts/boilerplate') %>
+<link rel="stylesheet" href="/css/pages.css">
+<%
+  const p = (typeof page !== 'undefined' && page) ? page : { title: 'Page', blocks: [] };
+  const blocks = Array.isArray(p.blocks) ? p.blocks : [];
+  const _form = (typeof form !== 'undefined' && form) ? form : {};
+  const _errs = (typeof formErrors !== 'undefined' && formErrors) ? formErrors : {};
+  const _topics = (typeof TOPICS !== 'undefined' && Array.isArray(TOPICS)) ? TOPICS : [];
+  const _slug = (typeof slug !== 'undefined') ? slug : '';
+  const tocItems = p.toc ? blocks.map((b, i) => ({ b, i })).filter(x => x.b.type === 'section' && x.b.h) : [];
+  const more = [['/help','Help Center','fa-circle-question'],['/safety','Safety','fa-shield-halved'],['/hosting','Hosting','fa-house-chimney'],['/about','About','fa-heart'],['/contact','Contact','fa-envelope']].filter(m => m[0] !== '/' + _slug);
+%>
+<div class="pg">
+
+  <header class="pg-hero">
+    <% if (p.icon) { %><span class="pg-icon" aria-hidden="true"><i class="fa-solid <%= p.icon %>"></i></span><% } %>
+    <% if (p.eyebrow) { %><div class="pg-eyebrow"><%= p.eyebrow %></div><% } %>
+    <h1><%= p.title %></h1>
+    <% if (p.sub) { %><p class="pg-sub"><%= p.sub %></p><% } %>
+    <% if (p.updated) { %><p class="pg-updated">Last updated: <%= p.updated %></p><% } %>
+  </header>
+
+  <div class="<%= tocItems.length ? 'pg-layout' : '' %>">
+    <% if (tocItems.length) { %>
+      <nav class="pg-toc" aria-label="On this page">
+        <strong>On this page</strong>
+        <% tocItems.forEach(x => { %><a href="#sec-<%= x.i %>"><%= x.b.h %></a><% }) %>
+      </nav>
+    <% } %>
+
+    <div class="pg-main">
+    <% blocks.forEach((b, i) => { %>
+
+      <% if (b.type === 'heading') { %>
+        <h2 class="pg-h2"><%= b.h %></h2>
+
+      <% } else if (b.type === 'cards') { %>
+        <div class="pg-cards">
+          <% b.items.forEach(c => { %>
+            <% if (c.href) { %><a class="pg-card" href="<%= c.href %>"><% } else { %><div class="pg-card"><% } %>
+              <span class="pg-card-ic"><i class="fa-solid <%= c.icon %>" aria-hidden="true"></i></span>
+              <strong><%= c.h %></strong>
+              <span class="pg-card-p"><%= c.p %></span>
+            <% if (c.href) { %></a><% } else { %></div><% } %>
+          <% }) %>
+        </div>
+
+      <% } else if (b.type === 'steps') { %>
+        <ol class="pg-steps">
+          <% b.items.forEach(s => { %>
+            <li><div><strong><%= s.h %></strong><span><%= s.p %></span></div></li>
+          <% }) %>
+        </ol>
+
+      <% } else if (b.type === 'chips') { %>
+        <div class="pg-chips"><% b.items.forEach(c => { %><span><%= c %></span><% }) %></div>
+
+      <% } else if (b.type === 'timeline') { %>
+        <div class="pg-timeline">
+          <% b.items.forEach(t => { %>
+            <article>
+              <div class="pg-tl-meta"><span class="pg-tag"><%= t.tag %></span><span><%= t.date %></span></div>
+              <h3><%= t.h %></h3>
+              <p><%= t.p %></p>
+            </article>
+          <% }) %>
+        </div>
+
+      <% } else if (b.type === 'empty') { %>
+        <div class="pg-empty">
+          <i class="fa-solid <%= b.icon %>" aria-hidden="true"></i>
+          <strong><%= b.h %></strong>
+          <span><%= b.p %></span>
+        </div>
+
+      <% } else if (b.type === 'faq') { %>
+        <div class="pg-faqwrap" id="pgFaq">
+          <% if (b.search) { %>
+            <div class="pg-search">
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+              <input type="search" id="pgFaqSearch" placeholder="Search for answers, e.g. password, review, listing" aria-label="Search help articles" autocomplete="off" maxlength="80">
+            </div>
+            <div class="pg-tabs" role="group" aria-label="Topics">
+              <button type="button" class="pg-tab active" data-cat="">All</button>
+              <% (b.cats || []).forEach(c => { %><button type="button" class="pg-tab" data-cat="<%= c %>"><%= c %></button><% }) %>
+            </div>
+          <% } %>
+          <div class="pg-faq">
+            <% b.items.forEach(f => { %>
+              <details data-cat="<%= f.c || '' %>" data-text="<%= (f.q + ' ' + f.a).toLowerCase() %>">
+                <summary><%= f.q %></summary>
+                <p><%= f.a %></p>
+              </details>
+            <% }) %>
+          </div>
+          <div class="pg-noresult" id="pgNoResult" hidden>
+            <i class="fa-regular fa-face-frown" aria-hidden="true"></i>
+            <strong>No answers found</strong>
+            <span>Try a different word, or <a href="/contact">contact us</a>.</span>
+          </div>
+        </div>
+
+      <% } else if (b.type === 'calc') { %>
+        <div class="pg-calc" id="pgCalc">
+          <div class="pg-calc-head"><strong>Estimate your earnings</strong><span>A simple illustration, before any costs.</span></div>
+          <div class="pg-calc-grid">
+            <label>Price per night (₹)
+              <input type="number" id="pgPrice" value="3000" min="0" max="1000000" step="100" inputmode="numeric">
+            </label>
+            <label>Nights booked per month
+              <input type="range" id="pgNights" value="15" min="1" max="30">
+              <span class="pg-calc-nights"><b id="pgNightsOut">15</b> nights</span>
+            </label>
+          </div>
+          <div class="pg-calc-out">
+            <span>Estimated per month</span>
+            <strong id="pgTotal">₹45,000</strong>
+          </div>
+        </div>
+
+      <% } else if (b.type === 'contactForm') { %>
+        <form class="pg-form" method="POST" action="/contact" novalidate id="pgContact">
+          <h2 class="pg-h2" style="margin-top:0">Send us a message</h2>
+          <div class="pg-row">
+            <div class="pg-field<%= _errs.name ? ' bad' : '' %>">
+              <label for="cName">Your name</label>
+              <input id="cName" name="name" type="text" maxlength="80" autocomplete="name" value="<%= _form.name || '' %>" required>
+              <% if (_errs.name) { %><small class="pg-err"><%= _errs.name %></small><% } %>
+            </div>
+            <div class="pg-field<%= _errs.email ? ' bad' : '' %>">
+              <label for="cEmail">Email</label>
+              <input id="cEmail" name="email" type="email" maxlength="254" autocomplete="email" value="<%= _form.email || '' %>" required>
+              <% if (_errs.email) { %><small class="pg-err"><%= _errs.email %></small><% } %>
+            </div>
+          </div>
+          <div class="pg-field<%= _errs.topic ? ' bad' : '' %>">
+            <label for="cTopic">What is this about?</label>
+            <select id="cTopic" name="topic" required>
+              <option value="" disabled <%= _form.topic ? '' : 'selected' %>>Choose a topic</option>
+              <% _topics.forEach(t => { %><option value="<%= t[0] %>" <%= _form.topic === t[0] ? 'selected' : '' %>><%= t[1] %></option><% }) %>
+            </select>
+            <% if (_errs.topic) { %><small class="pg-err"><%= _errs.topic %></small><% } %>
+          </div>
+          <div class="pg-field<%= _errs.message ? ' bad' : '' %>">
+            <label for="cMsg">Message</label>
+            <textarea id="cMsg" name="message" rows="5" maxlength="1000" required><%= _form.message || '' %></textarea>
+            <div class="pg-count"><span id="cCount">0</span>/1000</div>
+            <% if (_errs.message) { %><small class="pg-err"><%= _errs.message %></small><% } %>
+          </div>
+          <div class="pg-hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+          <button type="submit" class="pg-btn" id="cSend">Send message</button>
+        </form>
+
+      <% } else if (b.type === 'section') { %>
+        <section class="pg-sec" id="<%= b.id || ('sec-' + i) %>">
+          <% if (b.h) { %><h2><%= b.h %></h2><% } %>
+          <% (b.p || []).forEach(t => { %><p><%= t %></p><% }) %>
+          <% if (b.list && b.list.length) { %><ul><% b.list.forEach(li => { %><li><%= li %></li><% }) %></ul><% } %>
+        </section>
+
+      <% } else if (b.type === 'cta') { %>
+        <div class="pg-cta">
+          <strong><%= b.text %></strong>
+          <a class="pg-btn" href="<%= b.href %>"><%= b.label %></a>
+        </div>
+      <% } %>
+
+    <% }) %>
+
+    <% if (p.note) { %><p class="pg-note"><i class="fa-regular fa-circle-info" aria-hidden="true"></i> <%= p.note %></p><% } %>
+    </div>
+  </div>
+
+  <nav class="pg-more" aria-label="More from Stayora">
+    <strong>Explore more</strong>
+    <div>
+      <% more.forEach(m => { %><a href="<%= m[0] %>"><i class="fa-solid <%= m[2] %>" aria-hidden="true"></i> <%= m[1] %></a><% }) %>
+    </div>
+  </nav>
+</div>
+
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+
+  // Help Center: search + topic tabs
+  var faq = $("pgFaq");
+  if (faq) {
+    var items = Array.prototype.slice.call(faq.querySelectorAll("details"));
+    var input = $("pgFaqSearch"), none = $("pgNoResult"), cat = "";
+    var tabs = Array.prototype.slice.call(faq.querySelectorAll(".pg-tab"));
+    var apply = function () {
+      var q = input ? input.value.trim().toLowerCase() : "", shown = 0;
+      items.forEach(function (d) {
+        var ok = (!cat || d.dataset.cat === cat) && (!q || d.dataset.text.indexOf(q) !== -1);
+        d.hidden = !ok; if (ok) shown++;
+      });
+      none.hidden = shown !== 0;
+    };
+    if (input) input.addEventListener("input", apply);
+    tabs.forEach(function (t) {
+      t.addEventListener("click", function () {
+        tabs.forEach(function (x) { x.classList.remove("active"); });
+        t.classList.add("active"); cat = t.dataset.cat || ""; apply();
+      });
+    });
+  }
+
+  // Hosting: earnings estimate
+  var calc = $("pgCalc");
+  if (calc) {
+    var price = $("pgPrice"), nights = $("pgNights"), out = $("pgTotal"), nout = $("pgNightsOut");
+    var upd = function () {
+      var pr = Math.max(0, Math.min(1000000, Number(price.value) || 0));
+      var n = Number(nights.value) || 0;
+      nout.textContent = n;
+      out.textContent = "₹" + (pr * n).toLocaleString("en-IN");
+    };
+    price.addEventListener("input", upd); nights.addEventListener("input", upd); upd();
+  }
+
+  // Contact: counter + disable button while sending
+  var form = $("pgContact");
+  if (form) {
+    var ta = $("cMsg"), cnt = $("cCount"), send = $("cSend");
+    var count = function () { cnt.textContent = ta.value.length; };
+    ta.addEventListener("input", count); count();
+    form.addEventListener("submit", function () { send.disabled = true; send.textContent = "Sending…"; });
+    window.addEventListener("pageshow", function () { send.disabled = false; send.textContent = "Send message"; });
+  }
+})();
+</script>

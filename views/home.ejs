@@ -1,0 +1,100 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const _wish = new Set((typeof wishIds !== 'undefined' && Array.isArray(wishIds)) ? wishIds : []);
+  const _latest = (typeof latest !== 'undefined' && Array.isArray(latest)) ? latest : [];
+  const _places = (typeof places !== 'undefined' && Array.isArray(places)) ? places : [];
+  const _total = (typeof totalListings !== 'undefined') ? Number(totalListings) || 0 : 0;
+%>
+<div class="hm">
+
+  <!-- HERO -->
+  <section class="hm-hero">
+    <div class="hm-hero-in">
+      <span class="hm-pill"><i class="fa-solid fa-star"></i> Honest reviews from real guests</span>
+      <h1>Find your place.<br><span>Make memories.</span></h1>
+      <p>Discover homes, villas and quiet corners to stay, or share your own space and start hosting.</p>
+
+      <form class="hm-search" action="/listings" method="GET" role="search">
+        <label class="hm-f hm-f-where">
+          <span>Where</span>
+          <input type="text" name="q" maxlength="80" placeholder="Goa, Manali, Jaipur..." autocomplete="off" data-suggest>
+        </label>
+        <label class="hm-f">
+          <span>Guests</span>
+          <select name="guests">
+            <option value="">Any</option>
+            <% for (let g = 1; g <= 10; g++) { %><option value="<%= g %>"><%= g %>+ guest<%= g > 1 ? 's' : '' %></option><% } %>
+          </select>
+        </label>
+        <label class="hm-f">
+          <span>Max price / night</span>
+          <input type="number" name="max" min="0" max="1000000" step="500" placeholder="Any" inputmode="numeric">
+        </label>
+        <button type="submit" class="hm-go"><i class="fa-solid fa-magnifying-glass"></i><span>Search</span></button>
+      </form>
+    </div>
+  </section>
+
+  <!-- CATEGORIES -->
+  <nav class="hm-cats" aria-label="Browse by type">
+    <% CATEGORIES.forEach(c => { %>
+      <a href="/listings?category=<%= c.key %>"><span class="cat-ico"><i class="fa-solid <%= c.icon %>" aria-hidden="true"></i></span><span class="cat-name"><%= c.label %></span></a>
+    <% }) %>
+  </nav>
+
+  <% if (_places.length) { %>
+  <!-- POPULAR PLACES -->
+  <section class="hm-sec">
+    <div class="hm-head"><h2>Popular destinations</h2></div>
+    <div class="hm-places">
+      <% _places.forEach(pl => {
+           const pimg = (typeof imgOf === 'function') ? imgOf({ image: pl.image, images: pl.images }) : '';
+      %>
+        <a class="hm-place" href="/listings?q=<%= encodeURIComponent(pl.name) %>">
+          <% if (pimg) { %><img src="<%= pimg %>" alt="" loading="lazy" onerror="this.remove()"><% } %>
+          <span class="hm-place-txt"><strong><%= pl.name %></strong><small><%= pl.count %> stay<%= pl.count > 1 ? 's' : '' %></small></span>
+        </a>
+      <% }) %>
+    </div>
+  </section>
+  <% } %>
+
+  <!-- LATEST -->
+  <section class="hm-sec">
+    <div class="hm-head">
+      <h2>Latest stays</h2>
+      <% if (_total > _latest.length) { %><a class="hm-all" href="/listings">Show all <%= _total %> <i class="fa-solid fa-arrow-right"></i></a><% } %>
+    </div>
+    <% if (_latest.length) { %>
+      <div class="lc-grid">
+        <% _latest.forEach(l => { %><%- include('includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath: '/' }) %><% }) %>
+      </div>
+    <% } else { %>
+      <div class="sx-empty">
+        <i class="fa-solid fa-house-circle-plus"></i>
+        <strong>No stays yet</strong>
+        <span>Be the first to list a place on Stayora.</span>
+        <a class="sx-btn" href="/listings/new">List your property</a>
+      </div>
+    <% } %>
+  </section>
+
+  <!-- WHY STAYORA -->
+  <section class="hm-sec">
+    <div class="hm-head"><h2>Why Stayora</h2></div>
+    <div class="hm-why">
+      <div><span><i class="fa-solid fa-star"></i></span><strong>Honest reviews</strong><p>One review per guest per stay, so ratings stay fair and trustworthy.</p></div>
+      <div><span><i class="fa-solid fa-shield-halved"></i></span><strong>Safe by design</strong><p>Protected accounts, hashed passwords and careful handling of your data.</p></div>
+      <div><span><i class="fa-solid fa-bolt"></i></span><strong>Host in minutes</strong><p>Add photos, price and amenities, and your place is live straight away.</p></div>
+    </div>
+  </section>
+
+  <!-- HOST CTA -->
+  <section class="hm-cta">
+    <div>
+      <h2>Have a place to share?</h2>
+      <p>List your property for free and welcome guests from everywhere.</p>
+    </div>
+    <a class="sx-btn sx-btn-light" href="/listings/new">Start hosting</a>
+  </section>
+</div>

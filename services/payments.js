@@ -1,0 +1,136 @@
+// Payment gateway adapter.
+//
+//  * RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET set hon  -> asli Razorpay (test keys se bhi chalta hai).
+//    Card (Visa/Mastercard/RuPay), UPI, Netbanking, Wallets sab Razorpay Checkout handle karta hai.
+//  * Set na hon                                      -> "sandbox" mode: Stayora ka apna TEST checkout (koi asli paisa nahi).
+//    Demo/resume ke liye perfect, aur gateway ka poora flow (order -> pay -> verify -> refund) same rehta hai.
+//
+// Card ka number/CVV hamare server par KABHI save nahi hota. Sandbox mein bhi sirf brand + last4 rakhte hain.
+const crypto = require("crypto");
+const { randomToken, safeEqual } = require("../utils/crypto.js");
+
+const KEY_ID = process.env.RAZORPAY_KEY_ID;
+const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+const MODE = (KEY_ID && KEY_SECRET) ? "razorpay" : "sandbox";
+const API = "https://api.razorpay.com/v1";
+const auth = () => "Basic " + Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString("base64");
+
+const rp = async (path, body) => {
+    const r = await fetch(API + path, {
+        method: "POST",
+        headers: { Authorization: auth(), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(12000)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.description) || ("Razorpay " + r.status));
+    return j;
+};
+
+// Order banao. amountRupees poore rupees mein, gateway ko paise chahiye.
+async function createOrder({ amountRupees, receipt, notes }) {
+    const amountPaise = Math.round(amountRupees * 100);
+    if (MODE === "razorpay") {
+        const o = await rp("/orders", { amount: amountPaise, currency: "INR", receipt: String(receipt).slice(0, 40), notes: notes || {} });
+        return { id: o.id, amountPaise, provider: "razorpay", keyId: KEY_ID };
+    }
+    return { id: "order_sbx_" + randomToken(8), amountPaise, provider: "sandbox" };
+}
+
+// Browser se aaya payment signature verify karo: HMAC_SHA256(order_id|payment_id, secret)
+function verifyCheckoutSignature({ orderId, paymentId, signature }) {
+    if (MODE !== "razorpay" || !orderId || !paymentId || !signature) return false;
+    const expected = crypto.createHmac("sha256", KEY_SECRET).update(`${orderId}|${paymentId}`).digest("hex");
+    return safeEqual(expected, String(signature));
+}
+
+// Razorpay webhook: raw body par HMAC (RAZORPAY_WEBHOOK_SECRET)
+function verifyWebhookSignature(rawBody, signature) {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret || !signature) return false;
+    const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+    return safeEqual(expected, String(signature));
+}
+
+// Razorpay se payment ki detail (method, card network, last4) taaki slip par sahi likha ho. Fail ho to {} (zaroori nahi).
+async function fetchPayment(paymentId) {
+    if (MODE !== "razorpay") return {};
+    try {
+        const r = await fetch(`${API}/payments/${encodeURIComponent(paymentId)}`, { headers: { Authorization: auth() }, signal: AbortSignal.timeout(8000) });
+        if (!r.ok) return {};
+        const j = await r.json();
+        const method = ["card", "upi", "netbanking", "wallet"].includes(j.method) ? j.method : "other";
+        return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id };
+    } catch (e) { return {}; }
+}
+
+async function refund({ provider, paymentId, amountRupees }) {
+    const amountPaise = Math.round(amountRupees * 100);
+    if (provider === "razorpay" && MODE === "razorpay") {
+        const r = await rp(`/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal" });
+        return { id: r.id, status: r.status || "processed" };
+    }
+    return { id: "rfnd_sbx_" + randomToken(8), status: "processed" };
+}
+
+// ---------------- Sandbox (test) checkout ----------------
+const BANKS = ["HDFC Bank", "ICICI Bank", "State Bank of India", "Axis Bank", "Kotak Mahindra Bank", "Punjab National Bank", "Bank of Baroda", "Yes Bank"];
+const WALLETS = ["Paytm", "PhonePe", "Amazon Pay", "Mobikwik"];
+
+const luhn = (num) => {
+    let sum = 0, alt = false;
+    for (let i = num.length - 1; i >= 0; i--) {
+        let n = num.charCodeAt(i) - 48;
+        if (alt) { n *= 2; if (n > 9) n -= 9; }
+        sum += n; alt = !alt;
+    }
+    return num.length > 0 && sum % 10 === 0;
+};
+
+function cardBrand(num) {
+    if (/^4/.test(num)) return "visa";
+    if (/^(5[1-5]|2(2[2-9][1-9]|2[3-9]\d|[3-6]\d\d|7[01]\d|720))/.test(num)) return "mastercard";
+    if (/^3[47]/.test(num)) return "amex";
+    if (/^(60|65|81|82|508)/.test(num)) return "rupay";
+    return "";
+}
+
+// Test cards:
+//   4111 1111 1111 1111 (Visa)   5555 5555 5555 4444 (Mastercard)   6521 6900 0000 0004 (RuPay)  -> success
+//   ... 0002 par khatam hone wala card -> "declined",   ... 9995 -> "insufficient funds"
+function sandboxCharge(input) {
+    const method = ["card", "upi", "netbanking", "wallet"].includes(input && input.method) ? input.method : null;
+    if (!method) return { ok: false, reason: "Choose a payment method." };
+    const pid = "pay_sbx_" + randomToken(9);
+
+    if (method === "card") {
+        const num = String(input.number || "").replace(/[\s-]/g, "");
+        const brand = cardBrand(num);
+        if (!/^\d{12,19}$/.test(num) || !luhn(num) || !brand) return { ok: false, reason: "Card number is not valid." };
+        const m = /^(\d{1,2})\s*\/\s*(\d{2,4})$/.exec(String(input.expiry || "").trim());
+        if (!m) return { ok: false, reason: "Enter expiry as MM/YY." };
+        const mm = Number(m[1]); let yy = Number(m[2]); if (yy < 100) yy += 2000;
+        const now = new Date();
+        if (mm < 1 || mm > 12 || yy < now.getFullYear() || (yy === now.getFullYear() && mm < now.getMonth() + 1)) return { ok: false, reason: "This card has expired." };
+        if (!new RegExp("^\\d{" + (brand === "amex" ? 4 : 3) + "}$").test(String(input.cvv || ""))) return { ok: false, reason: "CVV is not valid." };
+        if (String(input.name || "").trim().length < 2) return { ok: false, reason: "Enter the name on the card." };
+        const last4 = num.slice(-4);
+        if (last4 === "0002") return { ok: false, reason: "Your card was declined by the bank.", method, brand, last4 };
+        if (last4 === "9995") return { ok: false, reason: "Insufficient funds on this card.", method, brand, last4 };
+        return { ok: true, method, brand, last4, paymentId: pid };
+    }
+    if (method === "upi") {
+        const vpa = String(input.upi || "").trim().toLowerCase();
+        if (!/^[a-z0-9._-]{2,}@[a-z][a-z0-9]{1,}$/.test(vpa)) return { ok: false, reason: "Enter a valid UPI ID, like name@bank." };
+        if (vpa.startsWith("fail@")) return { ok: false, reason: "UPI payment was declined.", method };
+        return { ok: true, method, brand: "upi", last4: "", paymentId: pid };
+    }
+    if (method === "netbanking") {
+        if (!BANKS.includes(input.bank)) return { ok: false, reason: "Choose your bank." };
+        return { ok: true, method, brand: "netbanking", last4: "", paymentId: pid };
+    }
+    if (!WALLETS.includes(input.wallet)) return { ok: false, reason: "Choose a wallet." };
+    return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
+}
+
+module.exports = { MODE, BANKS, WALLETS, createOrder, fetchPayment, verifyCheckoutSignature, verifyWebhookSignature, refund, sandboxCharge, luhn, cardBrand };

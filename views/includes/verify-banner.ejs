@@ -1,0 +1,8 @@
+<% if (typeof currentUser !== 'undefined' && currentUser && currentUser.emailVerified === false) { %>
+<div class="vb" role="status">
+  <i class="fa-regular fa-envelope"></i>
+  <span>Please verify your email to book and host. Check your inbox for the link.</span>
+  <form method="POST" action="/verify-email/resend"><button type="submit" class="sx-link-btn">Resend email</button></form>
+  <% if (typeof devVerifyLink !== 'undefined' && devVerifyLink) { %><a class="vb-dev" href="<%= devVerifyLink %>">Dev: verify now</a><% } %>
+</div>
+<% } %>

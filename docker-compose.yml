@@ -1,0 +1,21 @@
+# docker compose up --build  ->  http://localhost (nginx) -> 2 app replicas -> mongo
+services:
+  mongo:
+    image: mongo:7
+    volumes: [mongo-data:/data/db]
+  app:
+    build: .
+    env_file: .env
+    environment:
+      MONGO_URL: mongodb://mongo:27017/stayora
+      TRUST_PROXY: "1"
+      NODE_ENV: production
+    depends_on: [mongo]
+    deploy: { replicas: 2 }
+  nginx:
+    image: nginx:1.27-alpine
+    ports: ["80:80"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [app]
+volumes:
+  mongo-data:

@@ -1,0 +1,25 @@
+<% layout('layouts/boilerplate') %>
+<link rel="stylesheet" href="/css/pages.css">
+<%
+  const _e = (typeof err !== 'undefined' && err) ? err : {};
+  const code = Number(_e.statusCode) || 500;
+  const titles = { 400: 'That request looks wrong', 401: 'Please log in', 403: "You can't do that", 404: "We can't find that page", 409: 'That already exists', 429: 'Slow down a little' };
+  const icons = { 400: 'fa-triangle-exclamation', 401: 'fa-lock', 403: 'fa-hand', 404: 'fa-map-location-dot', 409: 'fa-clone', 429: 'fa-gauge-high' };
+  const title = titles[code] || 'Something went wrong on our side';
+  const icon = icons[code] || 'fa-wrench';
+  // 5xx par app.js pehle hi generic message laga deta hai; stack trace kabhi nahi dikhta
+  const msg = (code < 500 && _e.message) ? _e.message : 'Please try again in a moment. If it keeps happening, contact us.';
+%>
+<div class="pg">
+  <header class="pg-hero">
+    <span class="pg-icon" aria-hidden="true"><i class="fa-solid <%= icon %>"></i></span>
+    <div class="pg-code"><%= code %></div>
+    <h1><%= title %></h1>
+    <p class="pg-sub"><%= msg %></p>
+    <div class="pg-actions">
+      <a class="pg-btn" href="/listings">Browse listings</a>
+      <button type="button" class="pg-btn-ghost" onclick="history.length > 1 ? history.back() : location.assign('/listings')">Go back</button>
+      <a class="pg-btn-ghost" href="/help">Help Center</a>
+    </div>
+  </header>
+</div>

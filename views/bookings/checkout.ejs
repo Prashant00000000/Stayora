@@ -1,0 +1,104 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const b = booking, snap = b.snapshot || {};
+  const _err = (typeof error !== 'undefined' && error) ? error : '';
+  const sandbox = mode === 'sandbox';
+%>
+<div class="ap">
+  <a class="ap-back" href="/listings/<%= b.listing %>"><i class="fa-solid fa-chevron-left"></i> Back to listing</a>
+  <div class="sx-pagehead"><h1>Confirm and pay</h1><p>Your dates are held for a few minutes while you pay.</p></div>
+
+  <div class="ck-hold" id="ckHold" data-ms="<%= msLeft %>" data-back="/listings/<%= b.listing %>">
+    <i class="fa-regular fa-clock"></i>
+    <span>Dates held for <b id="ckTimer">--:--</b></span>
+    <span class="ck-bar"><span id="ckBarFill"></span></span>
+  </div>
+
+  <div class="ck-grid">
+
+    <!-- LEFT: payment -->
+    <section class="ap-card ck-pay">
+      <% if (sandbox) { %>
+        <div class="ap-note ap-note-warn"><i class="fa-solid fa-flask"></i><div><strong>Test mode</strong><p>No real money is charged. Use card <b>4111 1111 1111 1111</b>, any future expiry and any CVV. UPI: <b>test@upi</b>. A card ending 0002 is declined, so you can see a failed payment too.</p></div></div>
+      <% } %>
+
+      <% if (_err) { %><p class="ck-err" role="alert"><i class="fa-solid fa-circle-exclamation"></i> <%= _err %></p><% } %>
+
+      <% if (sandbox) { %>
+      <form method="POST" action="/bookings/<%= b._id %>/pay/sandbox" id="ckForm" novalidate autocomplete="off">
+        <input type="hidden" name="method" id="ckMethod" value="card">
+        <h3>Pay with</h3>
+        <div class="ck-tabs" role="tablist">
+          <button type="button" role="tab" class="on" data-m="card"><i class="fa-regular fa-credit-card"></i> Card</button>
+          <button type="button" role="tab" data-m="upi"><i class="fa-solid fa-mobile-screen-button"></i> UPI</button>
+          <button type="button" role="tab" data-m="netbanking"><i class="fa-solid fa-building-columns"></i> Netbanking</button>
+          <button type="button" role="tab" data-m="wallet"><i class="fa-solid fa-wallet"></i> Wallet</button>
+        </div>
+
+        <div class="ck-pane on" data-pane="card">
+          <div class="ck-brands" aria-hidden="true"><span data-b="visa">VISA</span><span data-b="mastercard">Mastercard</span><span data-b="rupay">RuPay</span><span data-b="amex">AMEX</span></div>
+          <label class="ck-f">Card number<input type="text" name="number" id="ckNum" inputmode="numeric" autocomplete="off" placeholder="1234 5678 9012 3456" maxlength="23"></label>
+          <div class="ck-row">
+            <label class="ck-f">Expiry<input type="text" name="expiry" id="ckExp" inputmode="numeric" autocomplete="off" placeholder="MM/YY" maxlength="5"></label>
+            <label class="ck-f">CVV<input type="password" name="cvv" id="ckCvv" inputmode="numeric" autocomplete="off" placeholder="•••" maxlength="4"></label>
+          </div>
+          <label class="ck-f">Name on card<input type="text" name="name" autocomplete="off" maxlength="60" placeholder="As printed on the card"></label>
+        </div>
+
+        <div class="ck-pane" data-pane="upi">
+          <label class="ck-f">UPI ID<input type="text" name="upi" autocomplete="off" maxlength="60" placeholder="yourname@bank"></label>
+          <p class="ap-mute">You will approve the request in your UPI app (GPay, PhonePe, Paytm...).</p>
+        </div>
+
+        <div class="ck-pane" data-pane="netbanking">
+          <div class="ck-pills">
+            <% banks.forEach(bk => { %><label class="ck-pill"><input type="radio" name="bank" value="<%= bk %>"><span><%= bk %></span></label><% }) %>
+          </div>
+        </div>
+
+        <div class="ck-pane" data-pane="wallet">
+          <div class="ck-pills">
+            <% wallets.forEach(w => { %><label class="ck-pill"><input type="radio" name="wallet" value="<%= w %>"><span><%= w %></span></label><% }) %>
+          </div>
+        </div>
+
+        <button type="submit" class="sx-btn ck-submit" id="ckPay"><i class="fa-solid fa-lock"></i> Pay <%= inr(b.total) %></button>
+        <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> Your card details are never stored on our servers.</p>
+      </form>
+
+      <% } else { %>
+        <h3>Pay securely</h3>
+        <p class="ap-mute">Pay with UPI, credit or debit card (Visa, Mastercard, RuPay), netbanking or wallets through Razorpay.</p>
+        <button type="button" class="sx-btn ck-submit" id="ckRzp" data-key="<%= order.keyId %>" data-order="<%= order.id %>" data-amount="<%= order.amountPaise %>"
+                data-name="<%= (currentUser && (currentUser.name || currentUser.username)) || '' %>" data-email="<%= (currentUser && currentUser.email) || '' %>"
+                data-verify="/bookings/<%= b._id %>/pay/razorpay" data-code="<%= b.code %>"><i class="fa-solid fa-lock"></i> Pay <%= inr(b.total) %></button>
+        <p class="ck-err" id="ckRzpErr" hidden></p>
+        <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> Payments are processed by Razorpay. We never see your card details.</p>
+        <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+      <% } %>
+
+      <form method="POST" action="/bookings/<%= b._id %>/cancel" class="ck-cancel"><button type="submit" class="sx-link-btn">Cancel this booking and release the dates</button></form>
+    </section>
+
+    <!-- RIGHT: summary -->
+    <aside class="ap-card ck-sum">
+      <div class="ck-prop">
+        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" onerror="this.style.display='none'"><% } %>
+        <div><strong><%= snap.title %></strong><span><%= [snap.location, snap.country].filter(Boolean).join(', ') %></span></div>
+      </div>
+      <dl class="ck-facts">
+        <div><dt>Check-in</dt><dd><%= fmtDay(b.checkIn) %> <small>from 2 PM</small></dd></div>
+        <div><dt>Checkout</dt><dd><%= fmtDay(b.checkOut) %> <small>before 11 AM</small></dd></div>
+        <div><dt>Guests</dt><dd><%= b.guests %></dd></div>
+      </dl>
+      <div class="ck-lines">
+        <div><span><%= inr(b.pricePerNight) %> &times; <%= b.nights %> night<%= b.nights > 1 ? 's' : '' %></span><span><%= inr(b.subtotal) %></span></div>
+        <div><span>Service fee</span><span><%= inr(b.serviceFee) %></span></div>
+        <div><span>GST (<%= Math.round(b.taxRate * 100) %>%)</span><span><%= inr(b.tax) %></span></div>
+        <div class="total"><span>Total (INR)</span><span><%= inr(b.total) %></span></div>
+      </div>
+      <p class="ck-policy"><i class="fa-solid fa-rotate-left"></i> <b>Free cancellation</b> up to 7 days before check-in. 50% of room charges back 2 to 7 days before. No refund after that.</p>
+    </aside>
+  </div>
+</div>
+<script src="/js/checkout.js" defer></script>

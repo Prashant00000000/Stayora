@@ -1,0 +1,92 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const u = me;
+  const since = u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : '';
+  const shown = u.name || u.username;
+%>
+<div class="ap">
+  <div class="sx-pagehead"><h1>Your profile</h1><p>Manage your details, verification and security.</p></div>
+
+  <div class="pf-grid">
+
+    <!-- Overview -->
+    <aside class="ap-card pf-side">
+      <span class="pf-avatar"><%= String(shown).charAt(0).toUpperCase() %></span>
+      <h2><%= shown %></h2>
+      <p class="ap-mute">@<%= u.username %><% if (since) { %> · Member since <%= since %><% } %></p>
+      <div class="pf-badges">
+        <span class="chip <%= u.emailVerified ? 'ok' : 'warn' %>"><i class="fa-solid <%= u.emailVerified ? 'fa-circle-check' : 'fa-envelope' %>"></i> Email <%= u.emailVerified ? 'verified' : 'not verified' %></span>
+        <span class="chip <%= u.phoneVerified ? 'ok' : 'done' %>"><i class="fa-solid fa-mobile-screen"></i> Phone <%= u.phoneVerified ? 'verified' : 'not added' %></span>
+        <% if (u.role === 'admin') { %><span class="chip bad"><i class="fa-solid fa-shield-halved"></i> Admin</span><% } %>
+      </div>
+      <nav class="pf-links">
+        <a href="/trips"><i class="fa-solid fa-suitcase-rolling"></i> My trips</a>
+        <a href="/host"><i class="fa-solid fa-chart-line"></i> Host dashboard</a>
+        <a href="/wishlist"><i class="fa-regular fa-heart"></i> Wishlist</a>
+        <% if (u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-user-shield"></i> Admin panel</a><% } %>
+      </nav>
+    </aside>
+
+    <div class="pf-main">
+
+      <!-- Details -->
+      <section class="ap-card">
+        <h3>Personal details</h3>
+        <form method="POST" action="/profile" class="ap-form">
+          <label>Full name<input type="text" name="name" maxlength="60" value="<%= u.name || '' %>" placeholder="e.g. Bharat Singh" autocomplete="name"></label>
+          <label>Username<input type="text" value="<%= u.username %>" disabled></label>
+          <label>Email<input type="email" value="<%= u.email %>" disabled></label>
+          <button class="sx-btn" type="submit">Save changes</button>
+        </form>
+      </section>
+
+      <!-- Email verification -->
+      <section class="ap-card" id="verify">
+        <h3>Email verification</h3>
+        <% if (u.emailVerified) { %>
+          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <b><%= u.email %></b> is verified. You can book stays and host.</p>
+        <% } else { %>
+          <p>Verify <b><%= u.email %></b> to book stays and list your property. We have sent you a link; it works for 24 hours.</p>
+          <form method="POST" action="/verify-email/resend"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-regular fa-paper-plane"></i> Send the email again</button></form>
+          <% if (devVerifyLink) { %><div class="ap-dev"><b>Dev mode</b> (no email server set up): <a href="<%= devVerifyLink %>">click to verify now</a></div><% } %>
+        <% } %>
+      </section>
+
+      <!-- Phone / OTP -->
+      <section class="ap-card" id="phone">
+        <h3>Mobile number</h3>
+        <% if (pendingPhone) { %>
+          <p>Enter the 6 digit code we sent to <b><%= pendingPhone %></b>. It is valid for 10 minutes.</p>
+          <form method="POST" action="/profile/phone/verify" class="ap-inline">
+            <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" placeholder="000000" class="ap-otp" required>
+            <button class="sx-btn" type="submit">Verify</button>
+          </form>
+          <% if (devOtp) { %><div class="ap-dev"><b>Dev mode</b> (no SMS provider set up): your code is <b><%= devOtp %></b></div><% } %>
+          <p class="ap-mute">Wrong number? Enter it again below to get a new code.</p>
+        <% } %>
+        <% if (u.phoneVerified) { %>
+          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> Verified: ••••••<%= u.phoneLast4 %>. We use it for booking alerts. It is stored encrypted.</p>
+          <form method="POST" action="/profile/phone/remove"><button class="sx-link-btn" type="submit">Remove number</button></form>
+        <% } else if (!pendingPhone) { %>
+          <p>Add your mobile number to get booking alerts by SMS. We will send a one-time code to confirm it.</p>
+        <% } %>
+        <form method="POST" action="/profile/phone" class="ap-inline">
+          <input type="tel" name="phone" placeholder="98765 43210" autocomplete="tel" maxlength="20" required>
+          <button class="sx-btn sx-btn-ghost" type="submit"><%= u.phoneVerified ? 'Change number' : 'Send code' %></button>
+        </form>
+      </section>
+
+      <!-- Security -->
+      <section class="ap-card" id="security">
+        <h3>Change password</h3>
+        <form method="POST" action="/profile/password" class="ap-form">
+          <label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label>
+          <label>New password<input type="password" name="password" autocomplete="new-password" maxlength="128" required></label>
+          <label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" maxlength="128" required></label>
+          <button class="sx-btn" type="submit">Update password</button>
+        </form>
+      </section>
+
+    </div>
+  </div>
+</div>

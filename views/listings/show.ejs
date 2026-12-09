@@ -1,0 +1,465 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const img = (typeof imgOf === 'function') ? imgOf(listing) : (typeof listing.image === 'string' ? listing.image : ((listing.image && listing.image.url) || ''));
+  const gallery = (Array.isArray(listing.images) && listing.images.length > 1) ? listing.images : [];
+  const _wished = (typeof isWished !== 'undefined') && !!isWished;
+  const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === listing.category) : null;
+  const _am = (typeof AMENITIES !== 'undefined' && Array.isArray(listing.amenities)) ? AMENITIES.filter(a => listing.amenities.includes(a.key)) : [];
+  const _facts = [];
+  if (listing.guests) _facts.push(listing.guests + (listing.guests > 1 ? ' guests' : ' guest'));
+  if (listing.bedrooms !== undefined && listing.bedrooms !== null) _facts.push(listing.bedrooms + (listing.bedrooms === 1 ? ' bedroom' : ' bedrooms'));
+  if (listing.beds) _facts.push(listing.beds + (listing.beds > 1 ? ' beds' : ' bed'));
+  if (listing.bathrooms) _facts.push(listing.bathrooms + (listing.bathrooms > 1 ? ' bathrooms' : ' bathroom'));
+  const price = Number(listing.price) || 0;
+  // Server (app.js) ye variables bhejta hai: pageReviews (latest page), reviewStats (saare reviews ka count/avg/bars)
+  const _pageReviews = (typeof pageReviews !== 'undefined' && Array.isArray(pageReviews)) ? pageReviews : null;
+  const _stats = (typeof reviewStats !== 'undefined' && reviewStats) ? reviewStats : null;
+  const _hasMore = (typeof reviewsHasMore !== 'undefined') && !!reviewsHasMore;
+  const _nextLimit = (typeof reviewsNextLimit !== 'undefined' && Number(reviewsNextLimit)) || 24;
+  const reviews = (_pageReviews || (Array.isArray(listing.reviews) ? listing.reviews : [])).filter(r => r && typeof r === 'object' && r.rating !== undefined);
+  const dist = (_stats && _stats.dist) || [5, 4, 3, 2, 1].map(n => ({ n, c: reviews.filter(r => Math.round(Number(r.rating)) === n).length }));
+  const total = (_stats && Number(_stats.count)) || reviews.length;
+  const avg = _stats ? Number(_stats.avg) || 0 : (reviews.length ? reviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) / reviews.length : 0);
+  const mapQuery = encodeURIComponent((listing.location || '') + ', ' + (listing.country || ''));
+  const starRow = '<svg class="sy-s" aria-hidden="true"><use href="#sy-star"/></svg>'.repeat(5);
+  const stars = (v, big) => {
+    const val = Math.max(0, Math.min(5, Number(v) || 0));
+    return '<span class="sy-rated' + (big ? ' lg' : '') + '" style="--p:' + (val / 5 * 100) + '%" role="img" aria-label="' + val.toFixed(1) + ' out of 5 stars">'
+      + '<span class="sy-rated-base">' + starRow + '</span><span class="sy-rated-fill">' + starRow + '</span></span>';
+  };
+  const nameOf = r => (r.author && r.author.username) || r.name || 'Guest';
+  const dateOf = r => r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '';
+  // Login / permission info (app.js se aata hai)
+  const _user = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+  const _uid = _user ? String(_user._id) : '';
+  const _canManage = (typeof canManage !== 'undefined') && !!canManage;
+  const _hasReviewed = (typeof userHasReviewed !== 'undefined') && !!userHasReviewed;
+  const _legacy = (typeof allowUnowned !== 'undefined') && !!allowUnowned;
+  const _host = (listing.owner && typeof listing.owner === 'object' && listing.owner.username) ? listing.owner.username : '';
+  const isMine = r => !!(r.author && _uid && String(r.author) === _uid);
+  const canDel = r => !!_user && (_user.role === 'admin' || (r.author ? isMine(r) : _legacy));
+  const _next = encodeURIComponent('/listings/' + listing._id + '#reviews');
+%>
+<div class="sy" id="syRoot" data-price="<%= price %>" data-id="<%= listing._id %>">
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="sy-star" viewBox="0 0 24 24"><path d="M12 2.5l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.52l-5.88 3.09 1.12-6.55L2.48 9.42l6.58-.96L12 2.5z"/></symbol></svg>
+
+  <div class="sy-head">
+    <div>
+      <h1 class="sy-title"><%= listing.title %></h1>
+      <div class="sy-meta">
+        <span><i class="fa-solid fa-location-dot"></i><%= listing.location %>, <%= listing.country %></span>
+        <% if (_host) { %><span><i class="fa-regular fa-user"></i>Hosted by <strong><%= _host %></strong></span><% } %>
+        <% if (total) { %>
+          <span><i class="fa-solid fa-star" style="color:#f5a623"></i><strong><%= avg.toFixed(1) %></strong> · <%= total %> review<%= total > 1 ? 's' : '' %></span>
+        <% } %>
+      </div>
+    </div>
+    <div class="sy-actions">
+      <button type="button" class="sy-icon-btn" id="syShare"><i class="fa-solid fa-arrow-up-from-bracket"></i> Share</button>
+      <button type="button" class="sy-icon-btn<%= _wished ? ' active' : '' %>" id="syWish" aria-pressed="<%= _wished %>" data-wished="<%= _wished ? '1' : '0' %>"><i class="<%= _wished ? 'fa-solid' : 'fa-regular' %> fa-heart"></i> <span><%= _wished ? 'Saved' : 'Save' %></span></button>
+    </div>
+  </div>
+
+  <div class="sy-hero">
+    <img
+      src="<%= img || 'https://placehold.co/1200x520?text=No+Image+Available' %>"
+      alt="<%= listing.title %>"
+      loading="eager" decoding="async" fetchpriority="high"
+      onerror="this.onerror=null;this.src='https://placehold.co/1200x520?text=Image+Unavailable';">
+    <span class="sy-badge"><i class="fa-solid fa-gem" style="color:var(--sy-accent)"></i> Stayora pick</span>
+  </div>
+  <% if (gallery.length) { %>
+    <div class="sx-thumbs" id="sxThumbs" role="list" aria-label="Photos">
+      <% gallery.forEach((src, i) => { %>
+        <button type="button" role="listitem" class="sx-thumb<%= i === 0 ? ' on' : '' %>" data-src="<%= src %>" aria-label="Show photo <%= i + 1 %>"><img src="<%= src %>" alt="" loading="lazy"></button>
+      <% }) %>
+    </div>
+  <% } %>
+
+  <div class="sy-grid">
+
+    <!-- LEFT -->
+    <div>
+      <% if (_cat || _facts.length) { %>
+        <div class="sx-facts">
+          <% if (_cat) { %><a class="sx-cat" href="/listings?category=<%= _cat.key %>"><i class="fa-solid <%= _cat.icon %>"></i> <%= _cat.label %></a><% } %>
+          <% if (_facts.length) { %><span><%= _facts.join(' \u00B7 ') %></span><% } %>
+        </div>
+      <% } %>
+      <h3>About this place</h3>
+      <p class="sy-desc clamp" id="syDesc"><%= listing.description %></p>
+      <button type="button" class="sy-link" id="syMore" hidden>Show more</button>
+
+      <hr>
+
+      <% if (_am.length) { %>
+        <h3>What this place offers</h3>
+        <ul class="sx-amen">
+          <% _am.forEach(a => { %><li><i class="fa-solid <%= a.icon %>" aria-hidden="true"></i><span><%= a.label %></span></li><% }) %>
+        </ul>
+        <hr>
+      <% } %>
+
+      <h3>Where you'll be</h3>
+      <p class="sy-desc" style="margin-bottom:12px"><i class="fa-solid fa-map-pin" style="color:var(--sy-accent)"></i> <%= listing.location %>, <%= listing.country %></p>
+<% if (typeof geo !== 'undefined' && geo) { %>
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+        <div class="sy-map" id="syLeaflet" role="region" aria-label="Map of <%= listing.location %>" data-lat="<%= geo.lat %>" data-lng="<%= geo.lng %>"></div>
+        <p class="sy-fine" style="margin-top:8px">Approximate area shown. The exact address is shared after you book.</p>
+        <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+        <script>
+        (function () {
+          var el = document.getElementById("syLeaflet"); if (!el || !window.L) return;
+          var lat = Number(el.dataset.lat), lng = Number(el.dataset.lng);
+          var map = L.map(el, { scrollWheelZoom: false }).setView([lat, lng], 13);
+          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+          L.circle([lat, lng], { radius: 700, color: "#ff385c", fillColor: "#ff385c", fillOpacity: .18, weight: 2 }).addTo(map);
+        })();
+        </script>
+      <% } else { %>
+        <iframe class="sy-map" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+                title="Map of <%= listing.location %>"
+                src="https://maps.google.com/maps?q=<%= mapQuery %>&output=embed"></iframe>
+      <% } %>
+
+      <hr>
+
+      <!-- REVIEWS -->
+      <section id="reviews" aria-labelledby="syRevTitle">
+        <div class="sy-rev-head">
+          <h3 id="syRevTitle" style="margin:0">Guest reviews<% if (total) { %> <span class="sy-rev-count">· <%= total %></span><% } %></h3>
+        </div>
+
+        <% if (total) { %>
+          <div class="sy-sum">
+            <div class="sy-sum-score">
+              <div class="sy-sum-num"><%= avg.toFixed(1) %></div>
+              <%- stars(avg, true) %>
+              <div class="sy-sum-sub"><%= total %> review<%= total > 1 ? 's' : '' %></div>
+            </div>
+            <div class="sy-bars">
+              <% dist.forEach(d => { %>
+                <div class="sy-bar">
+                  <span><%= d.n %></span>
+                  <span class="sy-bar-track"><span class="sy-bar-fill" style="--w:<%= (d.c / total * 100).toFixed(0) %>%"></span></span>
+                  <span><%= d.c %></span>
+                </div>
+              <% }) %>
+            </div>
+          </div>
+
+          <div class="sy-rev-list" id="syRevList">
+            <% reviews.forEach(r => { %>
+              <article class="sy-rev">
+                <div class="sy-rev-top">
+                  <span class="sy-avatar" aria-hidden="true"><%= nameOf(r).charAt(0).toUpperCase() %></span>
+                  <div class="sy-rev-who">
+                    <div class="sy-rev-name"><%= nameOf(r) %><% if (isMine(r)) { %> <span class="sy-you">You</span><% } %></div>
+                    <% if (dateOf(r)) { %><div class="sy-rev-date"><%= dateOf(r) %></div><% } %>
+                  </div>
+                  <% if (canDel(r)) { %>
+                    <button type="button" class="sy-rev-del" data-id="<%= r._id %>" aria-label="Delete review" title="Delete review"><i class="fa-regular fa-trash-can"></i></button>
+                  <% } %>
+                </div>
+                <%- stars(Number(r.rating) || 0) %>
+                <p class="sy-rev-text clamp"><%= r.comment || r.review || '' %></p>
+                <button type="button" class="sy-rev-more" hidden>Show more <i class="fa-solid fa-chevron-right"></i></button>
+              </article>
+            <% }) %>
+          </div>
+          <% if (_hasMore) { %>
+            <div class="sy-more-wrap" id="syMoreWrap">
+              <div class="sy-more-count">Showing <%= reviews.length %> of <%= total %> reviews</div>
+              <a class="sy-more" id="syMoreBtn" href="/listings/<%= listing._id %>?rl=<%= _nextLimit %>#reviews">Show more reviews</a>
+            </div>
+          <% } %>
+        <% } else { %>
+          <div class="sy-empty">
+            <svg class="sy-s" aria-hidden="true"><use href="#sy-star"/></svg>
+            <strong>No reviews yet</strong>
+            Be the first to share your experience at this stay.
+          </div>
+        <% } %>
+
+        <% if (!_user) { %>
+          <div class="sy-login-card">
+            <i class="fa-regular fa-comment-dots"></i>
+            <h4>Stayed here? Share your experience</h4>
+            <p>Log in to write a review. It only takes a minute.</p>
+            <div class="sy-login-actions">
+              <a href="/login?next=<%= _next %>" class="sy-btn sy-btn-primary">Log in</a>
+              <a href="/signup" class="sy-btn sy-btn-ghost">Create account</a>
+            </div>
+          </div>
+        <% } else if (typeof reviewGate !== 'undefined' && reviewGate) { %>
+          <div class="sy-login-card">
+            <i class="fa-regular fa-<%= reviewGate === 'owner' ? 'house' : 'calendar-check' %>"></i>
+            <h4><%= reviewGate === 'owner' ? "This is your listing" : "Reviews come from real guests" %></h4>
+            <p><%= reviewGate === 'owner' ? "Hosts can't review their own place." : "You can write a review after you have stayed here. Book your dates above, and once you have checked in the review form opens up." %></p>
+          </div>
+        <% } else if (_hasReviewed) { %>
+          <div class="sy-login-card">
+            <i class="fa-regular fa-circle-check"></i>
+            <h4>You've reviewed this stay</h4>
+            <p>Thanks for sharing your experience. You can delete your review from the list above if you want to write a new one.</p>
+          </div>
+        <% } else { %>
+        <form class="sy-form" method="POST" action="/listings/<%= listing._id %>/reviews" id="syReviewForm" novalidate>
+          <div class="sy-form-head">
+            <h4 class="sy-form-title">Rate your stay</h4>
+            <p class="sy-form-sub">Your honest feedback helps other travellers choose better.</p>
+          </div>
+
+          <div class="sy-rate-box">
+            <div class="sy-rate" role="radiogroup" aria-label="Rating">
+              <% for (let i = 5; i >= 1; i--) { %>
+                <input type="radio" id="star<%= i %>" name="review[rating]" value="<%= i %>">
+                <label for="star<%= i %>" title="<%= i %> star<%= i > 1 ? 's' : '' %>"><svg class="sy-s" aria-hidden="true"><use href="#sy-star"/></svg><span class="sy-sr"><%= i %> star<%= i > 1 ? 's' : '' %></span></label>
+              <% } %>
+            </div>
+            <span class="sy-rate-text" id="syRateText" aria-live="polite">Tap a star to rate</span>
+          </div>
+
+          <div class="sy-chips" role="group" aria-label="Quick highlights">
+            <span class="sy-chips-label">Add a quick highlight</span>
+            <% ['Spotlessly clean', 'Great location', 'Friendly host', 'Good value for money', 'Peaceful and quiet', 'Would stay again'].forEach(t => { %>
+              <button type="button" class="sy-chip" data-text="<%= t %>"><%= t %></button>
+            <% }) %>
+          </div>
+
+          <div class="sy-field">
+            <textarea id="syComment" name="review[comment]" maxlength="500" placeholder=" "></textarea>
+            <label for="syComment">Share your experience</label>
+            <span class="sy-count"><span id="syCount">0</span>/500</span>
+          </div>
+
+          <p class="sy-err" id="syErr" role="alert" hidden></p>
+          <button type="submit" class="sy-btn sy-btn-primary" id="syPost">Post review</button>
+          <p class="sy-fine">Posting as <strong><%= _user.username %></strong>. Your review will be visible to everyone.</p>
+        </form>
+        <% } %>
+      </section>
+    </div>
+
+    <!-- RIGHT -->
+    <aside class="sy-card" aria-label="Booking">
+      <%- include('../bookings/widget', { listing, price, maxGuests: (typeof maxGuests !== 'undefined' ? maxGuests : listing.guests), isOwner: (typeof isOwner !== 'undefined') && !!isOwner, user: _user }) %>
+
+      <hr style="margin:20px 0">
+
+      <% if (_canManage) { %>
+        <a href="/listings/<%= listing._id %>/edit" class="sy-btn sy-btn-ghost"><i class="fa-regular fa-pen-to-square"></i> Edit listing</a>
+      <% } %>
+      <a href="/listings" class="sy-btn sy-btn-ghost"><i class="fa-solid fa-arrow-left"></i> All listings</a>
+      <% if (_canManage) { %>
+        <button type="button" class="sy-btn sy-btn-danger" id="syDelOpen"><i class="fa-regular fa-trash-can"></i> Delete listing</button>
+      <% } %>
+
+      <p class="sy-safe"><i class="fa-solid fa-shield-halved"></i> Always verify listing details before making a booking.</p>
+    </aside>
+
+  </div>
+</div>
+
+<!-- Delete dialog (sirf owner ko) -->
+<% if (_canManage) { %>
+<dialog class="sy-dialog" id="syDialog">
+  <h4>Delete this listing?</h4>
+  <p>"<%= listing.title %>" permanently delete ho jayegi. Ye undo nahi hoga.</p>
+  <form method="POST" action="/listings/<%= listing._id %>?_method=DELETE" class="sy-row">
+    <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syDelCancel">Cancel</button>
+    <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f">Yes, delete</button>
+  </form>
+</dialog>
+<% } %>
+
+<!-- Delete review dialog (sirf logged-in user ko) -->
+<% if (_user) { %>
+<dialog class="sy-dialog" id="syRevDialog">
+  <h4>Delete this review?</h4>
+  <p>This review will be permanently removed from this listing.</p>
+  <form method="POST" action="#" class="sy-row" id="syRevDelForm">
+    <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syRevCancel">Cancel</button>
+    <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f" id="syRevConfirm">Yes, delete</button>
+  </form>
+</dialog>
+<% } %>
+
+<div class="sy-toast" id="syToast" role="status"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var root = $("syRoot");
+  var PRICE = Number(root.dataset.price) || 0, FEE = 0.10, LID = root.dataset.id || "";
+  var inr = function (n) { return "₹" + Math.round(n).toLocaleString("en-IN"); };
+  var toastEl = $("syToast"), tt;
+  function toast(m) { toastEl.textContent = m; toastEl.classList.add("show"); clearTimeout(tt); tt = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600); }
+
+  // Description show more/less
+  var d = $("syDesc"), more = $("syMore");
+  if (d.scrollHeight > d.clientHeight + 2) { more.hidden = false; }
+  more.addEventListener("click", function () {
+    var c = d.classList.toggle("clamp"); more.textContent = c ? "Show more" : "Show less";
+  });
+
+  // Share
+  $("syShare").addEventListener("click", function () {
+    var data = { title: document.title, url: location.href };
+    if (navigator.share) { navigator.share(data).catch(function(){}); return; }
+    if (navigator.clipboard) { navigator.clipboard.writeText(location.href).then(function(){ toast("Link copied!"); }); }
+  });
+
+  // Wishlist: server par save hota hai (login chahiye)
+  var wb = $("syWish"), wi = wb.querySelector("i"), ws = wb.querySelector("span");
+  function wset(on) {
+    wb.classList.toggle("active", on); wb.setAttribute("aria-pressed", on); wb.dataset.wished = on ? "1" : "0";
+    wi.className = on ? "fa-solid fa-heart" : "fa-regular fa-heart"; ws.textContent = on ? "Saved" : "Save";
+  }
+  wb.addEventListener("click", function () {
+    if (document.body.dataset.auth !== "1") { location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
+    if (wb.dataset.busy) return; wb.dataset.busy = "1";
+    fetch("/wishlist/" + encodeURIComponent(LID), { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "fetch", "Accept": "application/json" } })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) { toast(x.j && x.j.message ? x.j.message : "Could not update wishlist"); return; }
+        wset(!!x.j.wished); toast(x.j.wished ? "Saved to wishlist" : "Removed from wishlist");
+      })
+      .catch(function () { toast("Network problem. Please try again."); })
+      .then(function () { delete wb.dataset.busy; });
+  });
+
+  // Photo gallery: thumbnail dabane par badi photo badlo
+  var thumbs = $("sxThumbs");
+  if (thumbs) {
+    var heroImg = document.querySelector(".sy-hero img");
+    thumbs.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest(".sx-thumb") : null;
+      if (!b || !heroImg) return;
+      heroImg.src = b.dataset.src;
+      thumbs.querySelectorAll(".sx-thumb").forEach(function (t) { t.classList.toggle("on", t === b); });
+    });
+  }
+
+  // Review form
+  var form = $("syReviewForm");
+  if (form) {
+  var ta = $("syComment"), cnt = $("syCount"), err = $("syErr"), rtxt = $("syRateText"), post = $("syPost");
+  var LABELS = ["", "Terrible", "Poor", "Okay", "Good", "Excellent"], picked = 0;
+  function showText(n) {
+    rtxt.textContent = n ? n + " \u00B7 " + LABELS[n] : "Tap a star to rate";
+    rtxt.classList.toggle("on", !!n);
+  }
+  form.querySelectorAll(".sy-rate input").forEach(function (i) {
+    i.addEventListener("change", function () { picked = Number(i.value); showText(picked); err.hidden = true; });
+  });
+  form.querySelectorAll(".sy-rate label").forEach(function (l) {
+    var v = Number(l.htmlFor.replace("star", ""));
+    l.addEventListener("mouseenter", function () { showText(v); });
+  });
+  form.querySelector(".sy-rate").addEventListener("mouseleave", function () { showText(picked); });
+
+  function updateCount() { cnt.textContent = ta.value.length; }
+  ta.addEventListener("input", function () { updateCount(); err.hidden = true; });
+
+  // Quick highlight chips: click par sentence review mein add hota hai
+  form.querySelectorAll(".sy-chip").forEach(function (c) {
+    c.addEventListener("click", function () {
+      if (c.classList.contains("used")) return;
+      var add = c.dataset.text + ". ";
+      var cur = ta.value.trim();
+      var next = (cur ? cur + " " : "") + add;
+      if (next.length > ta.maxLength) { return; }
+      ta.value = next; c.classList.add("used"); updateCount(); ta.focus(); err.hidden = true;
+    });
+  });
+
+  form.addEventListener("submit", function (e) {
+    var msg = "";
+    if (!picked) msg = "Please select a star rating.";
+    else if (ta.value.trim().length < 10) msg = "Please write at least 10 characters.";
+    if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
+    post.disabled = true; post.textContent = "Posting\u2026";
+  });
+  window.addEventListener("pageshow", function () { post.disabled = false; post.textContent = "Post review"; });
+  }
+
+  // Redirect ke baad toast (review posted / deleted)
+  if (location.search.indexOf("reviewed=1") !== -1) toast("Thank you! Your review has been posted.");
+  if (location.search.indexOf("deleted=1") !== -1) toast("Review deleted.");
+  if (location.search.indexOf("reviewed=1") !== -1 || location.search.indexOf("deleted=1") !== -1) {
+    try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+  }
+
+  // Review delete dialog (sirf logged-in user ke liye maujood hai)
+  var rdlg = $("syRevDialog");
+  if (rdlg) {
+    var rform = $("syRevDelForm"), rconfirm = $("syRevConfirm");
+    // Delegation: "Show more reviews" se aaye naye cards par bhi delete chalega
+    document.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest(".sy-rev-del") : null;
+      if (!btn) return;
+      rform.action = "/listings/" + encodeURIComponent(LID) + "/reviews/" + encodeURIComponent(btn.dataset.id) + "?_method=DELETE";
+      rdlg.showModal ? rdlg.showModal() : rdlg.setAttribute("open", "");
+    });
+    $("syRevCancel").addEventListener("click", function () { rdlg.close(); });
+    rdlg.addEventListener("click", function (e) { if (e.target === rdlg) rdlg.close(); });
+    rform.addEventListener("submit", function () { rconfirm.disabled = true; rconfirm.textContent = "Deleting\u2026"; });
+    window.addEventListener("pageshow", function () { rconfirm.disabled = false; rconfirm.textContent = "Yes, delete"; });
+  }
+
+  // Har review: lamba ho to 3 line par kaato + "Show more / Show less"
+  function initClamps() {
+    document.querySelectorAll(".sy-rev").forEach(function (card) {
+      var t = card.querySelector(".sy-rev-text"), b = card.querySelector(".sy-rev-more");
+      if (!t || !b || b.dataset.ready) return;
+      b.dataset.ready = "1";
+      if (t.scrollHeight > t.clientHeight + 1) b.hidden = false;
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest(".sy-rev-more") : null;
+    if (!b) return;
+    var t = b.parentNode.querySelector(".sy-rev-text");
+    var open = t.classList.toggle("clamp") === false;
+    b.innerHTML = (open ? "Show less" : "Show more") + ' <i class="fa-solid fa-chevron-' + (open ? "up" : "right") + '"></i>';
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  initClamps();
+  window.addEventListener("load", initClamps);
+
+  // "Show more reviews": page reload ke bina agle reviews laao (fail ho to normal link chalega)
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest("#syMoreBtn") : null;
+    if (!a || !window.fetch || !window.DOMParser) return;
+    e.preventDefault();
+    if (a.dataset.busy) return;
+    a.dataset.busy = "1"; var label = a.textContent; a.textContent = "Loading\u2026"; a.setAttribute("aria-busy", "true");
+    fetch(a.href, { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) { if (!r.ok) throw new Error("bad"); return r.text(); })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var nl = doc.getElementById("syRevList"), list = $("syRevList");
+        if (!nl || !list) throw new Error("bad");
+        var had = list.children.length;
+        list.innerHTML = nl.innerHTML;
+        for (var i = had; i < list.children.length; i++) list.children[i].classList.add("sy-rev-new");
+        var nw = doc.getElementById("syMoreWrap"), ow = $("syMoreWrap");
+        if (nw) ow.innerHTML = nw.innerHTML; else ow.remove();
+        initClamps();
+        var nb = list.children[had] && list.children[had].querySelector(".sy-rev-top");
+        if (nb) { nb.setAttribute("tabindex", "-1"); try { nb.focus({ preventScroll: true }); } catch (x) {} }
+      })
+      .catch(function () { location.href = a.href; });
+  });
+
+  // Delete listing dialog (sirf owner ke liye maujood hai)
+  var dlg = $("syDialog");
+  if (dlg) {
+    $("syDelOpen").addEventListener("click", function () { dlg.showModal ? dlg.showModal() : dlg.setAttribute("open", ""); });
+    $("syDelCancel").addEventListener("click", function () { dlg.close(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+  }
+})();
+</script>

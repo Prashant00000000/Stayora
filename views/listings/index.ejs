@@ -1,0 +1,106 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const f = (typeof filters !== 'undefined' && filters) ? filters : {};
+  const _wish = new Set((typeof wishIds !== 'undefined' && Array.isArray(wishIds)) ? wishIds : []);
+  const _list = (typeof listings !== 'undefined' && Array.isArray(listings)) ? listings : [];
+  const _total = (typeof total !== 'undefined') ? Number(total) || 0 : _list.length;
+  const _page = (typeof page !== 'undefined') ? Number(page) || 1 : 1;
+  const _pages = (typeof totalPages !== 'undefined') ? Number(totalPages) || 1 : 1;
+
+  // Filters ko URL mein banaye rakhne wala helper
+  const qs = (over) => {
+    const p = new URLSearchParams();
+    const m = Object.assign({}, f, { page: '' }, over || {});
+    Object.keys(m).forEach(k => {
+      const v = m[k];
+      if (v === '' || v === null || v === undefined) return;
+      if (k === 'sort' && v === 'new') return;
+      if (k === 'page' && Number(v) <= 1) return;
+      p.set(k, v);
+    });
+    const s = p.toString();
+    return '/listings' + (s ? '?' + s : '');
+  };
+  const nextPath = qs({ page: _page });
+  const catLabel = (k) => { const c = CATEGORIES.find(x => x.key === k); return c ? c.label : k; };
+  const active = [];
+  if (f.q) active.push({ t: '“' + f.q + '”', url: qs({ q: '' }) });
+  if (f.category) active.push({ t: catLabel(f.category), url: qs({ category: '' }) });
+  if (f.guests) active.push({ t: f.guests + '+ guests', url: qs({ guests: '' }) });
+  if (f.min !== '' && f.min !== undefined) active.push({ t: 'Min ' + inr(f.min), url: qs({ min: '' }) });
+  if (f.max !== '' && f.max !== undefined) active.push({ t: 'Max ' + inr(f.max), url: qs({ max: '' }) });
+  const pageNums = [];
+  for (let i = 1; i <= _pages; i++) { if (i === 1 || i === _pages || Math.abs(i - _page) <= 1) pageNums.push(i); }
+%>
+<div class="ix">
+
+  <div class="cat-wrap">
+    <div class="ix-cats cat-bar" id="catBar" role="navigation" aria-label="Categories">
+      <a href="<%= qs({ category: '' }) %>" class="<%= !f.category ? 'on' : '' %>" <%- !f.category ? 'aria-current="page"' : '' %>>
+        <span class="cat-ico"><i class="fa-solid fa-border-all"></i></span><span class="cat-name">All</span>
+        <% if (typeof catAll !== 'undefined') { %><em class="cat-n"><%= catAll %></em><% } %>
+      </a>
+      <% CATEGORIES.forEach(c => { const n = (typeof catCounts !== 'undefined' && catCounts[c.key]) || 0; %>
+        <a href="<%= qs({ category: c.key }) %>" class="<%= f.category === c.key ? 'on' : '' %> <%= n ? '' : 'cat-zero' %>" <%- f.category === c.key ? 'aria-current="page"' : '' %> title="<%= n ? n + ' stay' + (n > 1 ? 's' : '') : 'No stays yet' %>">
+          <span class="cat-ico"><i class="fa-solid <%= c.icon %>"></i></span><span class="cat-name"><%= c.label %></span>
+          <em class="cat-n"><%= n %></em>
+        </a>
+      <% }) %>
+    </div>
+  </div>
+
+  <form class="ix-filters" action="/listings" method="GET">
+    <% if (f.category) { %><input type="hidden" name="category" value="<%= f.category %>"><% } %>
+    <label>Search<input type="search" name="q" value="<%= f.q || '' %>" maxlength="80" placeholder="Place, city or country" autocomplete="off" data-suggest></label>
+    <label>Min price<input type="number" name="min" value="<%= f.min %>" min="0" max="1000000" step="500" placeholder="0" inputmode="numeric"></label>
+    <label>Max price<input type="number" name="max" value="<%= f.max %>" min="0" max="1000000" step="500" placeholder="Any" inputmode="numeric"></label>
+    <label>Guests
+      <select name="guests">
+        <option value="">Any</option>
+        <% for (let g = 1; g <= 10; g++) { %><option value="<%= g %>" <%= String(f.guests) === String(g) ? 'selected' : '' %>><%= g %>+</option><% } %>
+      </select>
+    </label>
+    <label>Sort by
+      <select name="sort">
+        <option value="new" <%= f.sort === 'new' || !f.sort ? 'selected' : '' %>>Newest</option>
+        <option value="price_asc" <%= f.sort === 'price_asc' ? 'selected' : '' %>>Price: low to high</option>
+        <option value="price_desc" <%= f.sort === 'price_desc' ? 'selected' : '' %>>Price: high to low</option>
+      </select>
+    </label>
+    <button type="submit" class="sx-btn"><i class="fa-solid fa-sliders"></i> Apply</button>
+  </form>
+
+  <div class="ix-bar">
+    <p class="ix-count" aria-live="polite"><strong><%= _total %></strong> stay<%= _total === 1 ? '' : 's' %> found</p>
+    <% if (active.length) { %>
+      <div class="ix-chips">
+        <% active.forEach(a => { %><a href="<%= a.url %>" class="ix-chip" title="Remove filter"><%= a.t %> <i class="fa-solid fa-xmark"></i></a><% }) %>
+        <a href="/listings" class="ix-clear">Clear all</a>
+      </div>
+    <% } %>
+  </div>
+
+  <% if (_list.length) { %>
+    <div class="lc-grid">
+      <% _list.forEach(l => { %><%- include('../includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath }) %><% }) %>
+    </div>
+
+    <% if (_pages > 1) { %>
+      <nav class="ix-pager" aria-label="Pages">
+        <% if (_page > 1) { %><a href="<%= qs({ page: _page - 1 }) %>" rel="prev"><i class="fa-solid fa-chevron-left"></i> Prev</a><% } %>
+        <% let last = 0; pageNums.forEach(n => { if (last && n - last > 1) { %><span class="gap">&hellip;</span><% } last = n; %>
+          <a href="<%= qs({ page: n }) %>" class="<%= n === _page ? 'on' : '' %>" <%- n === _page ? 'aria-current="page"' : '' %>><%= n %></a>
+        <% }) %>
+        <% if (_page < _pages) { %><a href="<%= qs({ page: _page + 1 }) %>" rel="next">Next <i class="fa-solid fa-chevron-right"></i></a><% } %>
+      </nav>
+    <% } %>
+  <% } else { %>
+    <div class="sx-empty">
+      <i class="fa-solid fa-magnifying-glass-location"></i>
+      <strong>No stays match your search</strong>
+      <span>Try a different place, a wider price range, or clear the filters.</span>
+      <a class="sx-btn" href="/listings">Clear filters</a>
+      <% if (f.category) { %><a class="sx-btn sx-btn-ghost" href="/listings/new">Host a stay in this category</a><% } %>
+    </div>
+  <% } %>
+</div>

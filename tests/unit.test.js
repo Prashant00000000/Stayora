@@ -1,0 +1,100 @@
+// Pure-logic tests: DB ki zarurat nahi.  Chalao: node --test tests/unit.test.js
+process.env.SESSION_SECRET = "test-secret";
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const ejs = require("ejs");
+const fs = require("fs");
+const path = require("path");
+const P = require("../utils/pricing.js");
+const C = require("../utils/crypto.js");
+const pay = require("../services/payments.js");
+const V = require("../utils/validators.js");
+const sms = require("../utils/sms.js");
+
+describe("pricing", () => {
+  it("quote: 12% GST at or below 7500, 18% above", () => {
+    const a = P.quote(2000, 3); assert.equal(a.subtotal, 6000); assert.equal(a.serviceFee, 480); assert.equal(a.tax, 720); assert.equal(a.total, 7200);
+    assert.equal(P.quote(9000, 1).taxRate, 0.18);
+  });
+  it("validateStay rejects past, reversed and too-long stays", () => {
+    const now = new Date("2026-12-09T06:00:00Z");
+    assert.ok(P.validateStay("2026-12-01", "2026-12-03", now).error);
+    assert.ok(P.validateStay("2026-12-12", "2026-12-12", now).error);
+    assert.ok(P.validateStay("2026-12-12", "2027-02-20", now).error);
+    assert.equal(P.validateStay("2026-12-12", "2026-12-15", now).nights, 3);
+  });
+  it("refund policy tiers", () => {
+    const b = { paymentStatus: "paid", total: 1000, subtotal: 800, tax: 100, checkIn: new Date("2026-12-20T00:00:00Z") };
+    assert.equal(P.refundFor(b, "guest", new Date("2026-12-01T00:00:00Z")).percent, 100);
+    assert.equal(P.refundFor(b, "guest", new Date("2026-12-15T00:00:00Z")).amount, 450);
+    assert.equal(P.refundFor(b, "guest", new Date("2026-12-19T00:00:00Z")).amount, 0);
+    assert.equal(P.refundFor(b, "host", new Date("2026-12-19T00:00:00Z")).amount, 1000);
+    assert.equal(P.refundFor({ ...b, paymentStatus: "unpaid" }, "guest").amount, 0);
+  });
+  it("stageOf", () => {
+    assert.equal(P.stageOf({ status: "pending_payment", holdExpiresAt: new Date(Date.now() - 1000) }), "expired");
+    assert.equal(P.stageOf({ status: "cancelled" }), "cancelled");
+  });
+});
+
+describe("crypto", () => {
+  it("encrypt/decrypt round trip, random IV, tamper detected", () => {
+    const e1 = C.encrypt("+919876543210"), e2 = C.encrypt("+919876543210");
+    assert.notEqual(e1, e2); assert.equal(C.decrypt(e1), "+919876543210");
+    const parts = e1.split(":"); parts[3] = Buffer.from("tampered!!!!!").toString("base64url");
+    assert.equal(C.decrypt(parts.join(":")), "");   // tamper => khaali, plaintext kabhi nahi
+  });
+  it("otp: 6 digits, hash bound to user", () => {
+    const o = C.makeOtp(); assert.match(o, /^\d{6}$/);
+    assert.equal(C.hashOtp("u1", o), C.hashOtp("u1", o)); assert.notEqual(C.hashOtp("u1", o), C.hashOtp("u2", o));
+  });
+  it("booking code and signature", () => {
+    const c = C.bookingCode(); assert.match(c, /^STY-[A-Z0-9]{6}$/);
+    assert.ok(C.safeEqual(C.codeSig(c), C.codeSig(c))); assert.ok(!C.safeEqual(C.codeSig(c), C.codeSig("STY-AAAAAA")));
+  });
+});
+
+describe("payments sandbox", () => {
+  const card = (n, extra = {}) => pay.sandboxCharge({ method: "card", number: n, expiry: "12/35", cvv: "123", name: "Bharat Singh", ...extra });
+  it("luhn and brands", () => { assert.ok(pay.luhn("4242424242424242")); assert.ok(!pay.luhn("4242424242424241")); assert.equal(pay.cardBrand("4242424242424242"), "visa"); assert.equal(pay.cardBrand("5555555555554444"), "mastercard"); });
+  it("success and test declines", () => {
+    const ok = card("4242 4242 4242 4242"); assert.ok(ok.ok); assert.equal(ok.last4, "4242"); assert.equal(JSON.stringify(ok).includes("4242424242424242"), false);
+    assert.ok(!card("4000000000000002").ok); assert.ok(!card("4000000000009995").ok);
+    assert.ok(!card("4242424242424242", { expiry: "01/20" }).ok); assert.ok(!card("4242424242424242", { cvv: "12" }).ok);
+  });
+  it("upi, netbanking, wallet", () => {
+    assert.ok(pay.sandboxCharge({ method: "upi", upi: "bharat@okhdfc" }).ok); assert.ok(!pay.sandboxCharge({ method: "upi", upi: "fail@upi" }).ok);
+    assert.ok(!pay.sandboxCharge({ method: "upi", upi: "nope" }).ok);
+    assert.ok(pay.sandboxCharge({ method: "netbanking", bank: "HDFC Bank" }).ok); assert.ok(pay.sandboxCharge({ method: "wallet", wallet: "Paytm" }).ok);
+  });
+});
+
+describe("validators and sms", () => {
+  it("verifyCode normalises", () => { assert.equal(V.verifyCode.validate({ code: " sty-ab12cd " }).value.code, "STY-AB12CD"); assert.ok(V.verifyCode.validate({ code: "x" }).error); });
+  it("phone normalise", () => { assert.equal(sms.normalizePhone("98765 43210"), "+919876543210"); assert.ok(!sms.normalizePhone("12345")); });
+  it("block range requires ISO dates", () => { assert.ok(V.block.validate({ from: "2026-12-10", to: "bad" }).error); });
+});
+
+describe("pdf slip", () => {
+  it("builds a valid PDF", async () => {
+    const { buildSlip } = require("../utils/pdf.js");
+    const b = { _id: "1", code: "STY-AB12CD", checkIn: new Date("2026-12-20"), checkOut: new Date("2026-12-23"), nights: 3, guests: 2, guestName: "Bharat Singh", pricePerNight: 2000, subtotal: 6000, serviceFee: 480, tax: 720, taxRate: 0.12, total: 7200, paymentStatus: "paid", status: "confirmed", snapshot: { title: "Test villa", location: "Goa", country: "India" } };
+    const buf = await buildSlip(b, { method: "card", brand: "visa", last4: "4242", providerPaymentId: "pay_x", provider: "sandbox" }, { hostName: "Host", baseUrl: "http://localhost:3000" });
+    assert.equal(Buffer.from(buf).slice(0, 4).toString(), "%PDF");
+  });
+});
+
+describe("templates render", () => {
+  const views = path.join(__dirname, "..", "views");
+  const L = { inr: n => "₹" + n, fmtDate: d => String(d), fmtDay: d => String(d), fmtDateTime: d => String(d), STAGES: { confirmed: { label: "Confirmed", cls: "ok" } }, currentUser: { _id: "u", username: "bh", role: "admin", emailVerified: false }, flash: null, devVerifyLink: "/x", pageTitle: "t" };
+  const render = (f, data) => new Promise((res, rej) => ejs.renderFile(path.join(views, f), { ...L, ...data }, { views: [views] }, (e, h) => e ? rej(e) : res(h)));
+  const bk = { _id: "b1", code: "STY-AB12CD", listing: "l1", checkIn: new Date(), checkOut: new Date(), nights: 2, guests: 2, guestName: "G", pricePerNight: 1000, subtotal: 2000, serviceFee: 160, tax: 240, taxRate: 0.12, total: 2400, paymentStatus: "paid", status: "confirmed", snapshot: { title: "T", location: "L", country: "C" }, createdAt: new Date() };
+  // layout() ejs-mate ke bina nahi chalta, isliye yahan sirf body fragment compile check
+  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "includes/verify-banner.ejs"]) {
+    it("compiles " + f, () => { ejs.compile(fs.readFileSync(path.join(views, f), "utf8").replace(/<% layout\([^)]*\) %>/, ""), { filename: path.join(views, f), views: [views] }); });
+  }
+  it("verify banner renders only for unverified users", async () => {
+    const h = await render("includes/verify-banner.ejs", {}); assert.match(h, /verify your email/);
+    assert.equal((await render("includes/verify-banner.ejs", { currentUser: { emailVerified: true } })).trim(), "");
+  });
+});

@@ -1,0 +1,45 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <div class="sx-pagehead"><h1>Admin</h1><p>Platform overview.</p></div>
+  <div class="hd-stats">
+    <div class="hd-stat"><span>Users</span><b><%= stats.users %></b></div>
+    <div class="hd-stat"><span>Listings</span><b><%= stats.listings %></b></div>
+    <div class="hd-stat"><span>Confirmed bookings</span><b><%= stats.confirmed %></b></div>
+    <div class="hd-stat"><span>GMV / fees</span><b><%= inr(stats.gmv) %></b><small>fees <%= inr(stats.fees) %></small></div>
+  </div>
+
+  <section class="ap-card">
+    <h3>Recent bookings</h3>
+    <% if (!recentBookings.length) { %><p class="ap-mute">None yet.</p><% } %>
+    <% recentBookings.forEach(b => { const st = STAGES[b.stage] || { label: b.stage, cls: 'done' }; %>
+      <a class="hd-row" href="/bookings/<%= b._id %>">
+        <span><b><%= b.code %></b><small><%= b.guestName %></small></span>
+        <span><%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %></span>
+        <span><span class="chip <%= st.cls %>"><%= st.label %></span><small><%= inr(b.total) %></small></span>
+      </a>
+    <% }) %>
+  </section>
+
+  <section class="ap-card" id="users">
+    <h3>Recent users</h3>
+    <% recentUsers.forEach(u => { %>
+      <div class="ad-user">
+        <span><b><%= u.username %></b> <% if (u.role === 'admin') { %><span class="chip done">admin</span><% } %><% if (u.disabled) { %><span class="chip bad">suspended</span><% } %><small><%= u.email %> · <%= u.emailVerified ? 'email verified' : 'email unverified' %><%= u.phoneVerified ? ' · phone verified' : '' %></small></span>
+        <% if (u.role !== 'admin' && String(u._id) !== String(currentUser._id)) { %>
+          <form method="POST" action="/admin/users/<%= u._id %>/toggle"><button class="sx-link-btn" type="submit"><%= u.disabled ? 'Reactivate' : 'Suspend' %></button></form>
+        <% } %>
+      </div>
+    <% }) %>
+  </section>
+
+  <section class="ap-card" id="messages">
+    <h3>Contact messages</h3>
+    <% if (!messages.length) { %><p class="ap-mute">No messages.</p><% } %>
+    <% messages.forEach(m => { %>
+      <div class="ad-user">
+        <span><b><%= m.name || m.email || 'Anonymous' %></b><small><%= m.email %> · <%= fmtDateTime(m.createdAt) %></small><em class="ad-msg"><%= m.message %></em></span>
+        <form method="POST" action="/admin/messages/<%= m._id %>/delete"><button class="sx-link-btn" type="submit">Delete</button></form>
+      </div>
+    <% }) %>
+  </section>
+</div>
