@@ -7,8 +7,8 @@ const crypto = require("crypto");
 const Expresserror = require("./ExpressError.js");
 const { MAX_PHOTOS } = require("./constants.js");
 
-const UPLOAD_DIR = path.join(__dirname, "..", "public", "uploads");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const UPLOAD_DIR = process.env.VERCEL ? "/tmp/uploads" : path.join(__dirname, "..", "public", "uploads");
+try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) { console.warn("[upload] folder nahi bana:", e.message); }
 
 const EXT = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
 const SAFE_PATH = /^\/uploads\/[a-f0-9]{32}\.(jpg|png|webp)$/;
