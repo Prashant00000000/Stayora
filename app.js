@@ -54,9 +54,7 @@ if (isProd && !process.env.SESSION_SECRET) {
     process.exit(1);
 }
 
-// Purani listings/reviews (jin par owner/author nahi hai) ko login wala koi bhi edit/delete kar sake?
-// Development mein true (tumhara purana data chalta rahe). Production mein false rakho.
-// Bina owner wali (purani seed) listings ko koi bhi logged-in user edit/delete kar sake? Default BAND.
+// Bina owner wali (purani seed) listings/reviews ko koi bhi logged-in user edit/delete kar sake? Default BAND.
 // Pehle ye production ke alawa apne aap chalu tha: NODE_ENV bhoolne par live site par bhi khula reh jata.
 // Development mein chahiye to .env mein ALLOW_UNOWNED_EDIT=true likho (production mein kabhi nahi).
 const ALLOW_UNOWNED = !isProd && process.env.ALLOW_UNOWNED_EDIT === "true";
@@ -89,8 +87,12 @@ if (!Listing.schema.path("owner") || !Listing.schema.path("reviews")) {
 app.disable("x-powered-by");
 if (compression) app.use(compression());   // responses chhote (gzip)
 
-// Proxy ke peeche deploy karo (Render, Nginx, Heroku...) to TRUST_PROXY=1 set karo
-if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || 1);
+// Proxy ke peeche deploy karo (Render, Nginx, Heroku...) to TRUST_PROXY=1 set karo.
+// Vercel hamesha proxy ke peeche hota hai (aur khud VERCEL=1 set karta hai), isliye wahan apne aap chalu.
+// Iske bina: production ki "secure" login cookie set hi nahi hoti (koi login nahi kar pata),
+// aur rate limiter ko sab users ka IP ek hi (proxy ka) dikhta hai.
+const TRUST_PROXY = process.env.TRUST_PROXY ? (Number(process.env.TRUST_PROXY) || 1) : (process.env.VERCEL ? 1 : 0);
+if (TRUST_PROXY) app.set("trust proxy", TRUST_PROXY);
 
 // Security headers (CSP band: tumhari CDN/inline scripts chalti rahein)
 // referrerPolicy: browser ka normal default (helmet ka no-referrer form submit par Origin: null bhejta hai)
@@ -212,7 +214,7 @@ app.use((req, res, next) => {
     // Kuch bhi verify karne ko nahi mila: allow (cookie sameSite=lax se safe)
     if (!source) return next();
 
-    const ourHost = process.env.TRUST_PROXY ? (req.get("x-forwarded-host") || req.get("host")) : req.get("host");
+    const ourHost = TRUST_PROXY ? (req.get("x-forwarded-host") || req.get("host")) : req.get("host");
 
     try {
         if (new URL(source).host !== ourHost) throw new Error("cross-site");

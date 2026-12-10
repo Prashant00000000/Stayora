@@ -109,3 +109,61 @@ describe("templates render", () => {
     assert.equal((await render("includes/verify-banner.ejs", { currentUser: { emailVerified: true } })).trim(), "");
   });
 });
+
+describe("photo storage on Vercel", () => {
+  const storage = require("../utils/storage.js");
+  const os = require("os");
+  const CLOUD_ENV = ["CLOUDINARY_URL", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET", "VERCEL"];
+  const tempFile = (name) => {
+    const p = path.join(os.tmpdir(), `stayora-test-${process.pid}-${name}`);
+    fs.writeFileSync(p, Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]));
+    return { path: p, filename: name, mimetype: "image/jpeg" };
+  };
+  // Har test apna env aur fetch set karta hai, baad mein sab wapas
+  const withEnv = async (env, fetchStub, fn) => {
+    const saved = Object.fromEntries(CLOUD_ENV.map(k => [k, process.env[k]]));
+    const savedFetch = global.fetch;
+    CLOUD_ENV.forEach(k => delete process.env[k]);
+    Object.assign(process.env, env);
+    if (fetchStub) global.fetch = fetchStub;
+    try { await fn(); } finally {
+      CLOUD_ENV.forEach(k => { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
+      global.fetch = savedFetch;
+    }
+  };
+
+  it("without Cloudinary, refuses photos instead of saving a link that can't be served", async () => {
+    await withEnv({ VERCEL: "1" }, null, async () => {
+      const f = tempFile("a.jpg");
+      await assert.rejects(storage.persistFiles([f]), (e) => e.statusCode === 503 && /isn't available/.test(e.message));
+      assert.equal(fs.existsSync(f.path), false, "temp file should be removed");
+      assert.deepEqual(await storage.persistFiles([]), [], "a listing without photos still works");
+    });
+  });
+
+  it("if Cloudinary fails midway, nothing half-saved is left behind", async () => {
+    const calls = [];
+    const fakeFetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).endsWith("/image/destroy")) return { ok: true, json: async () => ({}) };
+      if (calls.filter(u => u.endsWith("/image/upload")).length === 1) {
+        return { ok: true, json: async () => ({ secure_url: "https://res.cloudinary.com/demo/image/upload/v1/stayora/abc123.jpg" }) };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    };
+    await withEnv({ VERCEL: "1", CLOUDINARY_URL: "cloudinary://key:secret@demo" }, fakeFetch, async () => {
+      const files = [tempFile("b.jpg"), tempFile("c.jpg")];
+      await assert.rejects(storage.persistFiles(files), (e) => e.statusCode === 503);
+      assert.ok(calls.some(u => u.endsWith("/image/destroy")), "the photo that did upload is deleted again");
+      files.forEach(f => assert.equal(fs.existsSync(f.path), false, "temp files removed"));
+    });
+  });
+
+  it("off Vercel, a Cloudinary failure still falls back to local disk", async () => {
+    await withEnv({ CLOUDINARY_URL: "cloudinary://key:secret@demo" }, async () => ({ ok: false, status: 500 }), async () => {
+      const f = tempFile("d.jpg");
+      assert.deepEqual(await storage.persistFiles([f]), ["/uploads/d.jpg"]);
+      fs.unlinkSync(f.path);
+    });
+  });
+});
