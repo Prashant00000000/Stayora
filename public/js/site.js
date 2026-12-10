@@ -111,8 +111,9 @@
     if (btn.dataset.busy) return;
     btn.dataset.busy = "1";
     fetch(form.action, { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "fetch", "Accept": "application/json" } })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
       .then(function (x) {
+        if (x.status === 401 && x.j && x.j.login) { location.href = x.j.login + "?next=" + encodeURIComponent(location.pathname + location.search); return; }
         if (!x.ok) { alert((x.j && x.j.message) || "Could not update wishlist"); return; }
         var on = !!x.j.wished;
         btn.classList.toggle("on", on);

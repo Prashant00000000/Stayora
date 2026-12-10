@@ -1,9 +1,13 @@
 <%
   // Variables: listing, price, maxGuests, isOwner, user (currentUser ya null)
   const _max = Math.max(1, Math.min(20, Number(maxGuests) || 2));
+  // Booking form tabhi jab listing sach mein book ho sakti hai (owner hai, suspend nahi, apni nahi)
+  const _bookable = !isOwner && !!listing.owner && !listing.ownerSuspended;
+  // Logged in par email verify nahi: booking se PEHLE hi bata do (Reserve dabane ke baad nahi)
+  const _needVerify = !!user && user.emailVerified === false && (typeof NEED_VERIFIED_EMAIL === 'undefined' || NEED_VERIFIED_EMAIL);
 %>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-<div class="bw" id="bw" data-id="<%= listing._id %>" data-price="<%= price %>" data-max="<%= _max %>" data-auth="<%= user ? '1' : '0' %>" data-owner="<%= isOwner ? '1' : '0' %>">
+<div class="bw" id="bw" data-id="<%= listing._id %>" data-price="<%= price %>" data-max="<%= _max %>" data-auth="<%= user ? '1' : '0' %>" data-owner="<%= isOwner ? '1' : '0' %>" data-verify="<%= _needVerify ? '1' : '0' %>">
   <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small>/ night</small></p>
 
   <% if (isOwner) { %>
@@ -13,6 +17,9 @@
   <% } else if (listing.ownerSuspended) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-pause"></i> This listing isn't taking bookings right now.</div>
   <% } else { %>
+  <% if (_needVerify) { %>
+    <div class="bw-own bw-verify" role="note"><i class="fa-solid fa-envelope-circle-check"></i> <b>Verify your email to book.</b> We sent a link to your inbox when you signed up. You can still check dates and prices.<br><a href="/profile#verify">Resend the verification email</a></div>
+  <% } %>
   <form method="POST" action="/listings/<%= listing._id %>/book" id="bwForm" novalidate>
     <input type="hidden" name="checkIn" id="bwIn">
     <input type="hidden" name="checkOut" id="bwOut">
@@ -45,7 +52,7 @@
   </form>
   <% } %>
 </div>
-<% if (!isOwner) { %>
+<% if (_bookable) { %>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
 <script src="/js/booking.js" defer></script>
 <% } %>

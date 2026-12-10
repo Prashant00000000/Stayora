@@ -4,6 +4,14 @@
 const express = require("express");
 const Joi = require("joi");
 const ContactMessage = require("../Models/contact.js");
+const pricing = require("../utils/pricing.js");
+
+// FAQ / Terms mein booking ke niyam code (utils/pricing.js) se aate hain, taaki page kabhi purana na ho
+const R = pricing.RULES;
+const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
+const pc = (r) => Math.round(r * 100) + "%";
+const GST_TEXT = `GST depends on the nightly price: none below ${inr(R.GST_EXEMPT_BELOW)}, ${pc(R.GST_LOW)} up to ${inr(R.GST_THRESHOLD)}, and ${pc(R.GST_HIGH)} above that.`;
+const REVIEWS_OPEN = process.env.REVIEW_POLICY === "open";
 const router = express.Router();
 
 const SUPPORT_EMAIL = "support@stayora.example";   // <-- apna asli email yahan daalo
@@ -37,18 +45,27 @@ const PAGES = {
     title: "How can we help?", icon: "fa-circle-question", eyebrow: "Help Center",
     sub: "Search our answers, or pick a topic below.",
     blocks: [
-      { type: "faq", search: true, cats: ["Account", "Hosting", "Reviews", "Safety"], items: [
+      { type: "faq", search: true, cats: ["Account", "Bookings", "Hosting", "Reviews", "Safety"], items: [
         { c: "Account", q: "How do I create an account?", a: "Click Sign up in the top bar. Choose a username (3 to 30 letters, numbers or underscores), add your email, and set a password with at least 8 characters including a letter and a number." },
-        { c: "Account", q: "I forgot my password. What can I do?", a: "Automatic password reset is on our roadmap. For now, send us a message from the Contact page and we will help you get back in." },
+        { c: "Account", q: "I forgot my password. What can I do?", a: "Click Log in, then Forgot password, and enter your email. We send you a reset link that works for one hour. After you set a new password, you are logged out on every other device." },
         { c: "Account", q: "Is my password safe?", a: "Yes. Passwords are never saved as plain text. Each one is salted and hashed, so even we cannot read it." },
+        { c: "Account", q: "Why do I need to verify my email?", a: "You need a verified email before you book or list a place, so we can send your tickets and receipts. We email you a link when you sign up. If you lost it, open your profile and press Send the email again." },
         { c: "Account", q: "How do I log out?", a: "Use the Log out button in the account strip near the top of any page. On a shared computer, always log out when you finish." },
-        { c: "Hosting", q: "How do I list my property?", a: "Log in and open List Your Property. Add a title, description, cover image, nightly price, location and country. Your listing goes live as soon as you save." },
-        { c: "Hosting", q: "Who can edit or delete my listing?", a: "Only you, as its owner. Other users can view it and leave reviews, but they cannot change it." },
+        { c: "Bookings", q: "How do I book a stay?", a: `Open a listing, pick your check-in and checkout dates and the number of guests. You see the full price before you pay: room charges, service fee and GST. Press Reserve and the dates are held for you for ${R.HOLD_MINUTES} minutes while you pay.` },
+        { c: "Bookings", q: "How can I pay?", a: "By card, UPI, net banking or wallet. As soon as the payment goes through, your booking is confirmed and we email you the e-ticket." },
+        { c: "Bookings", q: "Where is my ticket?", a: "Open Trips and choose your booking. Download the PDF e-ticket, or show the QR code or booking code to your host at check-in. The ticket is also attached to your confirmation email." },
+        { c: "Bookings", q: "What does the price include?", a: `The nightly price times the number of nights, a ${pc(R.SERVICE_FEE_RATE)} service fee, and GST. ${GST_TEXT}` },
+        { c: "Bookings", q: "Can I cancel?", a: `Yes, from your booking page. ${pricing.cancellationPolicyText()} The service fee is not refunded after the free period. If the host cancels, you get everything back.` },
+        { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List Your Property. Add a title, description, photos, nightly price, location and country. Your listing goes live as soon as you save." },
+        { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings, occupancy, and lets you block dates or check guests in with their booking code." },
+        { c: "Hosting", q: "Who can edit or delete my listing?", a: "Only you, as its owner. Guests can view and book it, but they cannot change it. A listing with upcoming bookings cannot be deleted until those bookings are cancelled." },
         { c: "Hosting", q: "What happens to reviews if I delete my listing?", a: "They are deleted with it, so no orphaned reviews are left behind." },
         { c: "Hosting", q: "Can I change my price later?", a: "Yes. Open your listing, choose Edit, update the price and save." },
-        { c: "Reviews", q: "How do I leave a review?", a: "Log in, open a listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Quick chips can help you get started." },
+        { c: "Reviews", q: "How do I leave a review?", a: REVIEWS_OPEN
+          ? "Log in, open a listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Quick chips can help you get started."
+          : "After your stay (or once the host checks you in), open the listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Only guests who stayed can review, so every review is real." },
         { c: "Reviews", q: "Why can I only review a listing once?", a: "One review per guest keeps ratings fair and stops anyone from inflating or attacking a score. You can delete your review and write a new one." },
-        { c: "Reviews", q: "Can I delete someone else's review?", a: "No. Only the author of a review can delete it." },
+        { c: "Reviews", q: "Can I delete someone else's review?", a: "No. Only the author of a review can delete it. Our team can remove reviews that break the rules." },
         { c: "Safety", q: "How do I report a problem?", a: "Use the Contact page and choose Report a problem. Include the listing name and what went wrong." },
         { c: "Safety", q: "Is it safe to pay outside the platform?", a: "We advise against it. Be careful with anyone who asks you to move a conversation or a payment away from Stayora." }
       ]},
@@ -199,7 +216,7 @@ const PAGES = {
         { date: "December 2026", tag: "Help", h: "Help Center and info pages", p: "You can now find answers, safety tips, hosting guides and our policies right from the footer." }
       ]},
       { type: "heading", h: "Coming next" },
-      { type: "section", list: ["Password reset by email", "Search and filters", "Bookings with date checks"] }
+      { type: "section", list: ["Messages between guests and hosts", "Host payouts to bank accounts", "Saved searches and price alerts"] }
     ]
   },
 
@@ -210,19 +227,28 @@ const PAGES = {
     updated: UPDATED, note: DEMO_NOTE,
     blocks: [
       { type: "section", h: "What we collect", list: [
-        "Account details: your username, email address and a hashed password.",
-        "Content you post: listings, images links and reviews.",
+        "Account details: your username, email address, optional display name and a hashed password.",
+        "Your mobile number, if you add one. It is stored encrypted and only the last 4 digits are shown.",
+        "Bookings: dates, guests, price and the booking code. For payments we keep the method, card brand and last 4 digits, never the full card number or CVV.",
+        "Content you post: listings, photos and reviews.",
         "A session cookie that keeps you logged in.",
         "Messages you send through the Contact page."
       ]},
       { type: "section", h: "How we use it", list: [
         "To run your account and show your listings and reviews.",
+        "To process bookings, payments and refunds, and to send tickets and booking updates by email or SMS.",
         "To keep the site secure and stop spam or abuse.",
         "To reply when you contact us."
       ]},
       { type: "section", h: "What we do not do", list: [
         "We do not sell your personal data.",
         "We never store your password in plain text."
+      ]},
+      { type: "section", h: "Services we use", list: [
+        "Payments are handled by our payment partner (Razorpay). Card details go to them, not to us.",
+        "Emails and SMS are sent through email and SMS providers.",
+        "Photos may be stored with an image host (Cloudinary).",
+        "To place listings on the map, the listing location is looked up with OpenStreetMap."
       ]},
       { type: "section", h: "Cookies", p: ["We use one essential cookie to keep you signed in. It is HTTP-only and expires after 14 days. We do not use advertising cookies."] },
       { type: "section", h: "Your choices", p: ["You can delete your own reviews and listings at any time. To close your account or ask what we hold about you, contact us and we will help."] },
@@ -245,8 +271,15 @@ const PAGES = {
         "Do not post hateful, illegal, misleading or spam content.",
         "We may remove content that breaks these rules."
       ]},
+      { type: "section", h: "Bookings and payments", list: [
+        "The price you see before paying is the price you pay: room charges, service fee and GST.",
+        `Dates are held for ${R.HOLD_MINUTES} minutes while you pay. If payment does not finish in time, the dates are released.`,
+        `Cancellations: ${pricing.cancellationPolicyText()} The service fee is not refunded after the free period.`,
+        "If the host cancels, or the dates are no longer available when your payment arrives, you get a full refund.",
+        "Hosts must honour confirmed bookings and must not ask guests to pay outside Stayora."
+      ]},
       { type: "section", h: "Reviews", list: [
-        "You can post one review per listing.",
+        REVIEWS_OPEN ? "You can post one review per listing." : "Only guests who stayed can review, one review per listing.",
         "Reviews must reflect your own honest experience.",
         "You may delete your own review at any time."
       ]},
