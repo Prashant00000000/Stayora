@@ -289,15 +289,21 @@ const wishIdsOf = (req) => (req.user && Array.isArray(req.user.wishlist)) ? req.
 const safePath = (u) => (typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\")) ? u : "/listings";
 
 // Login zaroori hai
+// Browser ki fetch() call (JSON chahiye) hai ya normal page?
+const wantsJson = (req) => req.get("x-requested-with") === "fetch" || req.xhr || req.accepts(["html", "json"]) === "json";
+
 const isLoggedIn = (req, res, next) => {
     if (req.isAuthenticated()) return next();
+    // fetch() ko login page ka HTML nahi, saaf JSON jawab (page "Please log in" dikha sake)
+    if (wantsJson(req)) return res.status(401).json({ ok: false, message: "Please log in to continue", login: "/login" });
     if (req.method === "GET") req.session.returnTo = req.originalUrl;
     setFlash(req, "error", "Please log in to continue");
     res.redirect("/login");
 };
 
 // Email verified aur admin guards
-const { requireVerified, requireAdmin } = require("./utils/guards.js")({ setFlash, Expresserror });
+const { requireVerified, requireAdmin, needVerified } = require("./utils/guards.js")({ setFlash, Expresserror });
+app.locals.NEED_VERIFIED_EMAIL = needVerified;   // booking box "pehle email verify karo" dikhaye ya nahi
 
 // Login ke baad session regenerate hota hai, isliye returnTo pehle bacha lo
 const storeReturnTo = (req, res, next) => {
@@ -885,6 +891,10 @@ app.use((err, req, res, next) => {
     err.statusCode = statusCode;
 
     if (res.headersSent) return next(err);
+
+    // Browser ki fetch() calls (price, wishlist, payment confirm) JSON maangti hain: unhe error bhi JSON mein do,
+    // taaki page asli wajah dikhaye ("Too many requests...") na ki "Network problem". Normal pages ko HTML.
+    if (wantsJson(req)) return res.status(statusCode).json({ ok: false, message: err.message });
 
     res.status(statusCode).render('error.ejs', { err });
 

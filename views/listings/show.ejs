@@ -321,8 +321,9 @@
     if (document.body.dataset.auth !== "1") { location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
     if (wb.dataset.busy) return; wb.dataset.busy = "1";
     fetch("/wishlist/" + encodeURIComponent(LID), { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "fetch", "Accept": "application/json" } })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
       .then(function (x) {
+        if (x.status === 401 && x.j && x.j.login) { location.href = x.j.login + "?next=" + encodeURIComponent(location.pathname + location.search); return; }
         if (!x.ok) { toast(x.j && x.j.message ? x.j.message : "Could not update wishlist"); return; }
         wset(!!x.j.wished); toast(x.j.wished ? "Saved to wishlist" : "Removed from wishlist");
       })

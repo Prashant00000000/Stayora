@@ -477,3 +477,64 @@ describe("earnings after cancellations", () => {
     assert.equal(after.fees - before.fees, 800 + 480 + 320, "fees count only fees that weren't refunded");
   });
 });
+
+describe("booking widget, JSON errors, help pages", () => {
+  const guest = client(), anon = client();
+  let lid, demoId;
+  const data = { description: "A bright flat near the beach", price: 3000, location: "Goa", country: "India", guests: 2 };
+
+  before(async () => {
+    await guest.post("/signup", { username: "fresh1", email: "fresh1@example.com", password: "Passw0rd123" });
+    await User.create({ username: "hostw", email: "hostw@example.com", emailVerified: true });
+    const hostId = (await User.findOne({ username: "hostw" }))._id;
+    lid = String((await Listing.create({ ...data, title: "Widget Beach Flat", owner: hostId }))._id);
+    demoId = String((await Listing.create({ ...data, title: "Widget Demo Flat" }))._id);
+  });
+
+  it("an unverified user is told to verify email before booking, not after pressing Reserve", async () => {
+    let page = await (await guest.get(`/listings/${lid}`)).text();
+    assert.ok(page.includes('data-verify="1"'), "widget knows the user must verify");
+    assert.ok(page.includes("Verify your email to book."), "note shown before the form");
+    assert.ok(page.includes("/js/booking.js"), "dates and price can still be checked");
+    await markVerified("fresh1");
+    page = await (await guest.get(`/listings/${lid}`)).text();
+    assert.ok(page.includes('data-verify="0"'));
+    assert.ok(!page.includes("Verify your email to book."));
+  });
+
+  it("a listing that can't be booked doesn't load the booking script (it used to crash)", async () => {
+    const page = await (await guest.get(`/listings/${demoId}`)).text();
+    assert.ok(page.includes("demo listing and can't be booked"));
+    assert.ok(!page.includes("/js/booking.js"));
+    assert.ok(!page.includes('id="bwForm"'));
+  });
+
+  it("a logged-out fetch gets a 401 JSON answer with a login link, not an HTML redirect", async () => {
+    const hdr = { "x-requested-with": "fetch", accept: "application/json" };
+    const r = await anon.post(`/wishlist/${lid}`, {}, hdr);
+    assert.equal(r.status, 401);
+    const j = await r.json();
+    assert.equal(j.ok, false);
+    assert.equal(j.login, "/login");
+    assert.equal(loc(await anon.post(`/wishlist/${lid}`, {})), "/login", "normal form posts still redirect");
+  });
+
+  it("errors on fetch requests come back as JSON; pages still get the HTML error page", async () => {
+    const r = await guest.get("/listings/000000000000000000000000", { "x-requested-with": "fetch" });
+    assert.equal(r.status, 404);
+    assert.match(r.headers.get("content-type"), /json/);
+    assert.equal((await r.json()).ok, false);
+    const h = await guest.get("/listings/000000000000000000000000");
+    assert.equal(h.status, 404);
+    assert.match(h.headers.get("content-type"), /html/);
+  });
+
+  it("help, privacy and terms describe bookings with the real rules", async () => {
+    const help = await (await guest.get("/help")).text();
+    for (const s of ["How do I book a stay?", "Where is my ticket?", "Forgot password", `${Math.round(pricing.RULES.SERVICE_FEE_RATE * 100)}% service fee`])
+      assert.ok(help.includes(s), "help mentions: " + s);
+    assert.ok(!help.includes("on our roadmap"), "no outdated password-reset answer");
+    assert.ok((await (await guest.get("/privacy")).text()).includes("last 4 digits"));
+    assert.ok((await (await guest.get("/terms")).text()).includes("Bookings and payments"));
+  });
+});

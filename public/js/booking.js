@@ -2,10 +2,13 @@
 (function () {
   "use strict";
   var root = document.getElementById("bw");
-  if (!root || !window.flatpickr) return;
+  // Form na ho (apni / demo / suspended listing) to kuch nahi karna
+  if (!root || !document.getElementById("bwForm") || !window.flatpickr) return;
   var $ = function (id) { return document.getElementById(id); };
 
-  var LID = root.dataset.id, AUTH = root.dataset.auth === "1";
+  var LID = root.dataset.id, AUTH = root.dataset.auth === "1", NEED_VERIFY = root.dataset.verify === "1";
+  // Button ka text: login nahi -> login, email verify nahi -> verify, warna Reserve
+  var readyText = function () { return !AUTH ? "Log in to reserve" : NEED_VERIFY ? "Verify email to reserve" : "Reserve"; };
   var inr = function (n) { return "₹" + Math.round(n).toLocaleString("en-IN"); };
   var ISO = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -59,7 +62,7 @@
         $("bwBase").textContent = inr(q.subtotal); $("bwFee").textContent = inr(q.serviceFee);
         $("bwTaxL").textContent = "GST (" + Math.round(q.taxRate * 100) + "%)"; $("bwTax").textContent = inr(q.tax); $("bwTotal").textContent = inr(q.total);
         brk.hidden = false; valid = true;
-        setBtn(true, AUTH ? "Reserve" : "Log in to reserve");
+        setBtn(true, readyText());
       })
       .catch(function () { if (my === quoteSeq) { say("Couldn't check the price. Please try again.", false); reset(); } });
   }
@@ -102,8 +105,9 @@
 
   form.addEventListener("submit", function (e) {
     if (!AUTH) { e.preventDefault(); location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
+    if (NEED_VERIFY) { e.preventDefault(); location.href = "/profile#verify"; return; }
     if (!valid) { e.preventDefault(); say("Please choose your dates first.", false); return; }
     go.disabled = true; goTxt.textContent = "Holding your dates…";
   });
-  window.addEventListener("pageshow", function () { if (valid) setBtn(true, AUTH ? "Reserve" : "Log in to reserve"); });
+  window.addEventListener("pageshow", function () { if (valid) setBtn(true, readyText()); });
 })();
