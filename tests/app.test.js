@@ -438,3 +438,42 @@ describe("suspended hosts, wishlist double-click, unowned listings", () => {
     assert.equal(await Listing.countDocuments({ title: "Free Room" }), 0);
   });
 });
+
+describe("earnings after cancellations", () => {
+  const host = client(), admin = client();
+  let n = 0;
+  const money = (html, re) => { const m = re.exec(html); assert.ok(m, "figure not found on the page"); return Number(m[1].replace(/,/g, "")); };
+  const gmvOf = async () => { const h = await (await admin.get("/admin")).text(); return { gmv: money(h, /GMV \/ fees<\/span><b>₹([\d,]+)<\/b>/), fees: money(h, /<small>fees ₹([\d,]+)<\/small>/) }; };
+
+  it("host earnings and admin GMV include money kept from late guest cancellations, and nothing refunded", async () => {
+    await host.post("/signup", { username: "host3", email: "host3@example.com", password: "Passw0rd123" });
+    await admin.post("/signup", { username: "admin3", email: "admin3@example.com", password: "Passw0rd123" });
+    await markVerified("host3", "admin3");
+    await User.updateOne({ username: "admin3" }, { role: "admin" });
+    const h = await User.findOne({ username: "host3" });
+    const guestId = new mongoose.Types.ObjectId();
+    const l = await Listing.create({ title: "Earnings Test Flat", description: "Flat used for the earnings test", price: 2000, location: "Agra", country: "India", owner: h._id });
+    const before = await gmvOf();
+
+    // total = subtotal + 8% fee + 5% GST
+    const mk = (subtotal, extra) => Booking.create({
+      code: "STY-ERN" + String(++n).padStart(3, "0"), listing: l._id, guest: guestId, host: h._id,
+      checkIn: new Date("2030-03-01"), checkOut: new Date("2030-03-03"), nights: 2, guests: 1,
+      pricePerNight: subtotal / 2, subtotal, serviceFee: Math.round(subtotal * 0.08), taxRate: 0.05, tax: Math.round(subtotal * 0.05), total: subtotal + Math.round(subtotal * 0.08) + Math.round(subtotal * 0.05), ...extra
+    });
+    const cancel = (byRole, refundPercent, refundAmount) => ({ at: new Date(), byRole, refundPercent, refundAmount });
+    await mk(10000, { status: "confirmed", paymentStatus: "paid" });                                                         // host 10,000 | kept 11,300, fee 800
+    await mk(6000, { status: "cancelled", paymentStatus: "paid", cancel: cancel("guest", 0, 0) });                           // late, no refund: host 6,000 | kept 6,780, fee 480
+    await mk(4000, { status: "cancelled", paymentStatus: "partially_refunded", cancel: cancel("guest", 50, 2100) });         // 50% of 4,200 back: host 2,000 | kept 2,420, fee 320
+    await mk(3000, { status: "cancelled", paymentStatus: "refunded", cancel: cancel("host", 100, 3390) });                   // host cancelled, full refund: 0
+    await mk(5000, { status: "cancelled", paymentStatus: "unpaid", cancel: cancel("guest", 0, 0) });                         // never paid: 0
+    await mk(7000, { status: "cancelled", paymentStatus: "refunded", cancel: cancel("guest", 0, 0) });                       // paid after cancel, auto-refunded: 0
+
+    const dash = await (await host.get("/host")).text();
+    assert.equal(money(dash, /Total earned<\/span><b>₹([\d,]+)<\/b>/), 18000, "10,000 + 6,000 + 2,000");
+
+    const after = await gmvOf();
+    assert.equal(after.gmv - before.gmv, 11300 + 6780 + 2420, "GMV counts what the platform kept");
+    assert.equal(after.fees - before.fees, 800 + 480 + 320, "fees count only fees that weren't refunded");
+  });
+});

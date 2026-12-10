@@ -127,6 +127,7 @@ app.locals.inr = (n) => "\u20B9" + (Number(n) || 0).toLocaleString("en-IN");
 app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
 app.locals.fmtDay = (d) => d ? new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
 app.locals.fmtDateTime = (d) => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+app.locals.CANCELLATION_POLICY = pricing.cancellationPolicyText();   // utils/pricing.js ke RULES se
 app.locals.STAGES = {
     pending_payment: { label: "Awaiting payment", cls: "warn" }, confirmed: { label: "Confirmed", cls: "ok" }, checked_in: { label: "Checked in", cls: "ok" },
     completed: { label: "Completed", cls: "done" }, cancelled: { label: "Cancelled", cls: "bad" }, expired: { label: "Expired", cls: "bad" }

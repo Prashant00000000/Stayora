@@ -5,6 +5,20 @@ const V = require("../utils/validators.js");
 const pricing = require("../utils/pricing.js");
 const svc = require("../services/bookingService.js");
 
+// Host ki kamai = room charges (subtotal) jo host ke paas rehte hain:
+//   confirmed booking                          -> poora subtotal
+//   guest ne der se cancel kiya (paisa ruka)   -> subtotal x (100 - refundPercent)%   (0% refund = poora, 50% = aadha)
+//   host/admin/system cancel (100% refund), poora refund ho chuka, ya kabhi paid hi nahi -> 0
+// "paid" / "partially_refunded" hi gine jaate hain: "refunded" (poora wapas) aur "unpaid" nahi.
+const EARNING = { $or: [{ status: "confirmed" }, { status: "cancelled", "cancel.byRole": "guest", paymentStatus: { $in: ["paid", "partially_refunded"] } }] };
+const HOST_SHARE = {
+    $cond: [
+        { $eq: ["$status", "confirmed"] },
+        "$subtotal",
+        { $round: [{ $multiply: ["$subtotal", { $divide: [{ $subtract: [100, { $ifNull: ["$cancel.refundPercent", 0] }] }, 100] }] }, 0] }
+    ]
+};
+
 module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }) {
     const router = express.Router();
     const parse = (schema, src) => schema.validate(src, { abortEarly: true, stripUnknown: true });
@@ -21,8 +35,8 @@ module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresse
 
         const [bookings, totals, month, booked30, blocked] = await Promise.all([
             Booking.find({ host: uid, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(100).lean(),
-            Booking.aggregate([{ $match: { host: uid, status: "confirmed" } }, { $group: { _id: null, earned: { $sum: "$subtotal" }, count: { $sum: 1 }, nights: { $sum: "$nights" } } }]),
-            Booking.aggregate([{ $match: { host: uid, status: "confirmed", checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: "$subtotal" } } }]),
+            Booking.aggregate([{ $match: { host: uid, ...EARNING } }, { $group: { _id: null, earned: { $sum: HOST_SHARE }, count: { $sum: { $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0] } } } }]),
+            Booking.aggregate([{ $match: { host: uid, ...EARNING, checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: HOST_SHARE } } }]),
             // expireAt: null = sirf paid (permanent) raatein; 15 minute ke payment hold wali raatein occupancy nahi hain
             ids.length ? BookingNight.countDocuments({ listing: { $in: ids }, booking: { $ne: null }, blocked: { $ne: true }, expireAt: null, night: { $gte: today, $lt: in30 } }) : 0,
             ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : []

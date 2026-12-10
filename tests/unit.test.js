@@ -37,6 +37,18 @@ describe("pricing", () => {
     assert.equal(P.refundFor(b, "host", new Date("2026-12-19T00:00:00Z")).amount, 1000);
     assert.equal(P.refundFor({ ...b, paymentStatus: "unpaid" }, "guest").amount, 0);
   });
+  it("cancellation policy text comes from RULES and follows them when they change", () => {
+    assert.equal(P.cancellationPolicyText(), "Free cancellation up to 7 days before check-in. 50% of room charges back 2 to 7 days before. No refund after that.");
+    const saved = { ...P.RULES };
+    try {
+      Object.assign(P.RULES, { FULL_REFUND_HOURS: 5 * 24, HALF_REFUND_HOURS: 36, PARTIAL_REFUND_RATE: 0.25 });
+      assert.equal(P.cancellationPolicyText(), "Free cancellation up to 5 days before check-in. 25% of room charges back 36 hours to 5 days before. No refund after that.");
+      const b = { paymentStatus: "paid", total: 1000, subtotal: 800, tax: 100, checkIn: new Date("2026-12-20T00:00:00Z") };
+      const mid = P.refundFor(b, "guest", new Date("2026-12-17T00:00:00Z"));
+      assert.equal(mid.percent, 25); assert.equal(mid.amount, 225); assert.match(mid.label, /^25% of room charges/);
+      assert.match(P.refundFor(b, "guest", new Date("2026-12-19T12:00:00Z")).label, /less than 36 hours/);
+    } finally { Object.assign(P.RULES, saved); }
+  });
   it("stageOf", () => {
     assert.equal(P.stageOf({ status: "pending_payment", holdExpiresAt: new Date(Date.now() - 1000) }), "expired");
     assert.equal(P.stageOf({ status: "cancelled" }), "cancelled");
