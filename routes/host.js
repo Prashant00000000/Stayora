@@ -3,6 +3,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const V = require("../utils/validators.js");
 const pricing = require("../utils/pricing.js");
+const svc = require("../services/bookingService.js");
 
 module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }) {
     const router = express.Router();
@@ -22,7 +23,8 @@ module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresse
             Booking.find({ host: uid, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(100).lean(),
             Booking.aggregate([{ $match: { host: uid, status: "confirmed" } }, { $group: { _id: null, earned: { $sum: "$subtotal" }, count: { $sum: 1 }, nights: { $sum: "$nights" } } }]),
             Booking.aggregate([{ $match: { host: uid, status: "confirmed", checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: "$subtotal" } } }]),
-            ids.length ? BookingNight.countDocuments({ listing: { $in: ids }, booking: { $ne: null }, blocked: { $ne: true }, night: { $gte: today, $lt: in30 } }) : 0,
+            // expireAt: null = sirf paid (permanent) raatein; 15 minute ke payment hold wali raatein occupancy nahi hain
+            ids.length ? BookingNight.countDocuments({ listing: { $in: ids }, booking: { $ne: null }, blocked: { $ne: true }, expireAt: null, night: { $gte: today, $lt: in30 } }) : 0,
             ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : []
         ]);
 
@@ -78,6 +80,9 @@ module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresse
         if (n > 90) { setFlash(req, "error", "You can block at most 90 nights at a time."); return res.redirect("/host#listings"); }
 
         const nights = pricing.enumerateNights(from, n);
+        // Khatam ho chuke payment holds (jo TTL ne abhi nahi hataye) pehle saaf karo, warna upsert unhe "booked" samajh
+        // kar raat block nahi karta aur hold hat'te hi raat khul jaati
+        await svc.clearStaleHolds(l._id, nights);
         const r = await BookingNight.bulkWrite(nights.map(night => ({
             updateOne: { filter: { listing: l._id, night }, update: { $setOnInsert: { listing: l._id, night, blocked: true } }, upsert: true }
         })), { ordered: false });

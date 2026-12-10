@@ -180,6 +180,15 @@ app.use((req, res, next) => {
             res.redirect("/login");
         });
     }
+    // Password login ke BAAD badla (reset/change) to ye purana session band. Warna chori hua login
+    // password badalne ke baad bhi chalta rehta. (Jo session khud password badalta hai uska authAt update hota hai.)
+    const changedAt = req.user && req.user.passwordChangedAt && new Date(req.user.passwordChangedAt).getTime();
+    if (changedAt && !(req.session.authAt >= changedAt)) {
+        return req.logout(() => {
+            setFlash(req, "error", "Your password was changed. Please log in again.");
+            res.redirect("/login");
+        });
+    }
     res.locals.currentUser = req.user || null;
     res.locals.flash = req.session.flash || null;
     res.locals.devVerifyLink = (!isProd && req.user && !req.user.emailVerified && req.session.devVerifyLink) || null;
@@ -400,6 +409,7 @@ app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async 
 
         req.login(registeredUser, async (err) => {
             if (err) return next(err);
+            req.session.authAt = Date.now();   // login ka waqt (password change check ke liye)
             try { await accountRouter.issueEmailVerification(registeredUser, req); } catch (e) { console.error("[verify mail]", e.message); }
             setFlash(req, "success", `Welcome to Stayora, ${registeredUser.username}! Please verify your email (check your inbox).`);
             res.redirect(safePath(res.locals.returnTo));
@@ -440,6 +450,7 @@ app.post("/login", authLimiter, validateLogin, storeReturnTo, (req, res, next) =
 
         req.login(user, (err) => {
             if (err) return next(err);
+            req.session.authAt = Date.now();   // login ka waqt (password change check ke liye)
             User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => { });
             setFlash(req, "success", `Welcome back, ${user.username}!`);
             res.redirect(safePath(res.locals.returnTo));
@@ -689,7 +700,7 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
 
     let updatedListing;
     try {
-        updatedListing = await Listing.findByIdAndUpdate(id, data, { runValidators: true, new: true });
+        updatedListing = await Listing.findByIdAndUpdate(id, data, { runValidators: true, returnDocument: "after" });
     } catch (e) {
         removeFiles(req.files);
         throw e;

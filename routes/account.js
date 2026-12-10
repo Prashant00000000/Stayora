@@ -36,7 +36,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const u = await User.findOneAndUpdate(
             { emailVerifyHash: sha256(token), emailVerifyExpires: { $gt: new Date() } },
             { $set: { emailVerified: true }, $unset: { emailVerifyHash: 1, emailVerifyExpires: 1 } },
-            { new: true }
+            { returnDocument: "after" }
         );
         if (!u) throw new Expresserror("This verification link is invalid or has expired. Please request a new one from your profile.", 400);
         if (req.session) delete req.session.devVerifyLink;
@@ -134,6 +134,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
             return res.redirect("/profile#security");
         }
         await User.updateOne({ _id: u._id }, { $set: { passwordChangedAt: new Date() } });
+        req.session.authAt = Date.now();   // ye session chalta rahe; baaki devices ke purane logins band ho jayenge
         setFlash(req, "success", "Password changed.");
         res.redirect("/profile#security");
     }));
@@ -166,7 +167,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/profile#phone"); }
 
         // Attempts pehle atomic badhao (parallel guesses se bhi 5 se zyada koshish nahi ho sakti)
-        const u = await User.findOneAndUpdate({ _id: req.user._id }, { $inc: { phoneOtpAttempts: 1 } }, { new: true })
+        const u = await User.findOneAndUpdate({ _id: req.user._id }, { $inc: { phoneOtpAttempts: 1 } }, { returnDocument: "after" })
             .select("+phoneOtpHash +phoneOtpExpires +phoneOtpAttempts +phonePendingEnc");
         if (!u || !u.phoneOtpHash || !u.phoneOtpExpires || u.phoneOtpExpires < new Date()) {
             setFlash(req, "error", "That code has expired. Please request a new one.");

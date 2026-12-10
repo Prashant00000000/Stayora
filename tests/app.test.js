@@ -15,6 +15,8 @@ const User = require("../Models/user.js");
 const Listing = require("../Models/listing.js");
 const Review = require("../Models/reviews.js");
 const ContactMessage = require("../Models/contact.js");
+const BookingNight = require("../Models/bookingNight.js");
+const pricing = require("../utils/pricing.js");
 const fs = require("node:fs");
 
 let server, base;
@@ -117,6 +119,22 @@ describe("authentication", () => {
     const r = await client().get("/listings/new");
     assert.equal(r.status, 302);
     assert.equal(loc(r), "/login");
+  });
+  it("changing the password logs out the user's other sessions, but not the current one", async () => {
+    const laptop = client(), phone = client();
+    await laptop.post("/signup", { username: "dave", email: "dave@example.com", password: "Passw0rd123" });
+    await phone.post("/login", { username: "dave", password: "Passw0rd123" });
+    assert.equal((await phone.get("/profile")).status, 200);
+
+    const r = await laptop.post("/profile/password", { current: "Passw0rd123", password: "NewPassw0rd456", confirm: "NewPassw0rd456" });
+    assert.equal(r.status, 302);
+    assert.equal((await laptop.get("/profile")).status, 200, "the session that changed the password stays logged in");
+
+    const old = await phone.get("/profile");
+    assert.equal(old.status, 302, "the other session must be logged out");
+    assert.equal(loc(old), "/login");
+    assert.equal((await phone.post("/login", { username: "dave", password: "NewPassw0rd456" })).status, 302);
+    assert.equal((await phone.get("/profile")).status, 200, "logging in again with the new password works");
   });
 });
 
@@ -264,6 +282,22 @@ describe("search, photos and wishlist", () => {
     const r = await anon.get("/");
     assert.equal(r.status, 200);
     assert.ok((await r.text()).includes("Find your place."));
+  });
+
+  it("host dashboard: payment holds don't count as occupancy, and blocking works over an expired hold", async () => {
+    const day = (n) => { const d = pricing.todayIST(); d.setUTCDate(d.getUTCDate() + n); return d; };
+    // Kisi guest ka 15 minute ka hold (abhi chal raha hai) aur ek hold jo khatam ho chuka par TTL ne abhi nahi hataya
+    await BookingNight.create({ listing: lid, night: day(5), booking: new mongoose.Types.ObjectId(), expireAt: new Date(Date.now() + 10 * 60000) });
+    await BookingNight.create({ listing: lid, night: day(3), booking: new mongoose.Types.ObjectId(), expireAt: new Date(Date.now() - 60000) });
+
+    const html = await (await owner.get("/host")).text();
+    assert.match(html, /Occupancy \(30d\)<\/span><b>0%<\/b>/, "an unpaid hold is not occupancy");
+
+    const iso = pricing.toISO(day(3));
+    assert.equal((await owner.post(`/host/listings/${lid}/block`, { from: iso, to: iso })).status, 302);
+    const n = await BookingNight.findOne({ listing: lid, night: day(3) }).lean();
+    assert.ok(n && n.blocked === true && !n.expireAt, "the night should now be blocked by the host");
+    await BookingNight.deleteMany({ listing: lid });
   });
 
   it("wishlist: needs login, toggles on and off, rejects bad ids", async () => {
