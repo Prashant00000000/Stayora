@@ -113,3 +113,21 @@ describe("confirmPaid races", () => {
         assert.equal(await BookingNight.countDocuments({ booking: b._id }), 0);
     });
 });
+
+describe("booking codes", () => {
+    it("a booking code that clashes with an existing one is replaced, not a 500 error", async () => {
+        const cryptoUtil = require("../utils/crypto.js");
+        const first = await newBooking();
+        const real = cryptoUtil.bookingCode;
+        let calls = 0;
+        cryptoUtil.bookingCode = () => (++calls <= 2 ? first.code : real());   // pehli 2 baar wahi purana code
+        try {
+            const b = await newBooking();
+            assert.notEqual(b.code, first.code);
+            assert.equal(calls, 3);
+            assert.equal(await BookingNight.countDocuments({ booking: b._id }), b.nights, "dates stay held");
+        } finally {
+            cryptoUtil.bookingCode = real;
+        }
+    });
+});

@@ -156,7 +156,10 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
             phoneOtpExpires: new Date(Date.now() + OTP_TTL), phoneOtpAttempts: 0, phoneOtpSentAt: new Date()
         } });
         const r = await sendSms(number, `Your Stayora verification code is ${otp}. It is valid for 10 minutes. Do not share it with anyone.`, { otp });
-        if (!r.ok) { setFlash(req, "error", "We couldn't send the SMS right now. Please try again in a bit."); return res.redirect("/profile#phone"); }
+        if (!r.ok) {
+            setFlash(req, "error", r.error === "sms_not_configured" ? "Phone verification isn't available right now." : "We couldn't send the SMS right now. Please try again in a bit.");
+            return res.redirect("/profile#phone");
+        }
         if (smsDevMode() && r.dev) req.session.devOtp = otp;   // sirf development mein
         setFlash(req, "success", "We sent a 6 digit code to your mobile number.");
         res.redirect("/profile#phone");

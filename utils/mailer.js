@@ -15,6 +15,9 @@ const isProd = process.env.NODE_ENV === "production";
 
 let transport = null;
 const smtpOn = () => !!(nodemailer && process.env.SMTP_HOST);
+if (isProd && !smtpOn()) {
+    console.warn("[warn] Production mein SMTP set nahi hai: verify / reset / booking emails users tak nahi jayenge (aur email verify kiye bina booking nahi hoti).");
+}
 function getTransport() {
     if (transport) return transport;
     transport = nodemailer.createTransport({
@@ -34,6 +37,12 @@ const outbox = [];
 async function sendMail({ to, subject, html, text, attachments }) {
     const from = process.env.MAIL_FROM || "Stayora <no-reply@stayora.example>";
     if (!smtpOn()) {
+        // Production mein email ka text KABHI log mat karo: usme password reset / verify links hote hain,
+        // aur logs padhne wala koi bhi unse kisi ka account le sakta hai. Sirf itna batao ki email nahi gaya.
+        if (isProd) {
+            console.error(`[mail] SMTP set nahi hai: email nahi bheja gaya ("${subject}"). SMTP_HOST, SMTP_USER, SMTP_PASS set karo.`);
+            return { ok: false, error: "smtp_not_configured" };
+        }
         outbox.unshift({ to, subject, text, at: Date.now() });
         outbox.length = Math.min(outbox.length, 20);
         console.log(`\n[mail:console] To: ${to}\n  Subject: ${subject}\n  ${String(text || "").replace(/\n/g, "\n  ")}\n`);

@@ -167,3 +167,44 @@ describe("photo storage on Vercel", () => {
     });
   });
 });
+
+describe("production without mail/SMS providers", () => {
+  // mailer/sms NODE_ENV ko load hote waqt padhte hain, isliye production mein naya copy load karo
+  const loadProd = async (mod, fn) => {
+    const saved = { NODE_ENV: process.env.NODE_ENV, SMTP_HOST: process.env.SMTP_HOST, SMS_PROVIDER: process.env.SMS_PROVIDER };
+    const logs = [];
+    const orig = { log: console.log, warn: console.warn, error: console.error };
+    process.env.NODE_ENV = "production";
+    delete process.env.SMTP_HOST; delete process.env.SMS_PROVIDER;
+    const file = require.resolve(mod);
+    const cached = require.cache[file];
+    delete require.cache[file];
+    ["log", "warn", "error"].forEach(k => { console[k] = (...a) => logs.push(a.join(" ")); });
+    try { await fn(require(mod), logs); } finally {
+      Object.assign(console, orig);
+      Object.entries(saved).forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+      if (cached) require.cache[file] = cached; else delete require.cache[file];
+    }
+  };
+
+  it("mail: never logs the email body (reset links) and reports the email as not sent", async () => {
+    await loadProd("../utils/mailer.js", async (mailer, logs) => {
+      const r = await mailer.sendMail({ to: "victim@example.com", subject: "Reset your password", text: "Open https://site/reset/SECRET-TOKEN-123" });
+      assert.equal(r.ok, false);
+      const all = logs.join("\n");
+      assert.ok(!all.includes("SECRET-TOKEN-123"), "reset link leaked to logs");
+      assert.ok(!all.includes("victim@example.com"), "email address leaked to logs");
+      assert.match(all, /SMTP/);
+    });
+  });
+
+  it("sms: never logs the number or the OTP, and reports the SMS as not sent", async () => {
+    await loadProd("../utils/sms.js", async (smsMod, logs) => {
+      const r = await smsMod.sendSms("+919876543210", "Your code is 482913", { otp: "482913" });
+      assert.equal(r.ok, false);
+      assert.equal(r.error, "sms_not_configured");
+      const all = logs.join("\n");
+      assert.ok(!all.includes("482913") && !all.includes("9876543210"), "OTP or number leaked to logs");
+    });
+  });
+});

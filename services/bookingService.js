@@ -13,7 +13,8 @@ const User = require("../Models/user.js");
 const Listing = require("../Models/listing.js");
 const Expresserror = require("../utils/ExpressError.js");
 const pricing = require("../utils/pricing.js");
-const { bookingCode, decrypt } = require("../utils/crypto.js");
+const cryptoUtil = require("../utils/crypto.js");   // cryptoUtil.bookingCode() module se bulate hain (tests stub kar sakein)
+const { decrypt } = cryptoUtil;
 const payments = require("./payments.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
@@ -129,18 +130,24 @@ async function createBooking({ listing, user, stay, guests, note }) {
     if (lock.conflict) throw new Expresserror("Sorry, those dates were just taken. Please pick different dates.", 409);
 
     const img = (Array.isArray(listing.images) && listing.images[0]) || (typeof listing.image === "string" ? listing.image : (listing.image && listing.image.url) || "");
-    try {
-        return await Booking.create({
-            _id, code: bookingCode(),
-            listing: listing._id, guest: user._id, host: listing.owner && (listing.owner._id || listing.owner),
-            checkIn: stay.checkIn, checkOut: stay.checkOut, nights: stay.nights, guests,
-            ...q, status: "pending_payment", paymentStatus: "unpaid", holdExpiresAt: holdUntil,
-            guestName: user.name || user.username, guestEmail: user.email, note: note || undefined,
-            snapshot: { title: listing.title, location: listing.location, country: listing.country, image: img }
-        });
-    } catch (e) {
-        await BookingNight.deleteMany({ booking: _id });
-        throw e;
+    const doc = {
+        _id,
+        listing: listing._id, guest: user._id, host: listing.owner && (listing.owner._id || listing.owner),
+        checkIn: stay.checkIn, checkOut: stay.checkOut, nights: stay.nights, guests,
+        ...q, status: "pending_payment", paymentStatus: "unpaid", holdExpiresAt: holdUntil,
+        guestName: user.name || user.username, guestEmail: user.email, note: note || undefined,
+        snapshot: { title: listing.title, location: listing.location, country: listing.country, image: img }
+    };
+    // Booking code random hai (32^6); kabhi kisi purani booking se takra jaye to naya code lekar dobara
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await Booking.create({ ...doc, code: cryptoUtil.bookingCode() });
+        } catch (e) {
+            const codeClash = e && e.code === 11000 && e.keyPattern && e.keyPattern.code;
+            if (codeClash && attempt < 5) continue;
+            await BookingNight.deleteMany({ booking: _id });
+            throw e;
+        }
     }
 }
 
