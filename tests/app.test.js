@@ -36,6 +36,10 @@ function client() {
   return { get: (p, h) => req("GET", p, null, h), post: (p, f, h) => req("POST", p, f, h) };
 }
 const loc = (r) => r.headers.get("location");
+// App mein listing/booking se pehle email verify karna zaroori hai (REQUIRE_VERIFIED_EMAIL). Tests mein email link
+// click nahi ho sakta, isliye signup ke baad user ko seedha database mein verified mark karte hain.
+// Har request par user DB se dobara load hota hai, isliye ye turant lagu ho jata hai.
+const markVerified = (...usernames) => User.updateMany({ username: { $in: usernames } }, { emailVerified: true });
 
 before(async () => {
   await main();
@@ -89,12 +93,17 @@ describe("authentication", () => {
     const c = client();
     let r = await c.post("/signup", { username: "alice", email: "alice@example.com", password: "Passw0rd123" });
     assert.equal(r.status, 302);
-    const u = await User.findOne({ username: "alice" });
-    assert.ok(u && u.hash && u.hash !== "Passw0rd123", "password must be hashed");
+    // hash/salt passport-local-mongoose mein select:false hain (normal query mein kabhi nahi aate), isliye maang ke padho
+    const u = await User.findOne({ username: "alice" }).select("+hash +salt");
+    assert.ok(u && u.hash && u.salt && u.hash !== "Passw0rd123", "password must be hashed");
+    await markVerified("alice");
     r = await c.post("/logout", {});
     assert.equal(r.status, 302);
     r = await c.post("/login", { username: "alice", password: "wrong-password1" });
     assert.equal(r.status, 401);
+    // Galat password ke baad plugin (limitAttempts) agli koshish thodi der roakta hai (~25ms pehli galti par).
+    // Turant dobara login karne par sahi password bhi 401 deta hai, isliye thoda ruko.
+    await new Promise((res) => setTimeout(res, 100));
     r = await c.post("/login", { username: "alice", password: "Passw0rd123" });
     assert.equal(r.status, 302);
     r = await client().post("/signup", { username: "alice", email: "other@example.com", password: "Passw0rd123" });
@@ -112,12 +121,13 @@ describe("authentication", () => {
 });
 
 describe("listings, ownership, reviews, cascade delete", () => {
-  const alice = client(), bob = client(), anon = client();
+  const alice = client(), bob = client(), carol = client(), anon = client();
   let lid, bobReviewId;
 
   it("owner creates a listing", async () => {
     await alice.post("/login", { username: "alice", password: "Passw0rd123" });
     await bob.post("/signup", { username: "bob", email: "bob@example.com", password: "Passw0rd123" });
+    await markVerified("bob");
     const r = await alice.post("/listings", {
       "listing[title]": "Sea Villa", "listing[description]": "Nice view of the sea",
       "listing[price]": "5000", "listing[location]": "Goa", "listing[country]": "India",
@@ -154,8 +164,14 @@ describe("listings, ownership, reviews, cascade delete", () => {
   });
 
   it("review text is escaped (no XSS)", async () => {
-    await alice.post(`/listings/${lid}/reviews`, { "review[rating]": "3", "review[comment]": "<script>alert(1)</script> hello there" });
+    // Owner (alice) apni listing review nahi kar sakti, isliye teesra user. Review sach mein save hona chahiye,
+    // warna script page par dikhega hi nahi aur test bina kuch check kiye pass ho jayega.
+    await carol.post("/signup", { username: "carol", email: "carol@example.com", password: "Passw0rd123" });
+    const r = await carol.post(`/listings/${lid}/reviews`, { "review[rating]": "3", "review[comment]": "<script>alert(1)</script> hello there" });
+    assert.equal(r.status, 302);
+    assert.equal(await Review.countDocuments({ listing: lid, comment: /hello there/ }), 1);
     const t = await (await anon.get(`/listings/${lid}`)).text();
+    assert.ok(t.includes("hello there"), "review should be on the page");
     assert.ok(!t.includes("<script>alert(1)</script>"));
   });
 
@@ -207,6 +223,7 @@ describe("search, photos and wishlist", () => {
   it("creates a listing with a photo, category and amenities", async () => {
     await owner.post("/signup", { username: "host1", email: "host1@example.com", password: "Passw0rd123" });
     await guest.post("/signup", { username: "guest1", email: "guest1@example.com", password: "Passw0rd123" });
+    await markVerified("host1", "guest1");
     const f = fields();
     f.append("listing[amenities][]", "wifi");
     f.append("listing[amenities][]", "pool");
