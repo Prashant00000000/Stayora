@@ -9,7 +9,8 @@
 //   CLOUDINARY_CLOUD_NAME=...   CLOUDINARY_API_KEY=...   CLOUDINARY_API_SECRET=...
 const fs = require("fs");
 const crypto = require("crypto");
-const { removeUploaded } = require("./upload.js");
+const { removeUploaded, removeFiles } = require("./upload.js");
+const Expresserror = require("./ExpressError.js");
 
 function creds() {
     const u = process.env.CLOUDINARY_URL;
@@ -26,11 +27,26 @@ const cloudOn = () => !!creds();
 const sign = (params, secret) => crypto.createHash("sha1")
     .update(Object.keys(params).sort().map(k => `${k}=${params[k]}`).join("&") + secret).digest("hex");
 
-// multer ki files -> public URLs ki list. Cloud fail ho to local path par gir jata hai (upload kabhi nahi rukta).
+// multer ki files -> public URLs ki list. Cloud fail ho to local disk par gir jata hai, LEKIN sirf jahan local disk
+// se photo serve ho sakti hai. Vercel par file /tmp mein jati hai jo serve nahi hoti (aur jaldi mit jati hai):
+// wahan tooti photo save karne ke bajaye saaf error do.
+const localDiskServes = () => !process.env.VERCEL;
+const UPLOAD_UNAVAILABLE = "Photo upload isn't available right now. Please try again in a few minutes.";
+
 async function persistFiles(files) {
     const c = creds();
     const out = [];
-    for (const f of files || []) {
+    if (!(files || []).length) return out;
+    const giveUp = async () => {
+        removeFiles(files);          // temp files hatao
+        await removeStored(out);     // is batch ki jo photos cloud par chali gayi thi, wo bhi (adhoori listing nahi)
+        throw new Expresserror(UPLOAD_UNAVAILABLE, 503);
+    };
+    if (!c && !localDiskServes()) {
+        console.error("[storage] Vercel par CLOUDINARY_URL set nahi hai: photos save nahi ho sakti");
+        return giveUp();
+    }
+    for (const f of files) {
         if (!c) { out.push("/uploads/" + f.filename); continue; }
         try {
             const timestamp = Math.floor(Date.now() / 1000);
@@ -48,6 +64,10 @@ async function persistFiles(files) {
             out.push(j.secure_url);
             try { fs.unlinkSync(f.path); } catch (e) { /* ignore */ }
         } catch (e) {
+            if (!localDiskServes()) {
+                console.error("[storage] cloud upload fail (Vercel, local fallback nahi):", e.message);
+                return giveUp();
+            }
             console.error("[storage] cloud upload fail, local disk use ho rahi hai:", e.message);
             out.push("/uploads/" + f.filename);
         }
