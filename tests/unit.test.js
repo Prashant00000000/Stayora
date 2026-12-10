@@ -12,8 +12,14 @@ const V = require("../utils/validators.js");
 const sms = require("../utils/sms.js");
 
 describe("pricing", () => {
-  it("quote: 12% GST at or below 7500, 18% above", () => {
-    const a = P.quote(2000, 3); assert.equal(a.subtotal, 6000); assert.equal(a.serviceFee, 480); assert.equal(a.tax, 720); assert.equal(a.total, 7200);
+  it("quote: GST 0% below ₹1,000, 5% up to ₹7,500, 18% above (rates from 22 Sep 2025)", () => {
+    const a = P.quote(2000, 3); assert.equal(a.subtotal, 6000); assert.equal(a.serviceFee, 480); assert.equal(a.taxRate, 0.05); assert.equal(a.tax, 300); assert.equal(a.total, 6780);
+    const e = P.quote(4000, 3); assert.equal(e.tax, 600, "₹4,000 x 3 nights: 5% GST is ₹600 (it was ₹1,440 at 12%)"); assert.equal(e.total, 13560);
+    assert.equal(P.quote(999, 1).taxRate, 0, "below ₹1,000 is exempt");
+    assert.equal(P.quote(999, 2).tax, 0);
+    assert.equal(P.quote(1000, 1).taxRate, 0.05, "₹1,000 itself is taxed");
+    assert.equal(P.quote(7500, 1).taxRate, 0.05, "₹7,500 itself is still 5%");
+    assert.equal(P.quote(7501, 1).taxRate, 0.18);
     assert.equal(P.quote(9000, 1).taxRate, 0.18);
   });
   it("validateStay rejects past, reversed and too-long stays", () => {

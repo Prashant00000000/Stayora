@@ -12,8 +12,12 @@ const RULES = {
     MAX_ADVANCE_DAYS: 365,          // kitni door ki booking
     HOLD_MINUTES: 15,               // payment ke liye dates kitni der rukti hain
     SERVICE_FEE_RATE: 0.08,         // Stayora ka service fee (guest se)
-    GST_LOW: 0.12,                  // room tariff <= 7500/raat par 12% GST
-    GST_HIGH: 0.18,                 // 7500/raat se upar 18% GST
+    // Hotel room GST (GST Council 56th meeting, 22 Sep 2025 se lagu):
+    //   raat ka daam ₹1,000 se kam: 0% (exempt) | ₹1,000 se ₹7,500 tak: 5% | ₹7,500 se upar: 18%
+    // Dar badle to sirf yahan badlo. Har booking apna taxRate save karti hai, isliye purani bookings nahi badalti.
+    GST_EXEMPT_BELOW: 1000,
+    GST_LOW: 0.05,
+    GST_HIGH: 0.18,
     GST_THRESHOLD: 7500,
     CHECKIN_HOUR_IST: 14,           // check-in 2 PM
     FULL_REFUND_HOURS: 7 * 24,      // 7 din pehle tak: poora refund
@@ -64,7 +68,7 @@ function quote(pricePerNight, nights) {
     const n = Math.max(0, Math.floor(Number(nights) || 0));
     const subtotal = price * n;
     const serviceFee = Math.round(subtotal * RULES.SERVICE_FEE_RATE);
-    const taxRate = price <= RULES.GST_THRESHOLD ? RULES.GST_LOW : RULES.GST_HIGH;
+    const taxRate = price < RULES.GST_EXEMPT_BELOW ? 0 : price <= RULES.GST_THRESHOLD ? RULES.GST_LOW : RULES.GST_HIGH;
     const tax = Math.round(subtotal * taxRate);
     return { pricePerNight: price, nights: n, subtotal, serviceFee, taxRate, tax, total: subtotal + serviceFee + tax };
 }
