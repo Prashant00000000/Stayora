@@ -6,6 +6,17 @@ process.env.SESSION_STORE = "memory";
 process.env.AUTH_RATE_LIMIT = "1000";
 process.env.SESSION_SECRET = "test-secret";
 process.env.MONGO_URL = process.env.MONGO_URL_TEST || "mongodb://127.0.0.1:27017/stayora_test";
+// Local .env tests par asar na kare (CI mein .env hota hi nahi): app ke asli defaults par test karo,
+// aur kabhi asli email / SMS / Cloudinary upload mat karo. (dotenv pehle se set keys ko nahi badalta.)
+process.env.REVIEW_POLICY = "stay";
+process.env.REQUIRE_VERIFIED_EMAIL = "true";
+process.env.SMTP_HOST = "";
+process.env.SMS_PROVIDER = "console";
+process.env.CLOUDINARY_URL = "";
+process.env.CLOUDINARY_CLOUD_NAME = "";
+delete process.env.ALLOW_UNOWNED_EDIT;
+delete process.env.TRUST_PROXY;
+delete process.env.VERCEL;
 
 const { describe, it, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -43,6 +54,18 @@ const loc = (r) => r.headers.get("location");
 // click nahi ho sakta, isliye signup ke baad user ko seedha database mein verified mark karte hain.
 // Har request par user DB se dobara load hota hai, isliye ye turant lagu ho jata hai.
 const markVerified = (...usernames) => User.updateMany({ username: { $in: usernames } }, { emailVerified: true });
+// Default REVIEW_POLICY=stay: review sirf wahi likh sakta hai jo wahan ruka ho. Test user ke liye ek poori ho chuki
+// (confirmed, checkout beet chuka) booking seedha database mein banao.
+let stayN = 0;
+const giveCompletedStay = async (username, listingId) => {
+  const u = await User.findOne({ username });
+  const checkOut = pricing.todayIST(); checkOut.setUTCDate(checkOut.getUTCDate() - 1);
+  const checkIn = new Date(checkOut); checkIn.setUTCDate(checkIn.getUTCDate() - 2);
+  await Booking.create({
+    code: "STY-TST" + String(++stayN).padStart(3, "0"), listing: listingId, guest: u._id, checkIn, checkOut, nights: 2, guests: 1,
+    pricePerNight: 1000, subtotal: 2000, serviceFee: 0, taxRate: 0, tax: 0, total: 2000, status: "confirmed", paymentStatus: "paid"
+  });
+};
 
 before(async () => {
   await main();
@@ -171,7 +194,14 @@ describe("listings, ownership, reviews, cascade delete", () => {
     assert.equal(await Review.countDocuments({ listing: lid }), 0);
   });
 
+  it("only guests who stayed can review (default policy)", async () => {
+    const r = await bob.post(`/listings/${lid}/reviews`, { "review[rating]": "5", "review[comment]": "Never been there but great!" });
+    assert.equal(r.status, 403);
+    assert.equal(await Review.countDocuments({ listing: lid }), 0);
+  });
+
   it("a user can review once, and the author is taken from the session", async () => {
+    await giveCompletedStay("bob", lid);
     let r = await bob.post(`/listings/${lid}/reviews`, { "review[rating]": "5", "review[comment]": "Great place to stay!", "review[name]": "Fake", "review[author]": "x" });
     assert.equal(r.status, 302);
     const rv = await Review.findOne({ listing: lid });
@@ -186,6 +216,7 @@ describe("listings, ownership, reviews, cascade delete", () => {
     // Owner (alice) apni listing review nahi kar sakti, isliye teesra user. Review sach mein save hona chahiye,
     // warna script page par dikhega hi nahi aur test bina kuch check kiye pass ho jayega.
     await carol.post("/signup", { username: "carol", email: "carol@example.com", password: "Passw0rd123" });
+    await giveCompletedStay("carol", lid);
     const r = await carol.post(`/listings/${lid}/reviews`, { "review[rating]": "3", "review[comment]": "<script>alert(1)</script> hello there" });
     assert.equal(r.status, 302);
     assert.equal(await Review.countDocuments({ listing: lid, comment: /hello there/ }), 1);

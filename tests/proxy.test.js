@@ -9,6 +9,10 @@ process.env.SESSION_SECRET = "proxy-test-secret-0123456789abcdef";
 process.env.MONGO_URL = process.env.MONGO_URL_TEST_PROXY || "mongodb://127.0.0.1:27017/stayora_test_proxy";
 process.env.AUTH_RATE_LIMIT = "1000";
 delete process.env.SESSION_STORE;
+// Local .env ka asar nahi (aur koi asli email / SMS nahi)
+process.env.SMTP_HOST = "";
+process.env.SMS_PROVIDER = "console";
+process.env.CLOUDINARY_URL = "";
 
 const { it, before, after } = require("node:test");
 const assert = require("node:assert/strict");
