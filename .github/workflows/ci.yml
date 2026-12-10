@@ -21,5 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Integration tests: asli Express app + upar wali MongoDB service (login, listings, booking race, Vercel proxy)
+      - run: npm run test:int
         env:
           MONGO_URL_TEST: mongodb://127.0.0.1:27017/stayora_test

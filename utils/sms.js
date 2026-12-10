@@ -41,6 +41,11 @@ async function sendSms(number, text, meta = {}) {
         return { ok: false, error: e.message };
     }
     // console mode
+    if (isProd) {
+        // Production mein number / OTP / booking detail log nahi karte, aur user ko jhoota "bhej diya" nahi bolte
+        console.error("[sms] SMS provider set nahi hai (Twilio / MSG91): SMS nahi bheja gaya.");
+        return { ok: false, error: "sms_not_configured" };
+    }
     console.log(`\n[sms:console] To: ${number}\n  ${text}\n`);
     return { ok: true, dev: true };
 }
