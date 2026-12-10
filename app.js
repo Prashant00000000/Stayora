@@ -1019,4 +1019,20 @@ function start() {
 // sirf `node app.js` se chalne par; tests app ko require karke khud chalate hain, cluster.js start() call karta hai
 if (require.main === module) start();
 
-module.exports = { app, main, start };
+// Serverless (Vercel) ke liye: har request se pehle database ek baar connect ho. Vercel ka Express preset app.js ko
+// khud bhi function ki tarah chalata hai aur default export ek function maangta hai, isliye export yahi handler hai.
+// app, main, start isi par rakhe hain: tests, cluster.js aur api/index.js inhe pehle jaisa use karte hain.
+let ready = null;
+function handler(req, res) {
+    if (!ready) ready = main().catch((e) => { ready = null; throw e; });
+    ready.then(() => app(req, res), (e) => {
+        console.error("[vercel] database connect nahi hua:", e.message);
+        res.statusCode = 503;
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.end("Database unavailable. Check MONGO_URL and Atlas Network Access (0.0.0.0/0).");
+    });
+}
+handler.app = app;
+handler.main = main;
+handler.start = start;
+module.exports = handler;
