@@ -8,6 +8,8 @@
 
   <% if (isOwner) { %>
     <div class="bw-own"><i class="fa-solid fa-house-user"></i> This is your listing. Guests book it from here.<br><a href="/host">Open your host dashboard</a></div>
+  <% } else if (!listing.owner) { %>
+    <div class="bw-own"><i class="fa-solid fa-circle-info"></i> This is a demo listing and can't be booked.</div>
   <% } else if (listing.ownerSuspended) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-pause"></i> This listing isn't taking bookings right now.</div>
   <% } else { %>

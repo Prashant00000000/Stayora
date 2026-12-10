@@ -410,4 +410,31 @@ describe("suspended hosts, wishlist double-click, unowned listings", () => {
     assert.ok(await Listing.findById(orphan._id), "the listing must still exist");
     await Listing.deleteOne({ _id: orphan._id });
   });
+
+  it("a demo listing (no owner) is shown but can't be booked", async () => {
+    const demo = await Listing.create({ ...listingData, title: "Seaside Demo Villa" });
+    const day = (n) => { const d = pricing.todayIST(); d.setUTCDate(d.getUTCDate() + n); return pricing.toISO(d); };
+
+    assert.ok((await (await guest.get("/listings?q=Seaside+Demo")).text()).includes("Seaside Demo Villa"), "still listed in search");
+    assert.ok((await (await guest.get(`/listings/${demo._id}`)).text()).includes("demo listing and can't be booked"));
+    const q = await (await guest.get(`/listings/${demo._id}/quote?checkIn=${day(10)}&checkOut=${day(12)}&guests=1`)).json();
+    assert.equal(q.ok, false);
+
+    const r = await guest.post(`/listings/${demo._id}/book`, { checkIn: day(10), checkOut: day(12), guests: "1" });
+    assert.equal(r.status, 302);
+    assert.equal(loc(r), `/listings/${demo._id}`, "sent back to the listing, not to checkout");
+    assert.equal(await Booking.countDocuments({ listing: demo._id }), 0);
+    assert.equal(await BookingNight.countDocuments({ listing: demo._id }), 0, "no dates held");
+    await Listing.deleteOne({ _id: demo._id });
+  });
+
+  it("a listing price of ₹0 is rejected", async () => {
+    const f = new FormData();
+    Object.entries({ title: "Free Room", description: "A room that costs nothing", price: "0", location: "Pune", country: "India" })
+      .forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    const r = await host.post("/listings", f);
+    assert.equal(r.status, 400);
+    assert.ok((await r.text()).includes("at least ₹1"));
+    assert.equal(await Listing.countDocuments({ title: "Free Room" }), 0);
+  });
 });

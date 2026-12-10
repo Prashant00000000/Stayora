@@ -49,8 +49,9 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         if (error) return res.json({ ok: false, message: "Choose your check-in and checkout dates." });
         const stay = pricing.validateStay(value.checkIn, value.checkOut);
         if (stay.error) return res.json({ ok: false, message: stay.error });
-        const listing = await Listing.findById(req.params.id).select("price guests ownerSuspended");
+        const listing = await Listing.findById(req.params.id).select("price guests ownerSuspended owner");
         if (!listing) throw new Expresserror("Listing Not Found", 404);
+        if (!listing.owner) return res.json({ ok: false, message: "This is a demo listing and can't be booked." });
         if (listing.ownerSuspended) return res.json({ ok: false, message: "This listing isn't taking bookings right now." });
         if (value.guests > (listing.guests || 2)) return res.json({ ok: false, message: `This place hosts up to ${listing.guests || 2} guests.` });
         const free = await svc.nightsFree(listing._id, pricing.enumerateNights(stay.checkIn, stay.nights));

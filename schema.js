@@ -8,7 +8,8 @@ module.exports.listingSchema = Joi.object({
         description: Joi.string().trim().min(10).max(2000).required(),
         // Photo URL optional (ya neeche se file upload karo)
         image:       Joi.string().trim().uri({ scheme: ["http", "https"] }).max(500).allow("", null),
-        price:       Joi.number().min(0).max(1000000).required(),
+        // ₹0 wali listing "₹0 / night" dikhati par book nahi ho sakti, isliye kam se kam ₹1
+        price:       Joi.number().min(1).max(1000000).required().messages({ "number.min": "Price must be at least ₹1 per night" }),
         location:    Joi.string().trim().min(2).max(100).required(),
         country:     Joi.string().trim().min(2).max(60).required(),
         category:    Joi.string().valid(...CATEGORY_KEYS).allow("", null),
