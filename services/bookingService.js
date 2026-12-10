@@ -1,4 +1,4 @@
-// Booking ka dimaag: dates lock karna (double-booking se bachav), payment ke baad confirm, cancel + refund.
+    // Booking ka dimaag: dates lock karna (double-booking se bachav), payment ke baad confirm, cancel + refund.
 //
 // Concurrency kaise handle hoti hai?
 //   1. Har raat ek document (BookingNight) aur {listing, night} par UNIQUE index. Ek raat do logon ko mil hi nahi sakti.
@@ -44,25 +44,68 @@ async function unavailableNights(listingId, from, to) {
     return rows.map(r => pricing.toISO(r.night));
 }
 
-// Raatein lock karo. Conflict ho to { conflict: true }. Hold hone par holdUntil do, permanent ke liye null.
-async function lockNights({ listingId, bookingId, nights, holdUntil }) {
+const isDupKey = (err) => !!err && (err.code === 11000 || (Array.isArray(err.writeErrors) && err.writeErrors.some(w => w.code === 11000)));
+
+// Purani expired holds jo abhi TTL se nahi hati, unhe saaf karo taaki wo dates dobara mil sakein.
+// keepBooking: is booking ki apni raatein mat hatao (confirmPaid unhe dobara permanent karega).
+async function clearStaleHolds(listingId, nights, keepBooking) {
     const now = new Date();
-    // Purani expired holds jo abhi TTL se nahi hati, unhe saaf karo taaki wo dates dobara mil sakein
-    const stale = await BookingNight.find({ listing: listingId, night: { $in: nights }, expireAt: { $lte: now } }).select("booking").lean();
-    if (stale.length) {
-        await BookingNight.deleteMany({ listing: listingId, night: { $in: nights }, expireAt: { $lte: now } });
-        const ids = [...new Set(stale.map(s => s.booking).filter(Boolean).map(String))];
-        if (ids.length) await Booking.updateMany({ _id: { $in: ids }, status: "pending_payment" }, { status: "expired" });
-    }
+    const filter = { listing: listingId, night: { $in: nights }, expireAt: { $lte: now }, ...(keepBooking ? { booking: { $ne: keepBooking } } : {}) };
+    const stale = await BookingNight.find(filter).select("booking").lean();
+    if (!stale.length) return;
+    await BookingNight.deleteMany(filter);
+    const ids = [...new Set(stale.map(s => s.booking).filter(Boolean).map(String))];
+    if (ids.length) await Booking.updateMany({ _id: { $in: ids }, status: "pending_payment" }, { status: "expired" });
+}
+
+// Raatein lock karo. Conflict ho to { conflict: true }. Hold hone par holdUntil do, permanent ke liye null.
+// Sirf NAYI booking ke liye (bookingId kisi aur request ke paas nahi hota, isliye rollback mein poori booking hatana safe hai).
+async function lockNights({ listingId, bookingId, nights, holdUntil }) {
+    await clearStaleHolds(listingId, nights);
     const docs = nights.map(night => ({ listing: listingId, night, booking: bookingId, ...(holdUntil ? { expireAt: holdUntil } : {}) }));
     try {
         await BookingNight.insertMany(docs, { ordered: true });
         return { ok: true };
     } catch (err) {
         await BookingNight.deleteMany({ booking: bookingId });   // jo raatein lag gayi thi wapas hatao (all-or-nothing)
-        if (err && (err.code === 11000 || (err.writeErrors && err.writeErrors.some(w => w.code === 11000)))) return { conflict: true };
+        if (isDupKey(err)) return { conflict: true };
         throw err;
     }
+}
+
+// Payment aane tak hold khatam ho gaya: raatein dobara PERMANENT lock karo.
+// Browser aur webhook ye ek saath chala sakte hain, isliye kuch bhi delete nahi karte: har raat ka upsert
+// filter mein isi booking ka id rakhta hai. Raat pehle se isi booking ki hai to bas match ho jaati hai;
+// kisi aur booking ki hai to unique index duplicate-key deta hai = asli conflict.
+async function relockNights(b) {
+    const nights = pricing.enumerateNights(b.checkIn, b.nights);
+    await clearStaleHolds(b.listing, nights, b._id);
+    const ops = nights.map(night => ({
+        updateOne: { filter: { listing: b.listing, night, booking: b._id }, update: { $unset: { expireAt: 1 } }, upsert: true }
+    }));
+    // Do requests ek hi raat ek saath upsert karein to dheemi wali ko bhi duplicate-key milta hai, jabki raat
+    // isi booking ki hai. Dobara chalane par wo match ho jaati hai; kisi aur booking ki raat har baar fail hogi.
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await BookingNight.bulkWrite(ops, { ordered: true });
+            return { ok: true };
+        } catch (err) {
+            if (!isDupKey(err)) throw err;
+            if (attempt >= 3) return { conflict: true };
+        }
+    }
+}
+
+// confirmPaid haar gaya (booking ab pending/expired nahi rahi). Dekho paisa phansa to nahi.
+async function settleLostRace(bookingId, payment) {
+    const fresh = await Booking.findById(bookingId);
+    if (fresh.status === "cancelled" && String(fresh.payment || "") !== String(payment._id)) {
+        // Booking cancel ho gayi aur ye payment kabhi booking se judi hi nahi: cancelBooking ne iska refund nahi kiya
+        await BookingNight.deleteMany({ booking: fresh._id });   // relock ne jo raatein pakdi thi, chhod do
+        await autoRefund(fresh, payment, "Booking was cancelled before payment arrived");
+        return { booking: await Booking.findById(fresh._id), refunded: true };
+    }
+    return { booking: fresh, already: true };   // dusri request ne pehle confirm kar diya
 }
 
 // Naya booking: dates hold karo aur pending_payment booking banao
@@ -119,20 +162,22 @@ async function confirmPaid(bookingId, payment) {
     if (!b) throw new Expresserror("Booking not found", 404);
     if (b.status === "confirmed") return { booking: b, already: true };
 
-    if (b.status === "cancelled") {
-        // Cancel ho chuki booking par payment aayi: paisa wapas
-        await autoRefund(b, payment, "Booking was cancelled before payment arrived");
-        return { booking: b, refunded: true };
-    }
+    if (b.status === "cancelled") return settleLostRace(b._id, payment);   // cancel ho chuki booking par payment aayi: paisa wapas
 
     // Hold khatam ho gaya ho to raatein dobara lock karne ki koshish
-    const have = await BookingNight.countDocuments({ booking: b._id });
+    const have = await BookingNight.countDocuments({ booking: b._id, ...freeNow() });
     if (have < b.nights) {
-        await BookingNight.deleteMany({ booking: b._id });
-        const lock = await lockNights({ listingId: b.listing, bookingId: b._id, nights: pricing.enumerateNights(b.checkIn, b.nights), holdUntil: null });
+        const lock = await relockNights(b);
         if (lock.conflict) {
-            await Booking.updateOne({ _id: b._id }, { status: "cancelled", paymentStatus: "paid", cancel: { at: new Date(), byRole: "system", reason: "Dates were taken while payment was processing", refundPercent: 100, refundAmount: b.total } });
-            await autoRefund(b, payment, "Dates were taken while payment was processing");
+            // Sirf tab cancel karo jab booking abhi bhi confirm nahi hui (dusri request ne confirm kar di ho to use mat todo)
+            const lost = await Booking.findOneAndUpdate(
+                { _id: b._id, status: { $in: ["pending_payment", "expired"] } },
+                { status: "cancelled", $unset: { holdExpiresAt: 1 }, cancel: { at: new Date(), byRole: "system", reason: "Dates were taken while payment was processing", refundPercent: 100, refundAmount: b.total, refundStatus: "none" } },
+                { new: true }
+            );
+            if (!lost) return settleLostRace(b._id, payment);
+            await BookingNight.deleteMany({ booking: b._id });
+            await autoRefund(lost, payment, "Dates were taken while payment was processing");
             return { booking: await Booking.findById(b._id), refunded: true };
         }
     }
@@ -142,7 +187,7 @@ async function confirmPaid(bookingId, payment) {
         { status: "confirmed", paymentStatus: "paid", payment: payment._id, $unset: { holdExpiresAt: 1 } },
         { new: true }
     );
-    if (!upd) return { booking: await Booking.findById(b._id), already: true };   // dusri request ne pehle confirm kar diya
+    if (!upd) return settleLostRace(b._id, payment);
 
     await BookingNight.updateMany({ booking: b._id }, { $unset: { expireAt: 1 } });   // ab permanent lock
     await Payment.updateOne({ _id: payment._id }, { status: "paid" });
@@ -151,12 +196,17 @@ async function confirmPaid(bookingId, payment) {
 }
 
 async function autoRefund(booking, payment, reason) {
+    // Browser aur webhook dono yahan pahunch sakte hain: payment ko pehle atomically "refunded" mark karo,
+    // jo request ye jeete wahi gateway ko refund bhejegi (ek payment ka do baar refund nahi)
+    const claimed = await Payment.findOneAndUpdate({ _id: payment._id, status: "paid" }, { status: "refunded" });
+    if (!claimed) return;
     try {
         const r = await payments.refund({ provider: payment.provider, paymentId: payment.providerPaymentId, amountRupees: booking.total });
-        await Payment.updateOne({ _id: payment._id }, { status: "refunded", $push: { refunds: { providerRefundId: r.id, amount: booking.total, status: r.status } } });
+        await Payment.updateOne({ _id: payment._id }, { $push: { refunds: { providerRefundId: r.id, amount: booking.total, status: r.status } } });
         await Booking.updateOne({ _id: booking._id }, { paymentStatus: "refunded", "cancel.refundStatus": "processed" });
     } catch (e) {
-        console.error("[refund] auto refund fail:", booking.code, e.message);
+        console.error("[refund] auto refund fail:", booking.code, reason, e.message);
+        await Payment.updateOne({ _id: payment._id }, { status: "paid" });   // claim chhodo taaki dobara try ho sake
         await Booking.updateOne({ _id: booking._id }, { "cancel.refundStatus": "failed" });
     }
 }
@@ -169,8 +219,10 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
     if (!["pending_payment", "confirmed"].includes(stage)) throw new Expresserror("This booking can no longer be cancelled.", 409);
 
     const refund = pricing.refundFor(b, role);
+    // Refund upar padhi hui booking se nikla hai. Agar beech mein payment aa gayi (status/paymentStatus badal gaya)
+    // to ye update match nahi karega, aur hum purani jaankari par "no refund" ke saath cancel nahi karenge.
     const upd = await Booking.findOneAndUpdate(
-        { _id: b._id, status: { $in: ["pending_payment", "confirmed"] } },
+        { _id: b._id, status: b.status, paymentStatus: b.paymentStatus },
         { status: "cancelled", $unset: { holdExpiresAt: 1 },
           cancel: { at: new Date(), by: actor._id, byRole: role, reason: (reason || "").slice(0, 300), refundPercent: refund.percent, refundAmount: refund.amount, refundStatus: "none" } },
         { new: true }
