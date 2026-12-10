@@ -173,7 +173,7 @@ async function confirmPaid(bookingId, payment) {
             const lost = await Booking.findOneAndUpdate(
                 { _id: b._id, status: { $in: ["pending_payment", "expired"] } },
                 { status: "cancelled", $unset: { holdExpiresAt: 1 }, cancel: { at: new Date(), byRole: "system", reason: "Dates were taken while payment was processing", refundPercent: 100, refundAmount: b.total, refundStatus: "none" } },
-                { new: true }
+                { returnDocument: "after" }
             );
             if (!lost) return settleLostRace(b._id, payment);
             await BookingNight.deleteMany({ booking: b._id });
@@ -185,7 +185,7 @@ async function confirmPaid(bookingId, payment) {
     const upd = await Booking.findOneAndUpdate(
         { _id: b._id, status: { $in: ["pending_payment", "expired"] } },
         { status: "confirmed", paymentStatus: "paid", payment: payment._id, $unset: { holdExpiresAt: 1 } },
-        { new: true }
+        { returnDocument: "after" }
     );
     if (!upd) return settleLostRace(b._id, payment);
 
@@ -225,7 +225,7 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
         { _id: b._id, status: b.status, paymentStatus: b.paymentStatus },
         { status: "cancelled", $unset: { holdExpiresAt: 1 },
           cancel: { at: new Date(), by: actor._id, byRole: role, reason: (reason || "").slice(0, 300), refundPercent: refund.percent, refundAmount: refund.amount, refundStatus: "none" } },
-        { new: true }
+        { returnDocument: "after" }
     );
     if (!upd) throw new Expresserror("This booking was just updated. Please refresh.", 409);
 
@@ -277,4 +277,4 @@ async function notifyCancelled(b, role) {
     if (host && host.email && role === "guest") await sendMail({ to: host.email, ...m });
 }
 
-module.exports = { sweepExpired, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };
+module.exports = { sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };

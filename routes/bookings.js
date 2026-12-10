@@ -133,7 +133,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             pay = await Payment.findOneAndUpdate(
                 { provider: "razorpay", providerOrderId: orderId, status: { $in: ["created", "failed"] } },
                 { $set: { providerPaymentId: paymentId, status: "paid", method: details.method || "other", brand: details.brand, last4: details.last4 } },
-                { new: true }
+                { returnDocument: "after" }
             );
         } catch (e) {
             if (e.code !== 11000) throw e;
