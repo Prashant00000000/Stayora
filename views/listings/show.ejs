@@ -2,6 +2,7 @@
 <%
   const img = (typeof imgOf === 'function') ? imgOf(listing) : (typeof listing.image === 'string' ? listing.image : ((listing.image && listing.image.url) || ''));
   const gallery = (Array.isArray(listing.images) && listing.images.length > 1) ? listing.images : [];
+  const _allPhotos = (Array.isArray(listing.images) && listing.images.length) ? listing.images : (img ? [img] : []);
   const _wished = (typeof isWished !== 'undefined') && !!isWished;
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === listing.category) : null;
   const _am = (typeof AMENITIES !== 'undefined' && Array.isArray(listing.amenities)) ? AMENITIES.filter(a => listing.amenities.includes(a.key)) : [];
@@ -56,18 +57,22 @@
       </div>
     </div>
     <div class="sy-actions">
-      <button type="button" class="sy-icon-btn" id="syShare"><i class="fa-solid fa-arrow-up-from-bracket"></i> Share</button>
-      <button type="button" class="sy-icon-btn<%= _wished ? ' active' : '' %>" id="syWish" aria-pressed="<%= _wished %>" data-wished="<%= _wished ? '1' : '0' %>"><i class="<%= _wished ? 'fa-solid' : 'fa-regular' %> fa-heart"></i> <span><%= _wished ? 'Saved' : 'Save' %></span></button>
+      <button type="button" class="sy-icon-btn" id="syShare"><i class="fa-solid fa-arrow-up-from-bracket"></i> <%= t('Share') %></button>
+      <button type="button" class="sy-icon-btn<%= _wished ? ' active' : '' %>" id="syWish" aria-pressed="<%= _wished %>" data-wished="<%= _wished ? '1' : '0' %>"><i class="<%= _wished ? 'fa-solid' : 'fa-regular' %> fa-heart"></i> <span><%= _wished ? t('Saved') : t('Save') %></span></button>
     </div>
   </div>
 
-  <div class="sy-hero">
+  <% if (listing.hidden && (_canManage || (_user && _user.role === 'admin'))) { %>
+    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-eye-slash"></i><div><strong>Hidden by Stayora</strong><p>This listing doesn't show in search and can't be booked.<% if (listing.hiddenReason) { %> Reason: <%= listing.hiddenReason %>.<% } %> Contact us if you think this is a mistake.</p></div></div>
+  <% } %>
+  <div class="sy-hero" <% if (_allPhotos.length) { %>data-photos="<%= JSON.stringify(_allPhotos) %>"<% } %>>
     <img
       src="<%= img || 'https://placehold.co/1200x520?text=No+Image+Available' %>"
       alt="<%= listing.title %>"
       loading="eager" decoding="async" fetchpriority="high"
       onerror="this.onerror=null;this.src='https://placehold.co/1200x520?text=Image+Unavailable';">
     <span class="sy-badge"><i class="fa-solid fa-gem" style="color:var(--sy-accent)"></i> Stayora pick</span>
+    <% if (_allPhotos.length) { %><button type="button" class="sy-allphotos" id="syAllPhotos"><i class="fa-solid fa-images"></i> <%= _allPhotos.length > 1 ? 'Show all ' + _allPhotos.length + ' photos' : 'View photo' %></button><% } %>
   </div>
   <% if (gallery.length) { %>
     <div class="sx-thumbs" id="sxThumbs" role="list" aria-label="Photos">
@@ -87,7 +92,7 @@
           <% if (_facts.length) { %><span><%= _facts.join(' \u00B7 ') %></span><% } %>
         </div>
       <% } %>
-      <h3>About this place</h3>
+      <h3><%= t('About this place') %></h3>
       <p class="sy-desc clamp" id="syDesc"><%= listing.description %></p>
       <button type="button" class="sy-link" id="syMore" hidden>Show more</button>
 
@@ -160,6 +165,8 @@
                   </div>
                   <% if (canDel(r)) { %>
                     <button type="button" class="sy-rev-del" data-id="<%= r._id %>" aria-label="Delete review" title="Delete review"><i class="fa-regular fa-trash-can"></i></button>
+                  <% } else if (_user && !isMine(r)) { %>
+                    <button type="button" class="sy-rev-flag" data-report="review" data-target="<%= r._id %>" aria-label="Report review" title="Report review"><i class="fa-regular fa-flag"></i></button>
                   <% } %>
                 </div>
                 <%- stars(Number(r.rating) || 0) %>
@@ -257,6 +264,9 @@
       <% } %>
 
       <p class="sy-safe"><i class="fa-solid fa-shield-halved"></i> Always verify listing details before making a booking.</p>
+      <% if (_user && !_canManage && !isOwner) { %>
+        <button type="button" class="sy-report-link" data-report="listing" data-target="<%= listing._id %>"><i class="fa-regular fa-flag"></i> <%= t('Report this listing') %></button>
+      <% } %>
     </aside>
 
   </div>
@@ -287,6 +297,52 @@
 <% } %>
 
 <div class="sy-toast" id="syToast" role="status"></div>
+
+<% if (_allPhotos.length) { %>
+<dialog class="gl" id="glDialog" aria-label="Photos">
+  <div class="gl-top"><span id="glCount"></span><button type="button" class="gl-x" id="glClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+  <div class="gl-stage" id="glStage"><img id="glImg" alt="" draggable="false"></div>
+  <button type="button" class="gl-nav gl-prev" id="glPrev" aria-label="Previous photo"><i class="fa-solid fa-chevron-left"></i></button>
+  <button type="button" class="gl-nav gl-next" id="glNext" aria-label="Next photo"><i class="fa-solid fa-chevron-right"></i></button>
+  <div class="gl-strip" id="glStrip"></div>
+</dialog>
+<script src="/js/gallery.js" defer></script>
+<% } %>
+
+<% if (_user) { %>
+<dialog class="sy-dialog" id="rpDialog">
+  <h4 id="rpTitle">Report</h4>
+  <form method="POST" action="/report" id="rpForm">
+    <input type="hidden" name="kind" id="rpKind">
+    <input type="hidden" name="target" id="rpTarget">
+    <input type="hidden" name="next" value="/listings/<%= listing._id %>">
+    <div class="rp-reasons">
+      <% Object.entries(REPORT_REASONS).forEach(([k, label]) => { %><label><input type="radio" name="reason" value="<%= k %>" required> <%= label %></label><% }) %>
+    </div>
+    <label class="ap-form" style="display:block;margin:10px 0 14px">More details (optional)<textarea name="details" maxlength="500" rows="3"></textarea></label>
+    <div class="sy-row">
+      <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="rpCancel">Cancel</button>
+      <button type="submit" class="sy-btn sy-btn-primary" style="margin:0">Send report</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var d = document.getElementById("rpDialog");
+  if (!d) return;
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-report]") : null;
+    if (!b) return;
+    document.getElementById("rpKind").value = b.dataset.report;
+    document.getElementById("rpTarget").value = b.dataset.target;
+    document.getElementById("rpTitle").textContent = b.dataset.report === "review" ? "Report this review" : "Report this listing";
+    d.showModal ? d.showModal() : d.setAttribute("open", "");
+  });
+  document.getElementById("rpCancel").addEventListener("click", function () { d.close(); });
+  d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
+})();
+</script>
+<% } %>
 
 <script>
 (function () {

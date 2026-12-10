@@ -1,0 +1,39 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <a class="ap-back" href="/profile#twofa"><i class="fa-solid fa-chevron-left"></i> Profile</a>
+  <% if (backup) { %>
+    <div class="sx-pagehead"><h1>2-step verification is on</h1><p>From now on, you need a code from your app when you log in.</p></div>
+    <section class="ap-card tf-backup">
+      <h3><i class="fa-solid fa-key"></i> Save your backup codes</h3>
+      <p>If you lose your phone, each of these codes lets you log in once. <b>We show them only now.</b> Write them down or save them somewhere safe.</p>
+      <ol class="tf-codes" id="tfCodes"><% backup.forEach(c => { %><li><code><%= c %></code></li><% }) %></ol>
+      <div class="tf-row">
+        <button type="button" class="sx-btn sx-btn-ghost" id="tfCopy"><i class="fa-regular fa-copy"></i> Copy codes</button>
+        <a class="sx-btn" href="/profile#twofa">Done</a>
+      </div>
+    </section>
+    <script>
+      document.getElementById("tfCopy").addEventListener("click", function () {
+        var t = Array.prototype.map.call(document.querySelectorAll("#tfCodes code"), function (c) { return c.textContent; }).join("\n");
+        (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { this.textContent = "Copied"; }.bind(this), function () { alert(t); });
+      });
+    </script>
+  <% } else { %>
+    <div class="sx-pagehead"><h1>Turn on 2-step verification</h1><p>Use an authenticator app such as Google Authenticator, Microsoft Authenticator or Authy.</p></div>
+    <section class="ap-card tf-setup">
+      <ol class="tf-steps">
+        <li><b>Scan this QR code</b> with your authenticator app.
+          <img src="<%= qr %>" alt="QR code for your authenticator app" width="200" height="200">
+          <small>Can't scan? Add the account by hand with this key:</small>
+          <code class="tf-key"><%= secret %></code>
+        </li>
+        <li><b>Enter the 6 digit code</b> the app shows for Stayora.
+          <form method="POST" action="/account/2fa/enable" class="ap-inline">
+            <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" placeholder="000000" class="ap-otp" required>
+            <button class="sx-btn" type="submit">Turn on</button>
+          </form>
+        </li>
+      </ol>
+    </section>
+  <% } %>
+</div>

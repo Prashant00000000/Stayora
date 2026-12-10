@@ -20,6 +20,21 @@ const bookingSchema = new Schema({
     tax:           { type: Number, required: true, min: 0 },
     total:         { type: Number, required: true, min: 0 },
     currency:      { type: String, default: "INR" },
+    // Price ki poori jaankari (weekend raatein, lambe stay ki chhoot, coupon). Purani bookings mein ye nahi hote.
+    weekdayNights:      { type: Number, min: 0 },
+    weekendNights:      { type: Number, min: 0, default: 0 },
+    weekendPrice:       { type: Number, min: 0, default: 0 },
+    baseAmount:         { type: Number, min: 0 },
+    lengthDiscountRate: { type: Number, min: 0, default: 0 },
+    lengthDiscount:     { type: Number, min: 0, default: 0 },
+    couponCode:         { type: String, maxlength: 20 },
+    couponDiscount:     { type: Number, min: 0, default: 0 },
+    couponReleased:     { type: Boolean },                        // booking khatam hui to coupon ka use wapas mila
+    invoiceNo:          { type: String },                         // tax invoice number (pehli baar invoice banne par)
+
+    // Reminder emails (har ek sirf ek baar)
+    remindedAt:       { type: Date },                             // check-in se pehle
+    reviewRemindedAt: { type: Date },                             // checkout ke baad
 
     status: { type: String, enum: ["pending_payment", "confirmed", "cancelled", "expired"], default: "pending_payment", index: true },
     paymentStatus: { type: String, enum: ["unpaid", "paid", "failed", "refunded", "partially_refunded"], default: "unpaid" },
@@ -52,5 +67,7 @@ bookingSchema.index({ guest: 1, createdAt: -1 });
 bookingSchema.index({ host: 1, checkIn: 1 });
 bookingSchema.index({ listing: 1, status: 1, checkIn: 1 });
 bookingSchema.index({ status: 1, holdExpiresAt: 1 });
+bookingSchema.index({ status: 1, checkIn: 1 });    // check-in reminders
+bookingSchema.index({ status: 1, checkOut: 1 });   // review reminders
 
 module.exports = mongoose.models.Booking || mongoose.model("Booking", bookingSchema);

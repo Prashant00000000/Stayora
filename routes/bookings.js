@@ -6,8 +6,9 @@ const V = require("../utils/validators.js");
 const pricing = require("../utils/pricing.js");
 const payments = require("../services/payments.js");
 const svc = require("../services/bookingService.js");
-const { buildSlip, verifyUrl } = require("../utils/pdf.js");
+const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
 const { codeSig, safeEqual } = require("../utils/crypto.js");
+const { canChat } = require("./messages.js");
 
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -49,13 +50,27 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         if (error) return res.json({ ok: false, message: "Choose your check-in and checkout dates." });
         const stay = pricing.validateStay(value.checkIn, value.checkOut);
         if (stay.error) return res.json({ ok: false, message: stay.error });
-        const listing = await Listing.findById(req.params.id).select("price guests ownerSuspended owner");
+        const listing = await Listing.findById(req.params.id).select("price weekendPrice weeklyDiscount minNights guests ownerSuspended hidden owner");
         if (!listing) throw new Expresserror("Listing Not Found", 404);
         if (!listing.owner) return res.json({ ok: false, message: "This is a demo listing and can't be booked." });
-        if (listing.ownerSuspended) return res.json({ ok: false, message: "This listing isn't taking bookings right now." });
+        if (listing.ownerSuspended || listing.hidden) return res.json({ ok: false, message: "This listing isn't taking bookings right now." });
         if (value.guests > (listing.guests || 2)) return res.json({ ok: false, message: `This place hosts up to ${listing.guests || 2} guests.` });
+        const minN = Number(listing.minNights) || 1;
+        if (stay.nights < minN) return res.json({ ok: false, message: `This place needs a stay of at least ${minN} nights.` });
         const free = await svc.nightsFree(listing._id, pricing.enumerateNights(stay.checkIn, stay.nights));
-        res.json({ ok: true, available: free, ...pricing.quote(listing.price, stay.nights) });
+        const plain = pricing.quoteFor(listing, stay);
+        // Coupon galat ho to bhi price dikhao, saath mein coupon ki galti batao
+        let q = plain, couponError;
+        if (value.coupon) {
+            try {
+                const c = await svc.coupons.check(value.coupon, req.user || null, plain);
+                q = pricing.quoteFor(listing, stay, c);
+            } catch (e) {
+                if (!(e.statusCode && e.statusCode < 500)) throw e;
+                couponError = e.message;
+            }
+        }
+        res.json({ ok: true, available: free, ...q, couponError });
     }));
 
     // ---------- Reserve ----------
@@ -70,7 +85,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const listing = await Listing.findById(req.params.id);
         if (!listing) throw new Expresserror("Listing Not Found", 404);
         try {
-            const booking = await svc.createBooking({ listing, user: req.user, stay, guests: value.guests, note: value.note });
+            const booking = await svc.createBooking({ listing, user: req.user, stay, guests: value.guests, note: value.note, couponCode: value.coupon });
             return res.redirect(`/bookings/${booking._id}/checkout`);
         } catch (e) {
             if (e.statusCode && e.statusCode < 500) { setFlash(req, "error", e.message); return res.redirect(back); }
@@ -215,7 +230,10 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         res.render("bookings/detail.ejs", {
             pageTitle: "Booking " + b.code, booking: b.toObject(), stage, pay, guest, host, role, qr,
             cancellable, refundNow: cancellable ? pricing.refundFor(b, role === "guest" ? "guest" : role) : null,
-            canCheckIn, justPaid: req.query.paid === "1"
+            canCheckIn, justPaid: req.query.paid === "1",
+            // Chat: guest/host likh sakte hain, admin sirf padh sakta hai
+            chat: { show: canChat(b, new Date(0)) || b.status === "confirmed", open: (ctx.isGuest || ctx.isHost) && canChat(b) },
+            canInvoice: b.paymentStatus !== "unpaid" && ["confirmed", "cancelled"].includes(b.status)
         });
     }));
 
@@ -235,6 +253,21 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const [pay, host] = await Promise.all([b.payment ? Payment.findById(b.payment).lean() : null, b.host ? User.findById(b.host).select("username name").lean() : null]);
         const pdf = await buildSlip(b.toObject(), pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl(req) });
         res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="Stayora-${b.code}.pdf"`, "Cache-Control": "private, no-store", "Content-Length": pdf.length });
+        res.send(pdf);
+    }));
+
+    // ---------- Tax invoice PDF (guest, host, admin) ----------
+    router.get("/bookings/:id/invoice.pdf", isLoggedIn, readLimiter, wrapAsync(async (req, res) => {
+        const { b } = await loadBooking(req);
+        if (!["confirmed", "cancelled"].includes(b.status) || b.paymentStatus === "unpaid") throw new Expresserror("The invoice is available after payment.", 400);
+        // Number pehli baar mein save (atomic), phir hamesha wahi
+        if (!b.invoiceNo) {
+            await Booking.updateOne({ _id: b._id, invoiceNo: { $exists: false } }, { $set: { invoiceNo: invoiceNumber(b) } });
+            b.invoiceNo = (await Booking.findById(b._id).select("invoiceNo").lean()).invoiceNo;
+        }
+        const [pay, host] = await Promise.all([b.payment ? Payment.findById(b.payment).lean() : null, b.host ? User.findById(b.host).select("username name").lean() : null]);
+        const pdf = await buildInvoice(b.toObject(), pay, { hostName: host && (host.name || host.username) });
+        res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="Stayora-invoice-${b.code}.pdf"`, "Cache-Control": "private, no-store", "Content-Length": pdf.length });
         res.send(pdf);
     }));
 

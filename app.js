@@ -26,8 +26,13 @@ const BookingNight = require("./Models/bookingNight.js");
 const Payment = require("./Models/payment.js");
 const ContactMessage = require("./Models/contact.js");
 const bookingService = require("./services/bookingService.js");
+const alerts = require("./services/alerts.js");
 const pricing = require("./utils/pricing.js");
 const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, inferCategory } = require("./utils/constants.js");
+const search = require("./utils/search.js");
+const i18n = require("./utils/i18n.js");
+const Message = require("./Models/message.js");
+const { cached, clearCache } = require("./utils/cache.js");
 
 // Optional packages: install nahi hon to app chalegi, bas wo protection band rahegi
 const optional = (name, hint) => {
@@ -128,10 +133,24 @@ app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "
 app.locals.fmtDay = (d) => d ? new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
 app.locals.fmtDateTime = (d) => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
 app.locals.CANCELLATION_POLICY = pricing.cancellationPolicyText();   // utils/pricing.js ke RULES se
+// Bhasha: har request apni (cookie se) set karti hai; ye default un pages ke liye jo middleware se pehle error dein
+app.locals.t = i18n.translator("en");
+app.locals.lang = "en";
+app.locals.LANGS = i18n.LANGS;
+app.locals.unreadMessages = 0;
+app.locals.currentPath = "/";
+app.locals.REPORT_REASONS = require("./Models/report.js").REASONS;
+app.locals.accountWarning = null;
 app.locals.STAGES = {
     pending_payment: { label: "Awaiting payment", cls: "warn" }, confirmed: { label: "Confirmed", cls: "ok" }, checked_in: { label: "Checked in", cls: "ok" },
     completed: { label: "Completed", cls: "done" }, cancelled: { label: "Cancelled", cls: "bad" }, expired: { label: "Expired", cls: "bad" }
 };
+
+// Service worker hamesha taaza (warna naya version users tak der se pahunchta)
+app.get("/sw.js", (req, res) => {
+    res.set({ "Cache-Control": "no-cache", "Content-Type": "text/javascript; charset=utf-8" });
+    res.sendFile(path.join(__dirname, "public", "sw.js"));
+});
 
 // Static files (session se pehle, taaki CSS/JS par session na bane)
 app.use(express.static(path.join(__dirname, '/public'), { maxAge: isProd ? '7d' : 0 }));
@@ -197,9 +216,25 @@ app.use((req, res, next) => {
     }
     res.locals.currentUser = req.user || null;
     res.locals.flash = req.session.flash || null;
+    res.locals.lang = i18n.langOf(req);
+    res.locals.currentPath = req.method === "GET" ? safePath(req.originalUrl.slice(0, 500)) : "/";
+    res.locals.t = i18n.translator(res.locals.lang);
+    // Admin ki nayi warning (jo user ne abhi "I understand" nahi kiya)
+    const ws = (req.user && req.user.warnings) || [];
+    const lastW = ws.length ? ws[ws.length - 1] : null;
+    res.locals.accountWarning = (lastW && (!req.user.warningSeenAt || new Date(lastW.at) > new Date(req.user.warningSeenAt))) ? lastW : null;
     res.locals.devVerifyLink = (!isProd && req.user && !req.user.emailVerified && req.session.devVerifyLink) || null;
     if (req.session.flash) delete req.session.flash;
     next();
+});
+
+// Navbar ke liye unread messages (sirf logged-in user ke HTML pages par, ek chhoti indexed count query)
+app.use((req, res, next) => {
+    if (!req.user || req.method !== "GET" || req.get("x-requested-with") === "fetch" || req.path.startsWith("/api/")) return next();
+    Message.countDocuments({ to: req.user._id, readAt: null })
+        .then(n => { res.locals.unreadMessages = n; })
+        .catch(() => { })
+        .then(() => next());
 });
 
 // CSRF se bachav: dusri website se aayi POST/PUT/DELETE request reject
@@ -259,7 +294,7 @@ async function main() {
 }
 
 // Public jagah (home, search, suggestions) sirf ye listings dikhti hain
-const VISIBLE = { ownerSuspended: { $ne: true } };
+const VISIBLE = { ownerSuspended: { $ne: true }, hidden: { $ne: true } };
 
 
 // ---------- LISTING CARD HELPERS ----------
@@ -458,8 +493,12 @@ app.post("/login", authLimiter, validateLogin, storeReturnTo, (req, res, next) =
 
         if (!user) {
             const locked = info && info.name === "TooManyAttemptsError";
-            return res.status(locked ? 429 : 401).render("users/login.ejs", {
-                error: locked ? "Too many wrong attempts. Your account is locked. Use \"Forgot password\" to unlock it." : "Incorrect username or password",
+            // Galat password ke baad library thodi der (har galti par dugni, 5 minute tak) rukwati hai. Us beech sahi password bhi
+            // "galat" dikhta tha: ab saaf batao ki ruko.
+            const wait = info && info.name === "AttemptTooSoonError";
+            return res.status(locked || wait ? 429 : 401).render("users/login.ejs", {
+                error: locked ? "Too many wrong attempts. Your account is locked. Use \"Forgot password\" to unlock it."
+                    : wait ? "Too many wrong attempts. Please wait a little and try again, or use \"Forgot password\"." : "Incorrect username or password",
                 values: { username: req.body.username }
             });
         }
@@ -467,15 +506,53 @@ app.post("/login", authLimiter, validateLogin, storeReturnTo, (req, res, next) =
             return res.status(403).render("users/login.ejs", { error: "This account has been suspended. Please contact support.", values: { username: req.body.username } });
         }
 
-        req.login(user, (err) => {
-            if (err) return next(err);
-            req.session.authAt = Date.now();   // login ka waqt (password change check ke liye)
-            User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => { });
-            setFlash(req, "success", `Welcome back, ${user.username}!`);
-            res.redirect(safePath(res.locals.returnTo));
-        });
+        // 2-step verification chalu hai: password sahi, lekin login tab tak nahi jab tak app ka code na aaye
+        if (user.totpEnabled) {
+            req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: res.locals.returnTo || null };
+            return res.redirect("/login/2fa");
+        }
+        finishLogin(req, res, next, user, res.locals.returnTo);
     })(req, res, next);
 });
+
+function finishLogin(req, res, next, user, returnTo, extraMsg) {
+    req.login(user, (err) => {
+        if (err) return next(err);
+        req.session.authAt = Date.now();   // login ka waqt (password change check ke liye)
+        User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => { });
+        setFlash(req, "success", `Welcome back, ${user.username}!` + (extraMsg ? " " + extraMsg : ""));
+        res.redirect(safePath(returnTo));
+    });
+}
+
+// 2-step verification ka code (5 minute, 5 koshish)
+const pending2fa = (req) => {
+    const p = req.session.pending2fa;
+    if (!p || Date.now() - p.at > 5 * 60 * 1000) { delete req.session.pending2fa; return null; }
+    return p;
+};
+app.get("/login/2fa", (req, res) => {
+    if (req.isAuthenticated()) return res.redirect("/listings");
+    if (!pending2fa(req)) { setFlash(req, "error", "Please log in again."); return res.redirect("/login"); }
+    res.render("users/login2fa.ejs", { pageTitle: "Enter your code", error: null });
+});
+app.post("/login/2fa", authLimiter, wrapAsync(async (req, res, next) => {
+    const p = pending2fa(req);
+    if (!p) { setFlash(req, "error", "That took too long. Please log in again."); return res.redirect("/login"); }
+    p.tries = (p.tries || 0) + 1;
+    if (p.tries > 5) { delete req.session.pending2fa; setFlash(req, "error", "Too many wrong codes. Please log in again."); return res.redirect("/login"); }
+    const how = await accountRouter.checkSecondFactor(p.uid, req.body.code);
+    if (!how) return res.status(401).render("users/login2fa.ejs", { pageTitle: "Enter your code", error: "That code didn't work. Try the newest code from your app, or a backup code." });
+    const user = await User.findById(p.uid);
+    delete req.session.pending2fa;
+    if (!user || user.disabled) { setFlash(req, "error", "This account can't log in right now."); return res.redirect("/login"); }
+    let note = "";
+    if (how === "backup") {
+        const left = ((await User.findById(user._id).select("+totpBackup").lean()).totpBackup || []).length;
+        note = `You used a backup code (${left} left).`;
+    }
+    finishLogin(req, res, next, user, p.returnTo, note);
+}));
 
 // Logout POST hai (GET logout se koi bhi link ke zariye logout kara sakta tha)
 app.post("/logout", (req, res, next) => {
@@ -493,13 +570,13 @@ app.post("/logout", (req, res, next) => {
 app.get('/', wrapAsync(async (req, res) => {
     const [latest, places, total] = await Promise.all([
         fetchCards({}, { _id: -1 }, 0, 8),
-        Listing.aggregate([
+        cached("homePlaces", 60000, () => Listing.aggregate([
             { $match: { location: { $type: "string" }, ...VISIBLE } },
             { $group: { _id: { $toLower: "$location" }, name: { $first: "$location" }, country: { $first: "$country" }, count: { $sum: 1 }, image: { $first: "$image" }, images: { $first: "$images" } } },
             { $sort: { count: -1, _id: 1 } },
             { $limit: 6 }
-        ]),
-        Listing.countDocuments(VISIBLE)
+        ])),
+        cached("homeTotal", 60000, () => Listing.countDocuments(VISIBLE))
     ]);
     res.render('home.ejs', { latest, places, totalListings: total, wishIds: wishIdsOf(req) });
 }));
@@ -532,37 +609,16 @@ app.get("/api/suggest", suggestLimiter, wrapAsync(async (req, res) => {
 // INDEX ROUTE
 // INDEX ROUTE: search + filters + sort + pagination
 app.get("/listings", wrapAsync(async (req, res) => {
-    const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-    const intOrNull = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : null; };
-
-    const q = text(req.query.q, 80);
-    const category = CATEGORY_KEYS.includes(req.query.category) ? req.query.category : "";
-    const min = intOrNull(req.query.min);
-    const max = intOrNull(req.query.max);
-    const guests = intOrNull(req.query.guests);
-    const sort = ["price_asc", "price_desc"].includes(req.query.sort) ? req.query.sort : "new";
-    const page = Math.min(500, Math.max(1, parseInt(req.query.page, 10) || 1));
-
-    // Sirf string values filter mein jati hain (q[$ne] jaisi NoSQL injection nahi chalegi)
-    const filter = { ...VISIBLE };
-    if (q) {
-        const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-        filter.$or = [{ title: rx }, { location: rx }, { country: rx }];
-    }
-    if (category) filter.category = category;
-    if (min !== null || max !== null) {
-        filter.price = {};
-        if (min !== null) filter.price.$gte = min;
-        if (max !== null) filter.price.$lte = max;
-    }
-    if (guests) filter.guests = { $gte: guests };
+    const s = search.parseSearch(req.query);
+    const { q, category, min, max, guests, sort, page } = s;
+    const filter = { ...search.toFilter(s), ...VISIBLE };
 
     const sortStage = sort === "price_asc" ? { price: 1, _id: -1 } : sort === "price_desc" ? { price: -1, _id: -1 } : { _id: -1 };
 
     const [total, listings, catRows] = await Promise.all([
         Listing.countDocuments(filter),
         fetchCards(filter, sortStage, (page - 1) * LISTINGS_PER_PAGE, LISTINGS_PER_PAGE),
-        Listing.aggregate([{ $match: VISIBLE }, { $group: { _id: "$category", n: { $sum: 1 } } }])
+        cached("catCounts", 60000, () => Listing.aggregate([{ $match: VISIBLE }, { $group: { _id: "$category", n: { $sum: 1 } } }]))
     ]);
     const catCounts = {};
     let catAll = 0;
@@ -576,7 +632,9 @@ app.get("/listings", wrapAsync(async (req, res) => {
         total,
         page,
         totalPages: Math.max(1, Math.ceil(total / LISTINGS_PER_PAGE)),
-        filters: { q, category, min: min === null ? "" : min, max: max === null ? "" : max, guests: guests || "", sort },
+        filters: { q, category, min: min === null ? "" : min, max: max === null ? "" : max, guests: guests || "", sort, bbox: req.query.bbox && s.bbox ? String(req.query.bbox) : "" },
+        searchLabel: search.describe(s),
+        view: req.query.view === "map" ? "map" : "list",
         wishIds: wishIdsOf(req)
     });
 }));
@@ -666,6 +724,7 @@ app.post("/listings", isLoggedIn, requireVerified, writeLimiter, uploadPhotos, v
         throw e;
     }
 
+    clearCache();
     setFlash(req, "success", "Your listing is live!");
     res.redirect(`/listings/${newListing._id}`);
 }));
@@ -689,7 +748,7 @@ app.get("/listings/:id/edit", isLoggedIn, isListingOwner, wrapAsync(async (req, 
 app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos, validateListing, wrapAsync(async (req, res) => {
     let { id } = req.params;
 
-    const existing = await Listing.findById(id).select("images location country lat lng");
+    const existing = await Listing.findById(id).select("images location country lat lng price");
     if (!existing) {
         removeFiles(req.files);
         throw new Expresserror("Listing Not Found", 404);
@@ -697,7 +756,10 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
 
     const remove = new Set(req.body.removeImages || []);
     const oldImages = existing.images || [];
-    const kept = oldImages.filter(p => !remove.has(p));
+    // Host ne order badla ho to wahi order (anjaan / dohraye paths ignore), baaki photos peeche usi kram mein
+    const order = [...new Set((req.body.imageOrder || []).filter(p => oldImages.includes(p)))];
+    const ordered = order.concat(oldImages.filter(p => !order.includes(p)));
+    const kept = ordered.filter(p => !remove.has(p));
     if (kept.length + (req.files || []).length > MAX_PHOTOS) {
         removeFiles(req.files);
         throw new Expresserror(`A listing can have at most ${MAX_PHOTOS} photos`, 400);
@@ -728,6 +790,9 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
     // Jo photos hata di gayi unki files bhi delete karo
     removeStored(oldImages.filter(p => remove.has(p))).catch(() => { });
 
+    clearCache();
+    // Daam ghata to jinhone wishlist mein rakha unhe email (background mein, page dheema nahi)
+    if (Number(updatedListing.price) < Number(existing.price)) alerts.priceDropped(updatedListing, existing.price).catch(e => console.error("[price alert]", e.message));
     setFlash(req, "success", "Listing updated");
     res.redirect(`/listings/${updatedListing._id}`);
 }));
@@ -755,6 +820,8 @@ app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(
     await BookingNight.deleteMany({ listing: deletedListing._id });                                    // calendar saaf
     await Booking.updateMany({ listing: deletedListing._id, status: "pending_payment" }, { status: "cancelled" });
 
+    await bookingService.coupons.releaseFor({ listing: deletedListing._id });
+    clearCache();
     setFlash(req, "success", "Listing deleted");
     res.redirect("/listings");
 }));
@@ -863,6 +930,12 @@ app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Paymen
 app.use(require("./routes/host.js")({ Listing, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
 app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }));
 
+// Guest <-> host messages + inbox
+app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
+
+// Report, saved searches, price alerts, map search, language, cron
+app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath, makeLimiter, VISIBLE }));
+
 // Wishlist
 app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
 
@@ -916,11 +989,15 @@ function start() {
             // Payment hold ki expire hui dates har minute saaf (har worker karta hai, kaam idempotent hai)
             const sweeper = setInterval(() => bookingService.sweepExpired().catch(e => console.error("[sweep]", e.message)), 60 * 1000);
             sweeper.unref();
+            // Reminder emails aur saved search alerts har 10 minute (har email sirf ek baar jata hai, kai workers ho tab bhi)
+            const alertTimer = setInterval(() => alerts.runAll().catch(e => console.error("[alerts]", e.message)), 10 * 60 * 1000);
+            alertTimer.unref();
 
             // Graceful shutdown: deploy/restart par chalti requests poori hone do, phir band karo
             const shutdown = (signal) => {
                 console.log(`${signal} mila, server band ho raha hai...`);
                 clearInterval(sweeper);
+                clearInterval(alertTimer);
                 server.close(async () => {
                     try { await mongoose.connection.close(); } catch (e) { /* ignore */ }
                     process.exit(0);

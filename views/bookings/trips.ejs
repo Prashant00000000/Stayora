@@ -1,26 +1,26 @@
 <% layout('layouts/boilerplate') %>
 <%
   const tabs = [
-    { key: 'upcoming', label: 'Upcoming', list: groups.upcoming },
-    { key: 'past', label: 'Past', list: groups.past },
-    { key: 'cancelled', label: 'Cancelled', list: groups.cancelled }
+    { key: 'upcoming', label: t('Upcoming'), list: groups.upcoming },
+    { key: 'past', label: t('Past'), list: groups.past },
+    { key: 'cancelled', label: t('Cancelled'), list: groups.cancelled }
   ];
   const first = groups.upcoming.length ? 'upcoming' : (groups.past.length ? 'past' : (groups.cancelled.length ? 'cancelled' : 'upcoming'));
 %>
 <div class="ap">
-  <div class="sx-pagehead"><h1>Your trips</h1><p>All your bookings in one place.</p></div>
+  <div class="sx-pagehead"><h1><%= t('Your trips') %></h1><p><%= t('All your bookings in one place.') %></p></div>
 
   <div class="tr-tabs" role="tablist" id="trTabs">
-    <% tabs.forEach(t => { %><button type="button" role="tab" data-t="<%= t.key %>" class="<%= t.key === first ? 'on' : '' %>"><%= t.label %> <em><%= t.list.length %></em></button><% }) %>
+    <% tabs.forEach(tb => { %><button type="button" role="tab" data-t="<%= tb.key %>" class="<%= tb.key === first ? 'on' : '' %>"><%= tb.label %> <em><%= tb.list.length %></em></button><% }) %>
   </div>
 
-  <% tabs.forEach(t => { %>
-  <div class="tr-list" data-list="<%= t.key %>" <%- t.key === first ? '' : 'hidden' %>>
-    <% if (!t.list.length) { %>
-      <div class="sx-empty"><i class="fa-solid fa-suitcase-rolling"></i><strong>No <%= t.label.toLowerCase() %> trips</strong>
-        <% if (t.key === 'upcoming') { %><span>When you book a stay, it will show up here.</span><a class="sx-btn" href="/listings">Find a stay</a><% } %></div>
+  <% tabs.forEach(tb => { %>
+  <div class="tr-list" data-list="<%= tb.key %>" <%- tb.key === first ? '' : 'hidden' %>>
+    <% if (!tb.list.length) { %>
+      <div class="sx-empty"><i class="fa-solid fa-suitcase-rolling"></i><strong><%= lang === 'hi' ? 'कोई ' + tb.label + ' यात्रा नहीं' : 'No ' + tb.label.toLowerCase() + ' trips' %></strong>
+        <% if (tb.key === 'upcoming') { %><span><%= t('When you book a stay, it will show up here.') %></span><a class="sx-btn" href="/listings"><%= t('Find a stay') %></a><% } %></div>
     <% } %>
-    <% t.list.forEach(b => { const st = STAGES[b.stage] || { label: b.stage, cls: 'done' }; const sn = b.snapshot || {}; %>
+    <% tb.list.forEach(b => { const st = STAGES[b.stage] || { label: b.stage, cls: 'done' }; const sn = b.snapshot || {}; %>
       <a class="tr-card" href="/bookings/<%= b._id %>">
         <span class="tr-img"><% if (sn.image) { %><img src="<%= sn.image %>" alt="" loading="lazy" onerror="this.style.display='none'"><% } %></span>
         <span class="tr-body">

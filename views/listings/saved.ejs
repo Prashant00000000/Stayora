@@ -1,0 +1,14 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <div class="sx-pagehead"><h1><%= t('Saved searches') %></h1><p>We email you once a day when new places match. You can save up to <%= max %> searches.</p></div>
+  <% if (!rows.length) { %>
+    <div class="sx-empty"><i class="fa-regular fa-bookmark"></i><strong>No saved searches</strong><span>Search for stays, then press "Save this search".</span><a class="sx-btn" href="/listings">Explore stays</a></div>
+  <% } %>
+  <% rows.forEach(r => { %>
+    <div class="ap-card ss-row">
+      <a href="<%= r.link %>" class="ss-main"><b><%= r.name %></b><small>Saved <%= fmtDate(r.createdAt) %><% if (r.lastSentAt) { %> · last email <%= fmtDate(r.lastSentAt) %><% } %></small></a>
+      <form method="POST" action="/saved-searches/<%= r._id %>/alerts"><button class="sx-link-btn" type="submit"><i class="fa-regular <%= r.alerts ? 'fa-bell' : 'fa-bell-slash' %>"></i> <%= r.alerts ? 'Email on' : 'Email off' %></button></form>
+      <form method="POST" action="/saved-searches/<%= r._id %>/delete"><button class="sx-link-btn danger" type="submit" aria-label="Delete saved search"><i class="fa-regular fa-trash-can"></i></button></form>
+    </div>
+  <% }) %>
+</div>

@@ -10,6 +10,10 @@ const listingSchema = new Schema({
     // Upload ki hui photos (/uploads/xxxx.jpg), max 5
     images:      { type: [String], default: [], validate: [v => v.length <= 5, "A listing can have at most 5 photos"] },
     price:       { type: Number, required: [true, "Price is required"], min: 0, max: 1000000 },
+    // Host ke pricing options: Fri/Sat raat ka alag daam, 7+ raat par % discount, kam se kam raatein
+    weekendPrice:   { type: Number, min: 1, max: 1000000 },
+    weeklyDiscount: { type: Number, min: 0, max: 50, default: 0 },
+    minNights:      { type: Number, min: 1, max: 30, default: 1 },
     location:    { type: String, required: true, trim: true, maxlength: 100 },
     country:     { type: String, required: true, trim: true, maxlength: 60 },
 
@@ -28,7 +32,10 @@ const listingSchema = new Schema({
     owner:       { type: Schema.Types.ObjectId, ref: "User", index: true },
     // Owner admin ne suspend kiya: listing search/home mein nahi dikhti aur book nahi hoti.
     // Admin suspend/unsuspend karne par set hota hai (aur app start hone par sync).
-    ownerSuspended: { type: Boolean, default: false }
+    ownerSuspended: { type: Boolean, default: false },
+    // Admin ne report ke baad chhupaya: search mein nahi dikhti, book nahi hoti (owner ko dikhti hai)
+    hidden:       { type: Boolean, default: false },
+    hiddenReason: { type: String, maxlength: 300 }
 }, { timestamps: true });
 
 // Search / sort ke liye

@@ -172,12 +172,44 @@
       render();
       return !msg;
     };
-    input.addEventListener("change", check);
+
+    // Upload se pehle phone/camera ki badi photos chhoti karo (lambi side 1600px, JPEG): upload tez, page tez.
+    // Browser na kar paye to asli file hi jaati hai.
+    var MAXSIDE = 1600, compressing = false;
+    var shrink = function (f) {
+      if (!window.createImageBitmap || !window.DataTransfer || OK.indexOf(f.type) === -1) return Promise.resolve(f);
+      return createImageBitmap(f).then(function (bmp) {
+        var scale = Math.min(1, MAXSIDE / Math.max(bmp.width, bmp.height));
+        if (scale === 1 && f.size <= 900 * 1024) return f;
+        var c = document.createElement("canvas");
+        c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+        var ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);   // PNG ka transparent hissa safed
+        ctx.drawImage(bmp, 0, 0, c.width, c.height);
+        if (bmp.close) bmp.close();
+        return new Promise(function (res) { c.toBlob(res, "image/jpeg", 0.82); }).then(function (blob) {
+          if (!blob || blob.size >= f.size) return f;
+          return new File([blob], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
+        });
+      }).catch(function () { return f; });
+    };
+    var onPick = function () {
+      if (compressing) return;
+      var files = Array.prototype.slice.call(input.files);
+      if (!files.length || !window.DataTransfer) { check(); return; }
+      compressing = true; showErr(""); prev.innerHTML = '<p class="lf-hint">Preparing photos…</p>';
+      Promise.all(files.map(shrink)).then(function (out) {
+        var dt = new DataTransfer();
+        out.forEach(function (f) { dt.items.add(f); });
+        input.files = dt.files;
+      }).catch(function () { /* asli files hi rahengi */ }).then(function () { compressing = false; check(); });
+    };
+    input.addEventListener("change", onPick);
 
     ["dragenter", "dragover"].forEach(function (ev) { drop2.addEventListener(ev, function (e) { e.preventDefault(); drop2.classList.add("over"); }); });
     ["dragleave", "drop"].forEach(function (ev) { drop2.addEventListener(ev, function (e) { e.preventDefault(); drop2.classList.remove("over"); }); });
     drop2.addEventListener("drop", function (e) {
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) { input.files = e.dataTransfer.files; check(); }
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) { input.files = e.dataTransfer.files; onPick(); }
     });
 
     // jitne "Remove" tick hain, utne purane photos kam gine jayen
@@ -188,12 +220,55 @@
     };
     lf.querySelectorAll('input[name="removeImages[]"]').forEach(function (c) { c.addEventListener("change", recount); });
 
+    // Purani photos ka order: "Move left" dabao, pehli photo cover banti hai
+    var ex = $("lfExisting");
+    if (ex) ex.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest(".lf-move") : null;
+      if (!b) return;
+      e.preventDefault();
+      var card = b.closest(".lf-ex"), prevCard = card && card.previousElementSibling;
+      if (prevCard) ex.insertBefore(card, prevCard);
+      ex.querySelectorAll(".lf-ex").forEach(function (c, i) { c.classList.toggle("cover", i === 0); });
+    });
+
     var sub = $("lfSubmit");
     lf.addEventListener("submit", function (e) {
+      if (compressing) { e.preventDefault(); showErr("Photos are still being prepared. Try again in a second."); return; }
       if (input.files.length && !check()) { e.preventDefault(); return; }
       sub.disabled = true; sub.textContent = "Saving…";
     });
     window.addEventListener("pageshow", function () { sub.disabled = false; sub.textContent = sub.dataset.label || sub.textContent.replace("Saving…", "Save"); });
     sub.dataset.label = sub.textContent;
+  }
+
+  // ---------- Dark mode (choice is browser mein yaad rehti hai) ----------
+  var root = document.documentElement;
+  var isHi = root.lang === "hi";
+  var paintTheme = function () {
+    var dark = root.getAttribute("data-theme") === "dark";
+    document.querySelectorAll("[data-theme-toggle]").forEach(function (b) {
+      var label = dark ? (isHi ? "लाइट मोड" : "Light mode") : (isHi ? "डार्क मोड" : "Dark mode");
+      b.setAttribute("aria-pressed", dark ? "true" : "false");
+      b.setAttribute("title", label);
+      b.setAttribute("aria-label", label);
+      var i = b.querySelector("i"); if (i) i.className = dark ? "fa-regular fa-sun" : "fa-regular fa-moon";
+      var s = b.querySelector("[data-theme-label]"); if (s) s.textContent = label;
+    });
+    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", dark ? "#18181b" : "#ff385c");
+  };
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-theme-toggle]") : null;
+    if (!b) return;
+    var dark = root.getAttribute("data-theme") !== "dark";
+    if (dark) root.setAttribute("data-theme", "dark");
+    else root.removeAttribute("data-theme");
+    try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (err) { /* private mode */ }
+    paintTheme();
+  });
+  paintTheme();
+
+  // ---------- Install as app (PWA): service worker ----------
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () { /* app bina iske bhi chalti hai */ }); });
   }
 })();

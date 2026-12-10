@@ -4,28 +4,28 @@
         <div class="footer-top">
             <div class="footer-brand">
                 <h2>Stayora</h2>
-                <p>Find your place. Make memories.</p>
+                <p><%= t('Find your place. Make memories.') %></p>
             </div>
 
             <div class="footer-column">
-                <h4>Support</h4>
-                <a href="/help">Help Center</a>
-                <a href="/safety">Safety Information</a>
-                <a href="/contact">Contact Us</a>
+                <h4><%= t('Support') %></h4>
+                <a href="/help"><%= t('Help Center') %></a>
+                <a href="/safety"><%= t('Safety Information') %></a>
+                <a href="/contact"><%= t('Contact Us') %></a>
             </div>
 
             <div class="footer-column">
-                <h4>Hosting</h4>
-                <a href="/listings/new">List Your Property</a>
-                <a href="/hosting">Hosting Resources</a>
-                <a href="/community">Community</a>
+                <h4><%= t('Hosting') %></h4>
+                <a href="/listings/new"><%= t('List Your Property') %></a>
+                <a href="/hosting"><%= t('Hosting Resources') %></a>
+                <a href="/community"><%= t('Community') %></a>
             </div>
 
             <div class="footer-column">
                 <h4>Stayora</h4>
-                <a href="/about">About Us</a>
-                <a href="/careers">Careers</a>
-                <a href="/news">Newsroom</a>
+                <a href="/about"><%= t('About Us') %></a>
+                <a href="/careers"><%= t('Careers') %></a>
+                <a href="/news"><%= t('Newsroom') %></a>
             </div>
         </div>
 
@@ -34,8 +34,17 @@
         <div class="footer-bottom">
             <div class="footer-bottom-left">
                 <span>&copy; 2026 Stayora Private Limited</span>
-                <a href="/privacy">Privacy</a>
-                <a href="/terms">Terms</a>
+                <a href="/privacy"><%= t('Privacy') %></a>
+                <a href="/terms"><%= t('Terms') %></a>
+            </div>
+
+            <div class="footer-prefs">
+                <form method="POST" action="/lang" class="ft-lang">
+                    <input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>">
+                    <i class="fa-solid fa-globe" aria-hidden="true"></i>
+                    <% LANGS.forEach(l => { %><button type="submit" name="lang" value="<%= l.code %>" class="<%= lang === l.code ? 'on' : '' %>" <%- lang === l.code ? 'aria-current="true"' : '' %> lang="<%= l.code %>"><%= l.label %></button><% }) %>
+                </form>
+                <button type="button" class="ft-theme" data-theme-toggle><i class="fa-regular fa-moon" aria-hidden="true"></i> <span data-theme-label><%= t('Dark mode') %></span></button>
             </div>
 
             <div class="footer-socials">

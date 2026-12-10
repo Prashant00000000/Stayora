@@ -1,12 +1,73 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead"><h1>Admin</h1><p>Platform overview.</p></div>
+  <div class="sx-pagehead ad-head">
+    <div><h1>Admin</h1><p>Platform overview.</p></div>
+    <a class="sx-btn sx-btn-ghost" href="/admin/bookings.csv"><i class="fa-solid fa-file-csv"></i> Download bookings (CSV)</a>
+  </div>
   <div class="hd-stats">
     <div class="hd-stat"><span>Users</span><b><%= stats.users %></b></div>
     <div class="hd-stat"><span>Listings</span><b><%= stats.listings %></b></div>
     <div class="hd-stat"><span>Confirmed bookings</span><b><%= stats.confirmed %></b></div>
     <div class="hd-stat"><span>GMV / fees</span><b><%= inr(stats.gmv) %></b><small>fees <%= inr(stats.fees) %></small></div>
+    <a class="hd-stat" href="#reports"><span>Open reports</span><b><%= stats.openReports %></b></a>
   </div>
+
+  <section class="ap-card" id="reports">
+    <h3>Reports</h3>
+    <% if (!reports.length) { %><p class="ap-mute">No open reports.</p><% } %>
+    <% reports.forEach(r => { %>
+      <div class="ad-report">
+        <div>
+          <span class="chip warn"><%= r.kind %></span> <b><%= REASONS[r.reason] || r.reason %></b>
+          <small>by <%= r.reporter ? r.reporter.username : 'deleted user' %> · <%= fmtDateTime(r.createdAt) %><% if (r.targetOwner) { %> · owner <%= r.targetOwner.username %><% } %></small>
+          <% if (r.excerpt) { %><em class="ad-msg">“<%= r.excerpt %>”</em><% } %>
+          <% if (r.details) { %><p class="ad-msg"><%= r.details %></p><% } %>
+          <% if (r.listing) { %><a href="/listings/<%= r.listing %><%= r.kind === 'review' ? '#reviews' : '' %>" target="_blank" rel="noopener">Open <%= r.kind %> <i class="fa-solid fa-arrow-up-right-from-square"></i></a><% } %>
+        </div>
+        <form method="POST" action="/admin/reports/<%= r._id %>" class="ad-act">
+          <input type="text" name="reason" maxlength="300" placeholder="Note for the owner (optional)" aria-label="Note">
+          <button class="sx-link-btn" name="action" value="dismiss">Dismiss</button>
+          <% if (r.kind === 'review') { %><button class="sx-link-btn danger" name="action" value="remove">Remove review</button><% } else { %><button class="sx-link-btn danger" name="action" value="hide">Hide listing</button><% } %>
+          <% if (r.targetOwner) { %><button class="sx-link-btn" name="action" value="warn">Warn owner</button><% } %>
+        </form>
+      </div>
+    <% }) %>
+    <% if (hiddenListings.length) { %>
+      <h4 class="ad-sub">Hidden listings</h4>
+      <% hiddenListings.forEach(l => { %>
+        <div class="ad-user">
+          <span><a href="/listings/<%= l._id %>"><b><%= l.title %></b></a><small><%= l.location %><% if (l.hiddenReason) { %> · <%= l.hiddenReason %><% } %></small></span>
+          <form method="POST" action="/admin/listings/<%= l._id %>/unhide"><button class="sx-link-btn" type="submit">Show again</button></form>
+        </div>
+      <% }) %>
+    <% } %>
+  </section>
+
+  <section class="ap-card" id="coupons">
+    <h3>Coupons</h3>
+    <form method="POST" action="/admin/coupons" class="ad-coupon-form">
+      <label>Code<input type="text" name="code" required maxlength="20" pattern="[A-Za-z0-9]{3,20}" placeholder="FIRST10"></label>
+      <label>Type<select name="kind"><option value="percent">% off room charges</option><option value="flat">₹ off</option></select></label>
+      <label>Discount<input type="number" name="value" required min="1" max="100000" placeholder="10"></label>
+      <label>Max ₹ off <small>(for %)</small><input type="number" name="maxDiscount" min="0" placeholder="No limit"></label>
+      <label>Min room charges ₹<input type="number" name="minAmount" min="0" placeholder="0"></label>
+      <label>Total uses<input type="number" name="maxUses" min="0" placeholder="Unlimited"></label>
+      <label>Valid until<input type="date" name="validUntil"></label>
+      <label class="wide">Note<input type="text" name="note" maxlength="120" placeholder="e.g. Diwali offer"></label>
+      <button class="sx-btn" type="submit"><i class="fa-solid fa-plus"></i> Create coupon</button>
+    </form>
+    <% if (!coupons.length) { %><p class="ap-mute">No coupons yet.</p><% } %>
+    <% coupons.forEach(c => { const expired = c.validUntil && new Date(c.validUntil) < new Date(); %>
+      <div class="ad-user">
+        <span><b><%= c.code %></b>
+          <% if (!c.active) { %><span class="chip bad">off</span><% } else if (expired) { %><span class="chip bad">expired</span><% } else { %><span class="chip ok">active</span><% } %>
+          <small><%= c.kind === 'percent' ? c.value + '% off' + (c.maxDiscount ? ' (max ' + inr(c.maxDiscount) + ')' : '') : inr(c.value) + ' off' %>
+            <% if (c.minAmount) { %> · min <%= inr(c.minAmount) %><% } %> · used <%= c.usedCount %><%= c.maxUses ? ' of ' + c.maxUses : '' %>
+            <% if (c.validUntil) { %> · until <%= fmtDateTime(c.validUntil) %><% } %><% if (c.note) { %> · <%= c.note %><% } %></small></span>
+        <form method="POST" action="/admin/coupons/<%= c._id %>/toggle"><button class="sx-link-btn" type="submit"><%= c.active ? 'Turn off' : 'Turn on' %></button></form>
+      </div>
+    <% }) %>
+  </section>
 
   <section class="ap-card">
     <h3>Recent bookings</h3>
@@ -22,11 +83,16 @@
 
   <section class="ap-card" id="users">
     <h3>Recent users</h3>
-    <% recentUsers.forEach(u => { %>
+    <% recentUsers.forEach(u => { const nw = (u.warnings || []).length; %>
       <div class="ad-user">
-        <span><b><%= u.username %></b> <% if (u.role === 'admin') { %><span class="chip done">admin</span><% } %><% if (u.disabled) { %><span class="chip bad">suspended</span><% } %><small><%= u.email %> · <%= u.emailVerified ? 'email verified' : 'email unverified' %><%= u.phoneVerified ? ' · phone verified' : '' %></small></span>
+        <span><b><%= u.username %></b> <% if (u.role === 'admin') { %><span class="chip done">admin</span><% } %><% if (u.disabled) { %><span class="chip bad">suspended</span><% } %><% if (nw) { %><span class="chip warn"><%= nw %> warning<%= nw > 1 ? 's' : '' %></span><% } %><small><%= u.email %> · <%= u.emailVerified ? 'email verified' : 'email unverified' %><%= u.phoneVerified ? ' · phone verified' : '' %></small></span>
         <% if (u.role !== 'admin' && String(u._id) !== String(currentUser._id)) { %>
-          <form method="POST" action="/admin/users/<%= u._id %>/toggle"><button class="sx-link-btn" type="submit"><%= u.disabled ? 'Reactivate' : 'Suspend' %></button></form>
+          <div class="ad-uact">
+            <details class="ad-warn"><summary class="sx-link-btn">Warn</summary>
+              <form method="POST" action="/admin/users/<%= u._id %>/warn"><input type="text" name="reason" required minlength="5" maxlength="300" placeholder="Reason (the user sees this)"><button class="sx-link-btn" type="submit">Send</button></form>
+            </details>
+            <form method="POST" action="/admin/users/<%= u._id %>/toggle"><button class="sx-link-btn" type="submit"><%= u.disabled ? 'Reactivate' : 'Suspend' %></button></form>
+          </div>
         <% } %>
       </div>
     <% }) %>

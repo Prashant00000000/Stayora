@@ -16,6 +16,10 @@
   var form = $("bwForm"), go = $("bwGo"), goTxt = $("bwGoTxt"), msg = $("bwMsg"), slots = $("bwSlots"), brk = $("bwBreak");
   var inEl = $("bwIn"), outEl = $("bwOut"), inTxt = $("bwInTxt"), outTxt = $("bwOutTxt"), guests = $("bwGuests"), pick = $("bwDates");
   var booked = {}, ready = false, quoteSeq = 0, fp = null, valid = false;
+  var coupon = $("bwCoupon"), couponGo = $("bwCouponGo"), couponMsg = $("bwCouponMsg");
+  function couponSay(text, ok) { couponMsg.hidden = !text; couponMsg.textContent = text || ""; couponMsg.className = "bw-coupon-msg" + (ok ? " ok" : " bad"); }
+  function row(id, show) { $(id).hidden = !show; }
+  var couponBad = false;   // galat coupon ke saath Reserve nahi (server bhi mana karta)
 
   function say(text, ok) { msg.hidden = !text; msg.textContent = text || ""; msg.className = "bw-msg" + (ok ? " ok" : ""); }
   function setBtn(enabled, text) { go.disabled = !enabled; goTxt.textContent = text; }
@@ -51,16 +55,34 @@
     if (!outEl.value || !inEl.value) return;
     var my = ++quoteSeq;
     setBtn(false, "Checking…");
-    fetch("/listings/" + encodeURIComponent(LID) + "/quote?checkIn=" + inEl.value + "&checkOut=" + outEl.value + "&guests=" + guests.value, { credentials: "same-origin", headers: { Accept: "application/json" } })
+    var code = (coupon.value || "").trim();
+    fetch("/listings/" + encodeURIComponent(LID) + "/quote?checkIn=" + inEl.value + "&checkOut=" + outEl.value + "&guests=" + guests.value + (code ? "&coupon=" + encodeURIComponent(code) : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { return r.json(); })
       .then(function (q) {
         if (my !== quoteSeq) return;
         if (!q.ok) { say(q.message, false); reset(); return; }
         if (!q.available) { say("Those dates just got booked. Please pick other dates.", false); reset(); return; }
         say("");
-        $("bwCalc").textContent = inr(q.pricePerNight) + " × " + q.nights + " night" + (q.nights > 1 ? "s" : "");
-        $("bwBase").textContent = inr(q.subtotal); $("bwFee").textContent = inr(q.serviceFee);
-        $("bwTaxL").textContent = "GST (" + Math.round(q.taxRate * 100) + "%)"; $("bwTax").textContent = inr(q.tax); $("bwTotal").textContent = inr(q.total);
+        var nn = function (k) { return k + " night" + (k > 1 ? "s" : ""); };
+        var wd = q.weekdayNights, wk = q.weekendNights || 0;
+        // Sirf weekend raatein hon to pehli line weekend ki
+        if (wk && !wd) { $("bwCalc").textContent = inr(q.weekendPrice) + " × " + nn(wk) + " (weekend)"; $("bwBase").textContent = inr(q.weekendPrice * wk); row("bwWkRow", false); }
+        else {
+          $("bwCalc").textContent = inr(q.pricePerNight) + " × " + nn(wk ? wd : q.nights);
+          $("bwBase").textContent = inr(q.pricePerNight * (wk ? wd : q.nights));
+          row("bwWkRow", !!wk);
+          if (wk) { $("bwWkCalc").textContent = inr(q.weekendPrice) + " × " + nn(wk) + " (weekend)"; $("bwWk").textContent = inr(q.weekendPrice * wk); }
+        }
+        row("bwLenRow", q.lengthDiscount > 0);
+        if (q.lengthDiscount > 0) { $("bwLenL").textContent = "Long stay discount (" + Math.round(q.lengthDiscountRate * 100) + "%)"; $("bwLen").textContent = "−" + inr(q.lengthDiscount); }
+        $("bwFee").textContent = inr(q.serviceFee);
+        $("bwTaxL").textContent = "GST (" + Math.round(q.taxRate * 100) + "%)"; $("bwTax").textContent = inr(q.tax);
+        row("bwCpRow", q.couponDiscount > 0);
+        if (q.couponDiscount > 0) { $("bwCpL").textContent = "Coupon " + q.couponCode; $("bwCp").textContent = "−" + inr(q.couponDiscount); }
+        couponBad = !!(code && q.couponError);
+        if (code) couponSay(q.couponError || (q.couponDiscount > 0 ? "Coupon applied. You save " + inr(q.couponDiscount) + "." : ""), !q.couponError);
+        else couponSay("");
+        $("bwTotal").textContent = inr(q.total);
         brk.hidden = false; valid = true;
         setBtn(true, readyText());
       })
@@ -102,11 +124,21 @@
     .catch(function () { say("Couldn't load the calendar. Please refresh the page.", false); });
 
   guests.addEventListener("change", function () { if (inEl.value && outEl.value) quote(); });
+  function applyCoupon() {
+    coupon.value = (coupon.value || "").toUpperCase().replace(/\s+/g, "");
+    if (!coupon.value) couponBad = false;
+    if (inEl.value && outEl.value) quote();
+    else couponSay(coupon.value ? "Choose your dates to see the discount." : "", true);
+  }
+  couponGo.addEventListener("click", applyCoupon);
+  coupon.addEventListener("input", function () { if (!coupon.value.trim()) { couponBad = false; couponSay(""); } });
+  coupon.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); applyCoupon(); } });
 
   form.addEventListener("submit", function (e) {
     if (!AUTH) { e.preventDefault(); location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
     if (NEED_VERIFY) { e.preventDefault(); location.href = "/profile#verify"; return; }
     if (!valid) { e.preventDefault(); say("Please choose your dates first.", false); return; }
+    if (couponBad) { e.preventDefault(); coupon.focus(); couponSay("Fix or remove the coupon code first.", false); return; }
     go.disabled = true; goTxt.textContent = "Holding your dates…";
   });
   window.addEventListener("pageshow", function () { if (valid) setBtn(true, readyText()); });

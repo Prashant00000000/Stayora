@@ -42,12 +42,14 @@ module.exports = {
     // Booking
     quote: Joi.object({
         checkIn: isoDate, checkOut: isoDate,
-        guests: Joi.number().integer().min(1).max(20).default(1)
+        guests: Joi.number().integer().min(1).max(20).default(1),
+        coupon: Joi.string().trim().allow("").max(30).default("")
     }).required(),
     book: Joi.object({
         checkIn: isoDate, checkOut: isoDate,
         guests: Joi.number().integer().min(1).max(20).required().messages({ "number.base": "Choose number of guests", "any.required": "Choose number of guests" }),
-        note: Joi.string().trim().allow("").max(300).default("")
+        note: Joi.string().trim().allow("").max(300).default(""),
+        coupon: Joi.string().trim().allow("").max(30).default("")
     }).required(),
     cancel: Joi.object({ reason: Joi.string().trim().allow("").max(300).default("") }).required(),
     block: Joi.object({ from: isoDate, to: isoDate }).required(),

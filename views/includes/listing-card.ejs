@@ -3,7 +3,7 @@
   const _img = (typeof imgOf === 'function') ? imgOf(_l) : '';
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === _l.category) : null;
   const _bits = [];
-  if (_l.guests) _bits.push(_l.guests + (_l.guests > 1 ? ' guests' : ' guest'));
+  if (_l.guests) _bits.push(_l.guests + ' ' + (typeof t === 'function' ? t(_l.guests > 1 ? 'guests' : 'guest') : (_l.guests > 1 ? 'guests' : 'guest')));
   if (_l.bedrooms) _bits.push(_l.bedrooms + (_l.bedrooms > 1 ? ' bedrooms' : ' bedroom'));
   const _cnt = Number(_l.ratingCount) || 0;
   const _avg = Number(_l.ratingAvg) || 0;
@@ -26,11 +26,11 @@
       <% if (_cnt) { %>
         <span class="lc-rate" title="<%= _avg.toFixed(1) %> out of 5"><i class="fa-solid fa-star"></i> <%= _avg.toFixed(1) %> <small>(<%= _cnt %>)</small></span>
       <% } else { %>
-        <span class="lc-new">New</span>
+        <span class="lc-new"><%= t('New') %></span>
       <% } %>
     </div>
     <div class="lc-loc"><%= _l.location %>, <%= _l.country %></div>
     <% if (_bits.length) { %><div class="lc-meta"><%= _bits.join(' · ') %></div><% } %>
-    <div class="lc-price"><strong><%= (typeof inr === 'function') ? inr(_l.price) : _l.price %></strong> <span>night</span></div>
+    <div class="lc-price"><strong><%= (typeof inr === 'function') ? inr(_l.price) : _l.price %></strong> <span><%= t('night') %></span></div>
   </a>
 </article>

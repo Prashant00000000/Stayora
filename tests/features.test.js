@@ -1,0 +1,449 @@
+// Integration tests for the newer features: pricing options, coupons, invoice, messages, CSV, reports/warnings,
+// saved searches, price alerts, reminders, 2-step login, map search, language, PWA files.
+// Run: npm run test:int (MongoDB chalu ho; database "stayora_test_features", kabhi asli data nahi)
+process.env.NODE_ENV = "test";
+process.env.SESSION_STORE = "memory";
+process.env.AUTH_RATE_LIMIT = "1000";
+process.env.SESSION_SECRET = "test-secret";
+process.env.MONGO_URL = process.env.MONGO_URL_TEST_FEATURES || "mongodb://127.0.0.1:27017/stayora_test_features";
+process.env.REVIEW_POLICY = "stay";
+process.env.REQUIRE_VERIFIED_EMAIL = "true";
+process.env.SMTP_HOST = "";
+process.env.SMS_PROVIDER = "console";
+process.env.CLOUDINARY_URL = "";
+process.env.CLOUDINARY_CLOUD_NAME = "";
+process.env.RAZORPAY_KEY_ID = "";
+process.env.RAZORPAY_KEY_SECRET = "";
+process.env.CRON_SECRET = "cron-test-secret";
+delete process.env.ALLOW_UNOWNED_EDIT;
+delete process.env.TRUST_PROXY;
+delete process.env.VERCEL;
+
+const { describe, it, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+const { app, main } = require("../app.js");
+const User = require("../Models/user.js");
+const Listing = require("../Models/listing.js");
+const Booking = require("../Models/booking.js");
+const Coupon = require("../Models/coupon.js");
+const Report = require("../Models/report.js");
+const Review = require("../Models/reviews.js");
+const Message = require("../Models/message.js");
+const SavedSearch = require("../Models/savedSearch.js");
+const pricing = require("../utils/pricing.js");
+const totp = require("../utils/totp.js");
+const { decrypt } = require("../utils/crypto.js");
+const { outbox } = require("../utils/mailer.js");
+const alerts = require("../services/alerts.js");
+const svc = require("../services/bookingService.js");
+
+let server, base;
+function client() {
+  const jar = {};
+  const req = async (method, path, form, headers = {}) => {
+    const h = { cookie: Object.entries(jar).map(([k, v]) => k + "=" + v).join("; "), ...headers };
+    let body;
+    if (form instanceof FormData) body = form;
+    else if (form) { h["content-type"] = "application/x-www-form-urlencoded"; body = new URLSearchParams(form); }
+    const r = await fetch(base + path, { method, redirect: "manual", headers: h, body });
+    (r.headers.getSetCookie ? r.headers.getSetCookie() : []).forEach((c) => {
+      const [kv] = c.split(";"); const i = kv.indexOf("="); jar[kv.slice(0, i)] = kv.slice(i + 1);
+    });
+    return r;
+  };
+  return { get: (p, h) => req("GET", p, null, h), post: (p, f, h) => req("POST", p, f, h), jar };
+}
+const loc = (r) => r.headers.get("location");
+const FETCH = { "x-requested-with": "fetch", accept: "application/json" };
+const day = (n) => pricing.toISO(pricing.addDays(pricing.todayIST(), n));
+// Aage ka pehla Friday (kam se kam `after` din baad)
+const nextFriday = (after = 20) => { for (let n = after; ; n++) if (pricing.addDays(pricing.todayIST(), n).getUTCDay() === 5) return n; };
+const signup = async (c, name) => {
+  await c.post("/signup", { username: name, email: name + "@example.com", password: "Passw0rd123" });
+  await User.updateOne({ username: name }, { emailVerified: true });
+  return User.findOne({ username: name });
+};
+const mailsTo = (email, re) => outbox.filter(m => m.to === email && (!re || re.test(m.subject)));
+const payBooking = async (c, id) => c.post(`/bookings/${id}/pay/sandbox`, { method: "card", number: "4111 1111 1111 1111", expiry: "12/34", cvv: "123", name: "Test" });
+
+before(async () => {
+  await main();
+  await mongoose.connection.dropDatabase();
+  await Promise.all([User.init(), Listing.init(), Booking.init(), Coupon.init(), Report.init(), Review.init()]);
+  await new Promise((resolve) => { server = app.listen(0, resolve); });
+  base = "http://127.0.0.1:" + server.address().port;
+});
+after(async () => {
+  if (server) await new Promise((r) => server.close(r));
+  await mongoose.connection.dropDatabase();
+  await mongoose.connection.close();
+});
+
+const host = client(), guest = client(), guest2 = client(), admin = client(), anon = client();
+let hostU, guestU, guest2U, adminU, lid;
+
+describe("host pricing options", () => {
+  it("host sets a weekend price, weekly discount and minimum nights", async () => {
+    hostU = await signup(host, "fhost");
+    guestU = await signup(guest, "fguest");
+    guest2U = await signup(guest2, "fguest2");
+    adminU = await signup(admin, "fadmin");
+    await User.updateOne({ _id: adminU._id }, { role: "admin" });
+    const f = new FormData();
+    Object.entries({ title: "Weekend Beach House", description: "A bright house close to the sea", price: "2000", location: "Goa", country: "India",
+      guests: "4", weekendPrice: "3000", weeklyDiscount: "10", minNights: "2" }).forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    const r = await host.post("/listings", f);
+    assert.equal(r.status, 302);
+    const l = await Listing.findOne({ title: "Weekend Beach House" });
+    lid = String(l._id);
+    assert.equal(l.weekendPrice, 3000); assert.equal(l.weeklyDiscount, 10); assert.equal(l.minNights, 2);
+  });
+
+  it("quote uses weekend nights and enforces the minimum stay", async () => {
+    const fri = nextFriday();
+    let q = await (await guest.get(`/listings/${lid}/quote?checkIn=${day(fri)}&checkOut=${day(fri + 1)}&guests=1`)).json();
+    assert.equal(q.ok, false); assert.match(q.message, /at least 2 nights/);
+    q = await (await guest.get(`/listings/${lid}/quote?checkIn=${day(fri)}&checkOut=${day(fri + 3)}&guests=1`)).json();
+    assert.equal(q.ok, true); assert.equal(q.weekendNights, 2); assert.equal(q.subtotal, 3000 * 2 + 2000);
+    q = await (await guest.get(`/listings/${lid}/quote?checkIn=${day(fri)}&checkOut=${day(fri + 7)}&guests=1`)).json();
+    assert.equal(q.lengthDiscount, Math.round((3000 * 2 + 2000 * 5) * 0.1));
+    const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(fri), checkOut: day(fri + 1), guests: "1" });
+    assert.equal(loc(r), `/listings/${lid}`, "1 night is refused");
+    assert.equal(await Booking.countDocuments({ listing: lid }), 0);
+  });
+
+  it("clearing the weekend price on edit goes back to the normal price", async () => {
+    const f = new FormData();
+    Object.entries({ title: "Weekend Beach House", description: "A bright house close to the sea", price: "2000", location: "Goa", country: "India",
+      guests: "4", weekendPrice: "", weeklyDiscount: "10", minNights: "2" }).forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    assert.equal((await host.post(`/listings/${lid}?_method=PUT`, f)).status, 302);
+    assert.equal((await Listing.findById(lid)).weekendPrice, null);
+    await Listing.updateOne({ _id: lid }, { weekendPrice: 3000 });
+  });
+});
+
+describe("coupons", () => {
+  let bookingId;
+  it("admin creates coupons; only admins can", async () => {
+    assert.equal((await guest.post("/admin/coupons", { code: "HACK", kind: "flat", value: "100" })).status, 403);
+    await admin.post("/admin/coupons", { code: "first10", kind: "percent", value: "10", maxDiscount: "500", maxUses: "1" });
+    await admin.post("/admin/coupons", { code: "BIG95", kind: "percent", value: "95" });
+    const c = await Coupon.findOne({ code: "FIRST10" });
+    assert.ok(c); assert.equal(c.maxUses, 1);
+    assert.equal(await Coupon.countDocuments({ code: "BIG95" }), 0, "more than 90% is refused");
+    const page = await (await admin.get("/admin")).text();
+    assert.ok(page.includes("FIRST10"));
+  });
+
+  it("quote shows the coupon discount, or why it doesn't work", async () => {
+    const fri = nextFriday(40);
+    let q = await (await guest.get(`/listings/${lid}/quote?checkIn=${day(fri)}&checkOut=${day(fri + 3)}&guests=1&coupon=first10`)).json();
+    assert.equal(q.couponDiscount, 500, "10% of 8,000 capped at 500");
+    assert.equal(q.total, q.subtotal + q.serviceFee + q.tax - 500);
+    q = await (await guest.get(`/listings/${lid}/quote?checkIn=${day(fri)}&checkOut=${day(fri + 3)}&guests=1&coupon=NOPE1`)).json();
+    assert.equal(q.ok, true); assert.equal(q.couponDiscount, 0); assert.match(q.couponError, /isn't valid/);
+  });
+
+  it("booking with a coupon saves the discount and uses it up; a bad code books nothing", async () => {
+    const fri = nextFriday(40);
+    let r = await guest.post(`/listings/${lid}/book`, { checkIn: day(fri), checkOut: day(fri + 3), guests: "1", coupon: "BADCODE" });
+    assert.equal(loc(r), `/listings/${lid}`);
+    assert.equal(await Booking.countDocuments({ listing: lid }), 0);
+
+    r = await guest.post(`/listings/${lid}/book`, { checkIn: day(fri), checkOut: day(fri + 3), guests: "1", coupon: "first10" });
+    assert.match(loc(r), /\/checkout$/);
+    const b = await Booking.findOne({ listing: lid, guest: guestU._id });
+    bookingId = String(b._id);
+    assert.equal(b.couponCode, "FIRST10"); assert.equal(b.couponDiscount, 500); assert.equal(b.weekendNights, 2);
+    assert.equal((await Coupon.findOne({ code: "FIRST10" })).usedCount, 1);
+    const ck = await (await guest.get(`/bookings/${bookingId}/checkout`)).text();
+    assert.ok(ck.includes("Coupon") && ck.includes("FIRST10"), "checkout shows the coupon line");
+
+    // Fully used: the other guest can't use it
+    const q = await (await guest2.get(`/listings/${lid}/quote?checkIn=${day(fri + 10)}&checkOut=${day(fri + 12)}&guests=1&coupon=FIRST10`)).json();
+    assert.match(q.couponError, /fully used/);
+  });
+
+  it("an expired hold gives the coupon back", async () => {
+    await Booking.updateOne({ _id: bookingId }, { holdExpiresAt: new Date(Date.now() - 1000) });
+    await svc.sweepExpired();
+    assert.equal((await Booking.findById(bookingId)).status, "expired");
+    assert.equal((await Coupon.findOne({ code: "FIRST10" })).usedCount, 0);
+    await svc.sweepExpired();
+    assert.equal((await Coupon.findOne({ code: "FIRST10" })).usedCount, 0, "given back only once");
+  });
+});
+
+describe("paid booking: invoice, messages, CSV", () => {
+  let bid;
+  it("pays, then guest and host download the tax invoice; others can't", async () => {
+    const fri = nextFriday(60);
+    const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(fri), checkOut: day(fri + 3), guests: "2", coupon: "FIRST10" });
+    bid = loc(r).split("/")[2];
+    assert.equal(loc(await payBooking(guest, bid)), `/bookings/${bid}?paid=1`);
+    const b = await Booking.findById(bid);
+    assert.equal(b.status, "confirmed"); assert.equal(b.couponDiscount, 500);
+    for (const c of [guest, host, admin]) {
+      const pdf = await c.get(`/bookings/${bid}/invoice.pdf`);
+      assert.equal(pdf.status, 200);
+      assert.equal(Buffer.from(await pdf.arrayBuffer()).slice(0, 4).toString(), "%PDF");
+    }
+    assert.match((await Booking.findById(bid)).invoiceNo, /^INV\/\d{4}-\d{2}\//);
+    assert.equal((await guest2.get(`/bookings/${bid}/invoice.pdf`)).status, 404);
+    const page = await (await guest.get(`/bookings/${bid}`)).text();
+    assert.ok(page.includes("invoice.pdf") && page.includes('id="chat"'));
+  });
+
+  it("guest and host message each other; the other side gets an email and an unread badge", async () => {
+    const before = mailsTo("fhost@example.com", /New message/).length;
+    let r = await guest.post(`/bookings/${bid}/messages`, { body: "Hi! We arrive around 4 PM. <script>alert(1)</script>" }, FETCH);
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).ok, true);
+    await guest.post(`/bookings/${bid}/messages`, { body: "Is parking available?" }, FETCH);
+    await new Promise(res => setTimeout(res, 50));
+    assert.equal(mailsTo("fhost@example.com", /New message/).length - before, 1, "one email for a burst of messages");
+
+    const nav = await (await host.get("/trips")).text();
+    assert.match(nav, /aria-label="Messages \(2\)"/);
+    const j = await (await host.get(`/bookings/${bid}/messages`, FETCH)).json();
+    assert.equal(j.messages.length, 2);
+    assert.equal(j.messages[0].mine, false);
+    assert.ok(j.messages[0].body.includes("<script>"), "stored as plain text; the page shows it with textContent");
+    assert.equal(await Message.countDocuments({ to: hostU._id, readAt: null }), 0, "reading marks them read");
+
+    r = await host.post(`/bookings/${bid}/messages`, { body: "Yes, free parking." }, FETCH);
+    assert.equal(r.status, 200);
+    const inbox = await (await guest.get("/inbox")).text();
+    assert.ok(inbox.includes("Yes, free parking."));
+  });
+
+  it("outsiders can't read or write; empty messages are refused", async () => {
+    assert.equal((await guest2.get(`/bookings/${bid}/messages`, FETCH)).status, 404);
+    assert.equal((await guest2.post(`/bookings/${bid}/messages`, { body: "hello" }, FETCH)).status, 404);
+    const r = await guest.post(`/bookings/${bid}/messages`, { body: "   " }, FETCH);
+    assert.equal(r.status, 400);
+    assert.equal((await anon.get(`/bookings/${bid}/messages`, FETCH)).status, 401);
+  });
+
+  it("host and admin download CSV; guests can't get the admin CSV", async () => {
+    let r = await host.get("/host/bookings.csv");
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-type"), /text\/csv/);
+    const code = (await Booking.findById(bid)).code;
+    assert.ok((await r.text()).includes(code));
+    r = await admin.get("/admin/bookings.csv");
+    assert.equal(r.status, 200);
+    assert.ok((await r.text()).includes("FIRST10"));
+    assert.equal((await guest.get("/admin/bookings.csv")).status, 403);
+  });
+});
+
+describe("reports, hiding and warnings", () => {
+  it("can't report your own listing; a guest's report reaches the admin", async () => {
+    let r = await host.post("/report", { kind: "listing", target: lid, reason: "spam" }, FETCH);
+    assert.equal(r.status, 400);
+    r = await guest.post("/report", { kind: "listing", target: lid, reason: "scam", details: "Asked me to pay on WhatsApp" }, FETCH);
+    assert.equal((await r.json()).ok, true);
+    r = await guest.post("/report", { kind: "listing", target: lid, reason: "scam" }, FETCH);
+    assert.match((await r.json()).message, /already reported/);
+    assert.equal(await Report.countDocuments({ target: lid }), 1);
+    assert.ok((await (await admin.get("/admin")).text()).includes("Asked me to pay on WhatsApp"));
+  });
+
+  it("admin hides the listing: gone from search and can't be booked; showing it again brings it back", async () => {
+    const rep = await Report.findOne({ target: lid });
+    await admin.post(`/admin/reports/${rep._id}`, { action: "hide", reason: "Scam reports" });
+    assert.equal((await Listing.findById(lid)).hidden, true);
+    assert.equal((await Report.findById(rep._id)).status, "hidden");
+    assert.ok(!(await (await anon.get("/listings?q=Weekend+Beach")).text()).includes("Weekend Beach House"));
+    const q = await (await guest2.get(`/listings/${lid}/quote?checkIn=${day(100)}&checkOut=${day(103)}&guests=1`)).json();
+    assert.equal(q.ok, false);
+    assert.ok((await (await host.get(`/listings/${lid}`)).text()).includes("Hidden by Stayora"));
+    await admin.post(`/admin/listings/${lid}/unhide`, {});
+    assert.equal((await Listing.findById(lid)).hidden, false);
+  });
+
+  it("admin warns a user: email + banner until they press I understand", async () => {
+    await admin.post(`/admin/users/${guest2U._id}/warn`, { reason: "Please be polite in reviews" });
+    assert.equal(mailsTo("fguest2@example.com", /warning/i).length, 1);
+    let page = await (await guest2.get("/listings")).text();
+    assert.ok(page.includes("Please be polite in reviews"));
+    await guest2.post("/account/warnings/seen", { next: "/listings" });
+    page = await (await guest2.get("/listings")).text();
+    assert.ok(!page.includes("sx-warnbar"));
+    assert.ok((await (await guest2.get("/profile")).text()).includes("Please be polite in reviews"), "still listed on the profile");
+  });
+
+  it("a reported review can be removed by the admin", async () => {
+    const rv = await Review.create({ rating: 1, comment: "This is a spam review text", author: guest2U._id, listing: lid, name: "fguest2" });
+    await Listing.updateOne({ _id: lid }, { $push: { reviews: rv._id } });
+    await guest.post("/report", { kind: "review", target: String(rv._id), reason: "spam" }, FETCH);
+    const rep = await Report.findOne({ target: rv._id });
+    await admin.post(`/admin/reports/${rep._id}`, { action: "remove" });
+    assert.equal(await Review.countDocuments({ _id: rv._id }), 0);
+    assert.equal((await Listing.findById(lid)).reviews.map(String).includes(String(rv._id)), false);
+  });
+});
+
+describe("saved searches, price alerts, reminders", () => {
+  it("saves a search and emails new matching places once a day", async () => {
+    const r = await guest2.post("/saved-searches", { q: "Kerala", max: "5000" });
+    assert.match(loc(r), /^\/listings\?/);
+    await guest2.post("/saved-searches", { q: "Kerala", max: "5000" });
+    assert.equal(await SavedSearch.countDocuments({ user: guest2U._id }), 1, "no duplicates");
+    assert.ok((await (await guest2.get("/saved-searches")).text()).includes("Kerala"));
+
+    await SavedSearch.updateMany({}, { lastCheckedAt: new Date(Date.now() - 25 * 3600 * 1000) });
+    await Listing.create({ title: "Kerala Backwater Home", description: "Quiet home on the backwaters", price: 4000, location: "Kerala", country: "India", owner: hostU._id });
+    await Listing.create({ title: "Kerala Palace", description: "Too expensive for the search", price: 9000, location: "Kerala", country: "India", owner: hostU._id });
+    assert.equal(await alerts.savedSearchDigests(), 1);
+    const m = mailsTo("fguest2@example.com", /new stay/i)[0];
+    assert.ok(m && m.text.includes("Kerala Backwater Home") && !m.text.includes("Kerala Palace"));
+    assert.equal(await alerts.savedSearchDigests(), 0, "not again the same day");
+  });
+
+  it("price drop on a wishlisted place emails the saver (unless alerts are off)", async () => {
+    await guest.post(`/wishlist/${lid}`, {}, FETCH);
+    await guest2.post(`/wishlist/${lid}`, {}, FETCH);
+    await guest2.post("/account/alerts", { priceAlerts: "0" });
+    assert.equal((await User.findById(guest2U._id)).priceAlerts, false);
+    const f = new FormData();
+    Object.entries({ title: "Weekend Beach House", description: "A bright house close to the sea", price: "1800", location: "Goa", country: "India", guests: "4", weekendPrice: "3000", weeklyDiscount: "10", minNights: "2" })
+      .forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    await host.post(`/listings/${lid}?_method=PUT`, f);
+    await new Promise(res => setTimeout(res, 100));
+    assert.equal(mailsTo("fguest@example.com", /Price drop/).length, 1);
+    assert.equal(mailsTo("fguest2@example.com", /Price drop/).length, 0);
+  });
+
+  it("check-in reminder the day before (guest + host), review reminder after checkout, each only once", async () => {
+    const mk = (ci, co, code) => Booking.create({ code, listing: lid, guest: guestU._id, host: hostU._id, checkIn: pricing.addDays(pricing.todayIST(), ci), checkOut: pricing.addDays(pricing.todayIST(), co),
+      nights: co - ci, guests: 1, pricePerNight: 2000, subtotal: 2000 * (co - ci), serviceFee: 0, taxRate: 0, tax: 0, total: 2000 * (co - ci), status: "confirmed", paymentStatus: "paid", guestName: "fguest", snapshot: { title: "Weekend Beach House" } });
+    await mk(1, 3, "STY-REMIND");
+    await mk(-3, -1, "STY-REVIEW");
+    assert.equal(await alerts.checkinReminders(), 1);
+    assert.equal(await alerts.checkinReminders(), 0);
+    assert.ok(mailsTo("fguest@example.com", /Tomorrow/).length >= 1);
+    assert.ok(mailsTo("fhost@example.com", /arriving tomorrow/).length >= 1);
+    assert.equal(await alerts.reviewReminders(), 1);
+    assert.equal(await alerts.reviewReminders(), 0);
+  });
+
+  it("the cron endpoint needs the secret", async () => {
+    assert.equal((await anon.get("/internal/cron")).status, 404);
+    assert.equal((await anon.get("/internal/cron", { authorization: "Bearer wrong" })).status, 404);
+    const r = await anon.get("/internal/cron", { authorization: "Bearer cron-test-secret" });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).ok, true);
+  });
+});
+
+describe("2-step verification", () => {
+  const u2 = client();
+  let secret;
+  it("setup shows a QR and turns on only with a correct code", async () => {
+    await signup(u2, "twofa1");
+    assert.equal(loc(await u2.post("/account/2fa/setup", {})), "/account/2fa");
+    assert.ok((await (await u2.get("/account/2fa")).text()).includes("data:image/png;base64"));
+    secret = decrypt((await User.findOne({ username: "twofa1" }).select("+totpPendingEnc")).totpPendingEnc);
+    assert.equal(loc(await u2.post("/account/2fa/enable", { code: "000000" === totp.codeAt(secret, totp.stepNow()) ? "111111" : "000000" })), "/account/2fa");
+    const page = await (await u2.post("/account/2fa/enable", { code: totp.codeAt(secret, totp.stepNow()) })).text();
+    assert.ok(page.includes("Save your backup codes"));
+    assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, true);
+    u2.backup = [...page.matchAll(/<code>([a-z0-9]{4}-[a-z0-9]{4})<\/code>/g)].map(m => m[1]);
+    assert.equal(u2.backup.length, 8);
+  });
+
+  it("after a wrong password, a quick retry says 'wait' instead of 'incorrect'", async () => {
+    const c = client();
+    assert.equal((await c.post("/login", { username: "fguest", password: "WrongPass99" })).status, 401);
+    const r = await c.post("/login", { username: "fguest", password: "Passw0rd123" });
+    if (r.status !== 302) {
+      assert.equal(r.status, 429);
+      assert.match(await r.text(), /wait a little/);
+    }
+    await User.updateOne({ username: "fguest" }, { $set: { attempts: 0, last: new Date(0) } });
+  });
+
+  it("login asks for the code; wrong code fails, right code logs in, a code works only once", async () => {
+    const c = client();
+    let r = await c.post("/login", { username: "twofa1", password: "Passw0rd123" });
+    assert.equal(loc(r), "/login/2fa");
+    assert.equal(loc(await c.get("/trips")), "/login", "not logged in yet");
+    r = await c.post("/login/2fa", { code: "123456" === totp.codeAt(secret, totp.stepNow() + 1) ? "654321" : "123456" });
+    assert.equal(r.status, 401);
+    const code = totp.codeAt(secret, totp.stepNow() + 1);   // agla code (pichhla enable mein use ho chuka)
+    r = await c.post("/login/2fa", { code });
+    assert.equal(r.status, 302);
+    assert.equal((await c.get("/trips")).status, 200);
+
+    const c2 = client();
+    await c2.post("/login", { username: "twofa1", password: "Passw0rd123" });
+    assert.equal((await c2.post("/login/2fa", { code })).status, 401, "same code can't be used twice");
+    r = await c2.post("/login/2fa", { code: u2.backup[0] });
+    assert.equal(r.status, 302, "backup code works");
+    const c3 = client();
+    await c3.post("/login", { username: "twofa1", password: "Passw0rd123" });
+    assert.equal((await c3.post("/login/2fa", { code: u2.backup[0] })).status, 401, "backup code only once");
+  });
+
+  it("turning it off needs the password and a code", async () => {
+    let r = await u2.post("/account/2fa/disable", { password: "wrong-pass1", code: u2.backup[1] });
+    assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, true);
+    r = await u2.post("/account/2fa/disable", { password: "Passw0rd123", code: "000000" === totp.codeAt(secret, totp.stepNow()) ? "999999" : "000000" });
+    assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, true, "wrong code: still on");
+    await User.updateOne({ username: "twofa1" }, { $set: { attempts: 0, last: new Date(0) } });   // galat password ka "ruko" timer hatao
+    r = await u2.post("/account/2fa/disable", { password: "Passw0rd123", code: u2.backup[1] });
+    assert.equal(loc(r), "/profile#twofa");
+    assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, false);
+  });
+});
+
+describe("map search, language, app install, pages", () => {
+  it("map API returns places inside the box only", async () => {
+    await Listing.updateOne({ _id: lid }, { lat: 15.5, lng: 73.8 });
+    let j = await (await anon.get("/api/map?bbox=15,73,16,74")).json();
+    assert.ok(j.items.some(i => i.id === lid));
+    j = await (await anon.get("/api/map?bbox=28,76,29,78")).json();
+    assert.ok(!j.items.some(i => i.id === lid));
+    j = await (await anon.get("/api/map?bbox=bad")).json();
+    assert.equal(j.ok, false);
+    const page = await (await anon.get("/listings?view=map&bbox=15,73,16,74")).text();
+    assert.ok(page.includes('id="ixMap"') && page.includes("Weekend Beach House"));
+  });
+
+  it("switches to Hindi and back", async () => {
+    const c = client();
+    const r = await c.post("/lang", { lang: "hi", next: "/" });
+    assert.equal(loc(r), "/");
+    let page = await (await c.get("/")).text();
+    assert.ok(page.includes('lang="hi"') && page.includes("अपनी जगह खोजें"));
+    await c.post("/lang", { lang: "en", next: "/" });
+    page = await (await c.get("/")).text();
+    assert.ok(page.includes("Find your place."));
+    assert.equal(loc(await c.post("/lang", { lang: "hi", next: "//evil.example" })), "/listings", "no open redirect");
+  });
+
+  it("serves the app manifest, icons, service worker and offline page", async () => {
+    const m = await anon.get("/manifest.webmanifest");
+    assert.equal(m.status, 200);
+    assert.equal((await m.json()).short_name, "Stayora");
+    const sw = await anon.get("/sw.js");
+    assert.equal(sw.status, 200);
+    assert.match(sw.headers.get("cache-control"), /no-cache/);
+    for (const p of ["/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png", "/apple-touch-icon.png", "/offline.html"]) {
+      assert.equal((await anon.get(p)).status, 200, p);
+    }
+  });
+
+  it("new pages render for every role without errors", async () => {
+    await Listing.updateOne({ _id: lid }, { image: "https://example.com/beach.jpg" });
+    for (const [c, p] of [[guest, "/inbox"], [guest, "/saved-searches"], [guest, "/profile"], [guest, `/listings/${lid}`], [admin, "/admin"], [host, "/host"], [anon, `/listings/${lid}`], [anon, "/listings?view=map"], [guest, "/trips"]]) {
+      const r = await c.get(p);
+      assert.equal(r.status, 200, p);
+    }
+    const show = await (await guest.get(`/listings/${lid}`)).text();
+    assert.ok(show.includes('id="glDialog"') && show.includes('id="rpDialog"') && show.includes("bw-coupon"));
+  });
+});

@@ -91,12 +91,7 @@
         <div><dt>Checkout</dt><dd><%= fmtDay(b.checkOut) %> <small>before 11 AM</small></dd></div>
         <div><dt>Guests</dt><dd><%= b.guests %></dd></div>
       </dl>
-      <div class="ck-lines">
-        <div><span><%= inr(b.pricePerNight) %> &times; <%= b.nights %> night<%= b.nights > 1 ? 's' : '' %></span><span><%= inr(b.subtotal) %></span></div>
-        <div><span>Service fee</span><span><%= inr(b.serviceFee) %></span></div>
-        <div><span>GST (<%= Math.round(b.taxRate * 100) %>%)</span><span><%= inr(b.tax) %></span></div>
-        <div class="total"><span>Total (INR)</span><span><%= inr(b.total) %></span></div>
-      </div>
+      <%- include('price-lines', { b, totalLabel: 'Total (INR)' }) %>
       <p class="ck-policy"><i class="fa-solid fa-rotate-left"></i> <b>Cancellation:</b> <%= CANCELLATION_POLICY %></p>
     </aside>
   </div>

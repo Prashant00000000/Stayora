@@ -1,0 +1,17 @@
+<% layout('layouts/boilerplate') %>
+<div class="sa-wrap">
+  <div class="sa-card">
+    <div class="sa-logo"><i class="fa-solid fa-house-chimney"></i> Stayora</div>
+    <h1 class="sa-title">Enter your code</h1>
+    <p class="sa-sub">Open your authenticator app and type the 6 digit code for Stayora. Lost your phone? Use one of your backup codes.</p>
+    <p class="sa-err" role="alert" <%- error ? '' : 'hidden' %>><%= error || '' %></p>
+    <form method="POST" action="/login/2fa" novalidate>
+      <div class="sa-field">
+        <input type="text" id="tfCode" name="code" placeholder=" " maxlength="20" inputmode="numeric" autocomplete="one-time-code" autofocus required>
+        <label for="tfCode">6 digit code or backup code</label>
+      </div>
+      <button type="submit" class="sa-btn">Verify and log in</button>
+    </form>
+    <p class="sa-alt"><a href="/login">Back to log in</a></p>
+  </div>
+</div>

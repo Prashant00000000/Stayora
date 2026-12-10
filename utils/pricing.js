@@ -77,16 +77,53 @@ function validateStay(checkInStr, checkOutStr, now = new Date()) {
     return { checkIn, checkOut, nights };
 }
 
-// Price breakdown (sab rupees, poore number)
-function quote(pricePerNight, nights) {
+// GST ki dar ek raat ke daam (room tariff) se
+const gstRate = (perNight) => perNight < RULES.GST_EXEMPT_BELOW ? 0 : perNight <= RULES.GST_THRESHOLD ? RULES.GST_LOW : RULES.GST_HIGH;
+
+// Shukravar (5) aur Shanivar (6) ki raat = weekend raat
+const isWeekendNight = (d) => { const w = new Date(d).getUTCDay(); return w === 5 || w === 6; };
+
+// Coupon ki chhoot (rupees). Platform deta hai: host ki kamai (subtotal) aur GST nahi badalte.
+// Chhoot room charges + service fee se zyada kabhi nahi, isliye guest kam se kam GST to bharta hi hai.
+function couponAmount(coupon, subtotal, serviceFee) {
+    if (!coupon) return 0;
+    let amt = coupon.kind === "flat" ? Number(coupon.value) || 0 : Math.round(subtotal * (Number(coupon.value) || 0) / 100);
+    if (coupon.maxDiscount > 0) amt = Math.min(amt, coupon.maxDiscount);
+    return Math.max(0, Math.min(Math.round(amt), subtotal + serviceFee));
+}
+
+// Price breakdown (sab rupees, poore number).
+// opts (sab optional): checkIn (Date), weekendPrice (Fri/Sat raat ka daam), weeklyDiscount (% jab 7+ raatein), coupon
+function quote(pricePerNight, nights, opts = {}) {
     const price = Math.max(0, Math.round(Number(pricePerNight) || 0));
     const n = Math.max(0, Math.floor(Number(nights) || 0));
-    const subtotal = price * n;
+    const wkPrice = Math.round(Number(opts.weekendPrice) || 0);
+    let weekendNights = 0;
+    if (wkPrice > 0 && opts.checkIn) {
+        for (const d of enumerateNights(new Date(opts.checkIn), n)) if (isWeekendNight(d)) weekendNights++;
+    }
+    const weekdayNights = n - weekendNights;
+    const baseAmount = price * weekdayNights + (weekendNights ? wkPrice * weekendNights : 0);
+    const lengthDiscountRate = (n >= 7 && Number(opts.weeklyDiscount) > 0) ? Math.min(50, Number(opts.weeklyDiscount)) / 100 : 0;
+    const lengthDiscount = Math.round(baseAmount * lengthDiscountRate);
+    const subtotal = baseAmount - lengthDiscount;
     const serviceFee = Math.round(subtotal * RULES.SERVICE_FEE_RATE);
-    const taxRate = price < RULES.GST_EXEMPT_BELOW ? 0 : price <= RULES.GST_THRESHOLD ? RULES.GST_LOW : RULES.GST_HIGH;
+    // Ek raat ka asli daam (weekend aur discount ke baad ka ausat) GST ki dar tay karta hai
+    const taxRate = gstRate(n ? subtotal / n : price);
     const tax = Math.round(subtotal * taxRate);
-    return { pricePerNight: price, nights: n, subtotal, serviceFee, taxRate, tax, total: subtotal + serviceFee + tax };
+    const couponDiscount = couponAmount(opts.coupon, subtotal, serviceFee);
+    return {
+        pricePerNight: price, nights: n, weekdayNights, weekendNights, weekendPrice: weekendNights ? wkPrice : 0,
+        baseAmount, lengthDiscountRate, lengthDiscount, subtotal, serviceFee, taxRate, tax,
+        couponCode: couponDiscount ? opts.coupon.code : undefined, couponDiscount,
+        total: subtotal + serviceFee + tax - couponDiscount
+    };
 }
+
+// Listing se quote (weekend price aur long-stay discount ke saath)
+const quoteFor = (listing, stay, coupon) => quote(listing.price, stay.nights, {
+    checkIn: stay.checkIn, weekendPrice: listing.weekendPrice, weeklyDiscount: listing.weeklyDiscount, coupon
+});
 
 // Check-in ka asli time (2 PM IST) UTC mein
 function checkInMoment(checkIn) {
@@ -106,7 +143,8 @@ function refundFor(booking, byRole, now = new Date()) {
     const hours = (checkInMoment(new Date(booking.checkIn)).getTime() - now.getTime()) / 3600000;
     if (hours >= RULES.FULL_REFUND_HOURS) return { percent: 100, amount: total, label: "Full refund" };
     if (hours >= RULES.HALF_REFUND_HOURS) {
-        const amount = Math.round(((Number(booking.subtotal) || 0) + (Number(booking.tax) || 0)) * RULES.PARTIAL_REFUND_RATE);
+        // Coupon se kam bhara ho to bhi jitna bhara usse zyada wapas nahi
+        const amount = Math.min(total, Math.round(((Number(booking.subtotal) || 0) + (Number(booking.tax) || 0)) * RULES.PARTIAL_REFUND_RATE));
         return { percent: Math.round(RULES.PARTIAL_REFUND_RATE * 100), amount, label: `${pct(RULES.PARTIAL_REFUND_RATE)} of room charges (service fee is not refundable)` };
     }
     return { percent: 0, amount: 0, label: `No refund (less than ${spanText(RULES.HALF_REFUND_HOURS)} before check-in)` };
@@ -121,4 +159,4 @@ function stageOf(b, now = new Date()) {
     return new Date(b.checkOut) <= todayIST(now) ? "completed" : "confirmed";
 }
 
-module.exports = { RULES, parseISODate, toISO, todayIST, addDays, nightsBetween, enumerateNights, validateStay, quote, checkInMoment, refundFor, stageOf, cancellationPolicyText };
+module.exports = { RULES, parseISODate, toISO, todayIST, addDays, nightsBetween, enumerateNights, validateStay, quote, quoteFor, gstRate, isWeekendNight, couponAmount, checkInMoment, refundFor, stageOf, cancellationPolicyText };

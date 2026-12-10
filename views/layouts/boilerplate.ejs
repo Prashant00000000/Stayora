@@ -1,11 +1,16 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<%= typeof lang !== 'undefined' ? lang : 'en' %>">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#ff385c">
+    <!-- Dark mode: page dikhne se PEHLE lagao (warna ek pal safed chamakta hai). Sirf user ki apni choice. -->
+    <script>try { if (localStorage.getItem("theme") === "dark") { document.documentElement.setAttribute("data-theme", "dark"); } } catch (e) {}</script>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Stayora">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -29,6 +34,7 @@
     <link rel="stylesheet" href="/css/style.css">
     <link rel="stylesheet" href="/css/site.css">
     <link rel="stylesheet" href="/css/app2.css">
+    <link rel="stylesheet" href="/css/features.css">
 
 </head>
 
@@ -38,6 +44,14 @@
     <%- include("../includes/navbar.ejs") %>
 
     <%- include("../includes/verify-banner.ejs") %>
+
+    <% if (typeof accountWarning !== 'undefined' && accountWarning) { %>
+        <div class="sx-warnbar" role="alert">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <span><b>Warning from Stayora:</b> <%= accountWarning.reason %></span>
+            <form method="POST" action="/account/warnings/seen"><input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>"><button type="submit">I understand</button></form>
+        </div>
+    <% } %>
 
     <!-- Flash message (success / error) -->
     <% if (typeof flash !== 'undefined' && flash) { %>

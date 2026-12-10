@@ -63,14 +63,25 @@
         <% } %>
       </section>
 
+      <% if (chat.show) { %>
+      <section class="ap-card bd-chat" id="chat" data-url="/bookings/<%= b._id %>/messages" data-open="<%= chat.open ? '1' : '0' %>">
+        <h3><i class="fa-regular fa-comments"></i> Messages <small class="ap-mute">with <%= isGuest ? (host ? (host.name || host.username) : 'your host') : (b.guestName || 'your guest') %></small></h3>
+        <div class="bd-thread" id="chatThread" aria-live="polite"><p class="ap-mute bd-chat-empty" id="chatEmpty">Loading…</p></div>
+        <% if (chat.open) { %>
+          <form class="bd-chat-form" id="chatForm" method="POST" action="/bookings/<%= b._id %>/messages">
+            <textarea name="body" id="chatBody" rows="2" maxlength="1000" required placeholder="Write a message…" aria-label="Message"></textarea>
+            <button class="sx-btn" type="submit" id="chatSend"><i class="fa-solid fa-paper-plane"></i><span class="sr-only">Send</span></button>
+          </form>
+          <p class="ap-mute bd-chat-hint">Keep payments on Stayora. Never share card details or OTPs in messages.</p>
+        <% } else { %>
+          <p class="ap-mute">Messages are closed for this booking.</p>
+        <% } %>
+      </section>
+      <% } %>
+
       <section class="ap-card">
         <h3>Price details</h3>
-        <div class="ck-lines">
-          <div><span><%= inr(b.pricePerNight) %> &times; <%= b.nights %> night<%= b.nights > 1 ? 's' : '' %></span><span><%= inr(b.subtotal) %></span></div>
-          <div><span>Service fee</span><span><%= inr(b.serviceFee) %></span></div>
-          <div><span>GST (<%= Math.round(b.taxRate * 100) %>%)</span><span><%= inr(b.tax) %></span></div>
-          <div class="total"><span>Total</span><span><%= inr(b.total) %></span></div>
-        </div>
+        <%- include('price-lines', { b, totalLabel: 'Total' }) %>
         <% if (pay) { %>
           <p class="ap-mute bd-pay"><i class="fa-regular fa-credit-card"></i>
             Paid via <b><%= pay.method === 'card' ? ((pay.brand || 'card').toUpperCase() + ' card ending ' + (pay.last4 || '----')) : String(pay.method || 'online').toUpperCase() %></b>
@@ -87,11 +98,12 @@
           <img src="<%= qr %>" alt="QR code for booking <%= b.code %>" width="180" height="180">
           <p class="ap-mute">Show this at check-in. The host scans it to confirm your arrival.</p>
           <a class="sx-btn" href="/bookings/<%= b._id %>/slip.pdf"><i class="fa-solid fa-file-pdf"></i> Download PDF</a>
+          <a class="sx-btn sx-btn-ghost bd-invoice" href="/bookings/<%= b._id %>/invoice.pdf"><i class="fa-solid fa-file-invoice"></i> Tax invoice</a>
         </section>
       <% } else if (stage === 'pending_payment' && isGuest) { %>
         <section class="ap-card bd-ticket"><h3>Payment pending</h3><p class="ap-mute">Complete the payment to get your e-ticket.</p><a class="sx-btn" href="/bookings/<%= b._id %>/checkout">Continue to pay</a></section>
       <% } else if (stage === 'cancelled' && b.paymentStatus !== 'unpaid') { %>
-        <section class="ap-card bd-ticket"><h3>Receipt</h3><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/slip.pdf"><i class="fa-solid fa-file-pdf"></i> Download PDF</a></section>
+        <section class="ap-card bd-ticket"><h3>Receipt</h3><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/slip.pdf"><i class="fa-solid fa-file-pdf"></i> Download PDF</a><a class="sx-btn sx-btn-ghost bd-invoice" href="/bookings/<%= b._id %>/invoice.pdf"><i class="fa-solid fa-file-invoice"></i> Tax invoice</a></section>
       <% } %>
 
       <% if (canCheckIn) { %>
@@ -117,6 +129,7 @@
   </div>
 </div>
 
+<% if (chat.show) { %><script src="/js/chat.js" defer></script><% } %>
 <% if (cancellable) { %>
 <dialog class="sy-dialog" id="bdDialog">
   <h4>Cancel this booking?</h4>

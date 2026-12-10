@@ -119,7 +119,7 @@ describe("templates render", () => {
   const render = (f, data) => new Promise((res, rej) => ejs.renderFile(path.join(views, f), { ...L, ...data }, { views: [views] }, (e, h) => e ? rej(e) : res(h)));
   const bk = { _id: "b1", code: "STY-AB12CD", listing: "l1", checkIn: new Date(), checkOut: new Date(), nights: 2, guests: 2, guestName: "G", pricePerNight: 1000, subtotal: 2000, serviceFee: 160, tax: 240, taxRate: 0.12, total: 2400, paymentStatus: "paid", status: "confirmed", snapshot: { title: "T", location: "L", country: "C" }, createdAt: new Date() };
   // layout() ejs-mate ke bina nahi chalta, isliye yahan sirf body fragment compile check
-  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "includes/verify-banner.ejs"]) {
+  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "bookings/inbox.ejs", "bookings/price-lines.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "users/twofa.ejs", "users/login2fa.ejs", "listings/saved.ejs", "listings/index.ejs", "listings/show.ejs", "home.ejs", "includes/verify-banner.ejs", "includes/navbar.ejs", "includes/footer.ejs"]) {
     it("compiles " + f, () => { ejs.compile(fs.readFileSync(path.join(views, f), "utf8").replace(/<% layout\([^)]*\) %>/, ""), { filename: path.join(views, f), views: [views] }); });
   }
   it("verify banner renders only for unverified users", async () => {
@@ -224,5 +224,128 @@ describe("production without mail/SMS providers", () => {
       const all = logs.join("\n");
       assert.ok(!all.includes("482913") && !all.includes("9876543210"), "OTP or number leaked to logs");
     });
+  });
+});
+
+describe("pricing: weekend price, long stays, coupons", () => {
+  // 2030-01-04 is a Friday: Fri + Sat nights are weekend nights
+  const fri = new Date("2030-01-04T00:00:00Z");
+  it("charges the weekend price only on Friday and Saturday nights", () => {
+    const q = P.quote(2000, 3, { checkIn: fri, weekendPrice: 3000 });   // Fri, Sat, Sun nights
+    assert.equal(q.weekendNights, 2);
+    assert.equal(q.weekdayNights, 1);
+    assert.equal(q.baseAmount, 2000 + 3000 * 2);
+    assert.equal(q.subtotal, 8000);
+    assert.equal(q.total, q.subtotal + q.serviceFee + q.tax);
+  });
+  it("gives the long stay discount from 7 nights, and caps it at 50%", () => {
+    assert.equal(P.quote(2000, 6, { checkIn: fri, weeklyDiscount: 10 }).lengthDiscount, 0);
+    const q = P.quote(2000, 7, { checkIn: fri, weeklyDiscount: 10 });
+    assert.equal(q.lengthDiscount, 1400);
+    assert.equal(q.subtotal, 12600);
+    assert.equal(P.quote(2000, 7, { weeklyDiscount: 80 }).lengthDiscountRate, 0.5);
+  });
+  it("sets GST from the real nightly price after discounts", () => {
+    // ₹1,050 a night with 10% off for a week = ₹945 a night: below ₹1,000, so no GST
+    assert.equal(P.quote(1050, 7, { weeklyDiscount: 10 }).taxRate, 0);
+    assert.equal(P.quote(1050, 6, { weeklyDiscount: 10 }).taxRate, 0.05);
+  });
+  it("old two-argument quote still works the same", () => {
+    const q = P.quote(2000, 3);
+    assert.equal(q.subtotal, 6000); assert.equal(q.total, 6780); assert.equal(q.couponDiscount, 0); assert.equal(q.weekendNights, 0);
+  });
+  it("coupon: percent with a cap, flat, never more than room charges + fee, GST still paid", () => {
+    assert.equal(P.couponAmount({ kind: "percent", value: 10, maxDiscount: 500 }, 10000, 800), 500);
+    assert.equal(P.couponAmount({ kind: "percent", value: 10, maxDiscount: 0 }, 10000, 800), 1000);
+    assert.equal(P.couponAmount({ kind: "flat", value: 300 }, 10000, 800), 300);
+    assert.equal(P.couponAmount({ kind: "flat", value: 99999 }, 1000, 80), 1080);
+    const q = P.quote(2000, 1, { coupon: { code: "BIG", kind: "flat", value: 99999 } });
+    assert.equal(q.total, q.tax, "only GST is left to pay");
+    assert.equal(q.couponCode, "BIG");
+  });
+  it("refund is never more than what the guest paid (with a coupon)", () => {
+    const q = P.quote(2000, 3, { coupon: { code: "X", kind: "flat", value: 6000 } });
+    const b = { ...q, paymentStatus: "paid", checkIn: new Date(Date.now() + 3 * 86400000) };
+    const r = P.refundFor(b, "guest");
+    assert.ok(r.amount <= q.total, `refund ${r.amount} > paid ${q.total}`);
+  });
+});
+
+describe("csv export", () => {
+  const { toCsv, cell } = require("../utils/csv.js");
+  it("quotes cells and blocks Excel formulas", () => {
+    assert.equal(cell('He said "hi"'), '"He said ""hi"""');
+    assert.equal(cell("=HYPERLINK(1)"), `"'=HYPERLINK(1)"`);
+    assert.equal(cell("+91 98765"), `"'+91 98765"`);
+    assert.equal(cell(-250), '"-250"', "negative numbers stay numbers");
+    assert.equal(cell(new Date("2030-01-04T00:00:00Z")), '"2030-01-04"');
+    assert.ok(toCsv(["a"], [[1]]).startsWith("﻿"), "BOM so Excel shows ₹ and Hindi");
+  });
+});
+
+describe("2-step verification codes (TOTP)", () => {
+  const T = require("../utils/totp.js");
+  // RFC 6238 test secret "12345678901234567890" (ASCII)
+  const secret = T.base32Encode(Buffer.from("12345678901234567890"));
+  it("matches the RFC 6238 test vectors", () => {
+    assert.equal(T.codeAt(secret, Math.floor(59 / 30)), "287082");
+    assert.equal(T.codeAt(secret, Math.floor(1111111109 / 30)), "081804");
+    assert.equal(T.codeAt(secret, Math.floor(1234567890 / 30)), "005924");
+  });
+  it("accepts the current code (and one step of clock drift), never a used one", () => {
+    const now = 1234567890 * 1000, step = T.stepNow(now);
+    assert.equal(T.verify(secret, T.codeAt(secret, step), { now }), step);
+    assert.equal(T.verify(secret, T.codeAt(secret, step - 1), { now }), step - 1);
+    assert.equal(T.verify(secret, T.codeAt(secret, step - 2), { now }), null);
+    assert.equal(T.verify(secret, T.codeAt(secret, step), { now, lastStep: step }), null, "replay blocked");
+    assert.equal(T.verify(secret, "abc", { now }), null);
+  });
+  it("base32 round trip and backup codes", () => {
+    const raw = require("crypto").randomBytes(20);
+    assert.deepEqual(T.base32Decode(T.base32Encode(raw)), raw);
+    const codes = T.backupCodes();
+    assert.equal(codes.length, 8);
+    assert.equal(new Set(codes).size, 8);
+    assert.equal(T.normBackup(" AB3D-ef9h "), "ab3def9h");
+  });
+});
+
+describe("search filters", () => {
+  const S = require("../utils/search.js");
+  it("parses safely and builds the filter", () => {
+    const s = S.parseSearch({ q: "Goa", min: "1000", max: "x", guests: "99", category: "nope", bbox: "10,70,20,80", page: "-3" });
+    assert.equal(s.q, "Goa"); assert.equal(s.min, 1000); assert.equal(s.max, null); assert.equal(s.guests, null); assert.equal(s.category, ""); assert.equal(s.page, 1);
+    assert.deepEqual(s.bbox, { s: 10, w: 70, n: 20, e: 80 });
+    const f = S.toFilter(s);
+    assert.deepEqual(f.price, { $gte: 1000 });
+    assert.deepEqual(f.lat, { $gte: 10, $lte: 20 });
+    assert.equal(S.parseSearch({ q: { $ne: 1 } }).q, "", "objects are ignored (no NoSQL injection)");
+    assert.equal(S.parseBbox("20,70,10,80"), null, "south must be below north");
+    assert.match(S.describe(s), /Goa/);
+    assert.match(S.toQueryString(s), /bbox=10%2C70%2C20%2C80/);
+  });
+});
+
+describe("language", () => {
+  const i18n = require("../utils/i18n.js");
+  it("translates to Hindi, keeps unknown text, fills values", () => {
+    assert.equal(i18n.translator("hi")("Search"), "खोजें");
+    assert.equal(i18n.translator("en")("Search"), "Search");
+    assert.equal(i18n.translator("hi")("Some new text"), "Some new text");
+    assert.equal(i18n.translator("hi")("Show all {n}", { n: 12 }), "सभी 12 देखें");
+    assert.equal(i18n.langOf({ headers: { cookie: "a=1; lang=hi" } }), "hi");
+    assert.equal(i18n.langOf({ headers: { cookie: "lang=xx" } }), "en");
+  });
+});
+
+describe("pdf invoice", () => {
+  it("builds a valid invoice PDF with a stable number", async () => {
+    const { buildInvoice, invoiceNumber } = require("../utils/pdf.js");
+    const q = P.quote(2000, 3, { checkIn: new Date("2030-01-04T00:00:00Z"), weekendPrice: 2500, coupon: { code: "FIRST10", kind: "percent", value: 10 } });
+    const b = { ...q, code: "STY-AB12CD", createdAt: new Date("2030-05-10T10:00:00Z"), checkIn: new Date("2030-01-04"), checkOut: new Date("2030-01-07"), guests: 2, guestName: "Bharat", guestEmail: "b@example.com", status: "confirmed", paymentStatus: "paid", snapshot: { title: "Villa", location: "Goa", country: "India" } };
+    assert.equal(invoiceNumber(b), "INV/2030-31/AB12CD");
+    assert.equal(invoiceNumber({ ...b, createdAt: new Date("2031-02-01T10:00:00Z") }), "INV/2030-31/AB12CD", "Jan-Mar is the previous financial year");
+    const buf = await buildInvoice(b, null, { hostName: "Host" });
+    assert.equal(Buffer.from(buf).slice(0, 4).toString(), "%PDF");
   });
 });
