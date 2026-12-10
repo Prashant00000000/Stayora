@@ -112,6 +112,11 @@ async function settleLostRace(bookingId, payment) {
 async function createBooking({ listing, user, stay, guests, note }) {
     if (listing.owner && String(listing.owner._id || listing.owner) === String(user._id)) throw new Expresserror("You can't book your own listing.", 400);
     if (guests > (listing.guests || 2)) throw new Expresserror(`This place hosts up to ${listing.guests || 2} guests.`, 400);
+    // Suspended host ki listing par booking/payment nahi (User record hi asli source hai, flag peeche reh jaye tab bhi)
+    const ownerId = listing.owner && (listing.owner._id || listing.owner);
+    if (listing.ownerSuspended || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
+        throw new Expresserror("This listing isn't taking bookings right now.", 409);
+    }
 
     const q = pricing.quote(listing.price, stay.nights);
     if (q.total <= 0) throw new Expresserror("This listing has no price set, so it can't be booked yet.", 400);

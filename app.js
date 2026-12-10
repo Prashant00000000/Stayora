@@ -56,7 +56,10 @@ if (isProd && !process.env.SESSION_SECRET) {
 
 // Purani listings/reviews (jin par owner/author nahi hai) ko login wala koi bhi edit/delete kar sake?
 // Development mein true (tumhara purana data chalta rahe). Production mein false rakho.
-const ALLOW_UNOWNED = process.env.ALLOW_UNOWNED_EDIT ? process.env.ALLOW_UNOWNED_EDIT === "true" : !isProd;
+// Bina owner wali (purani seed) listings ko koi bhi logged-in user edit/delete kar sake? Default BAND.
+// Pehle ye production ke alawa apne aap chalu tha: NODE_ENV bhoolne par live site par bhi khula reh jata.
+// Development mein chahiye to .env mein ALLOW_UNOWNED_EDIT=true likho (production mein kabhi nahi).
+const ALLOW_UNOWNED = !isProd && process.env.ALLOW_UNOWNED_EDIT === "true";
 
 // Review control: "stay" = sirf checked-in ya poora ruke hue guest review kar sakte hain (default), "open" = koi bhi logged-in user
 const REVIEW_POLICY = process.env.REVIEW_POLICY === "open" ? "open" : "stay";
@@ -246,7 +249,14 @@ async function main() {
     // Booking ka UNIQUE index (double-booking guard) pehle ban jana chahiye, tabhi traffic lo
     await Promise.all([BookingNight.init(), Booking.init(), Payment.init()]);
     await Promise.all([User.init(), Listing.init(), Review.init()]).catch(e => console.error("[index] kuch index ban nahi paye:", e.message));
+    // Suspended hosts ki listings ka flag sync (jo is feature se pehle suspend hue the unke liye bhi)
+    const suspended = await User.find({ disabled: true }).distinct("_id");
+    await Listing.updateMany({ ownerSuspended: true, owner: { $nin: suspended } }, { $set: { ownerSuspended: false } });
+    if (suspended.length) await Listing.updateMany({ owner: { $in: suspended }, ownerSuspended: { $ne: true } }, { $set: { ownerSuspended: true } });
 }
+
+// Public jagah (home, search, suggestions) sirf ye listings dikhti hain
+const VISIBLE = { ownerSuspended: { $ne: true } };
 
 
 // ---------- LISTING CARD HELPERS ----------
@@ -254,7 +264,7 @@ const LISTINGS_PER_PAGE = 12;
 
 // Cards ke liye listings + har ek ka average rating (sirf is page ke listings par $lookup chalta hai)
 const fetchCards = (filter, sort, skip, limit) => Listing.aggregate([
-    { $match: filter },
+    { $match: { ...filter, ...VISIBLE } },
     { $sort: sort },
     { $skip: skip },
     { $limit: limit },
@@ -475,12 +485,12 @@ app.get('/', wrapAsync(async (req, res) => {
     const [latest, places, total] = await Promise.all([
         fetchCards({}, { _id: -1 }, 0, 8),
         Listing.aggregate([
-            { $match: { location: { $type: "string" } } },
+            { $match: { location: { $type: "string" }, ...VISIBLE } },
             { $group: { _id: { $toLower: "$location" }, name: { $first: "$location" }, country: { $first: "$country" }, count: { $sum: 1 }, image: { $first: "$image" }, images: { $first: "$images" } } },
             { $sort: { count: -1, _id: 1 } },
             { $limit: 6 }
         ]),
-        Listing.estimatedDocumentCount()
+        Listing.countDocuments(VISIBLE)
     ]);
     res.render('home.ejs', { latest, places, totalListings: total, wishIds: wishIdsOf(req) });
 }));
@@ -493,7 +503,7 @@ app.get("/api/suggest", suggestLimiter, wrapAsync(async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (q.length < 2) return res.json({ items: [] });
     const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    const rows = await Listing.find({ $or: [{ title: rx }, { location: rx }, { country: rx }] })
+    const rows = await Listing.find({ $or: [{ title: rx }, { location: rx }, { country: rx }], ...VISIBLE })
         .select("title location country").limit(40).lean();
     const seen = new Set(), places = [], stays = [];
     for (const r of rows) {
@@ -525,7 +535,7 @@ app.get("/listings", wrapAsync(async (req, res) => {
     const page = Math.min(500, Math.max(1, parseInt(req.query.page, 10) || 1));
 
     // Sirf string values filter mein jati hain (q[$ne] jaisi NoSQL injection nahi chalegi)
-    const filter = {};
+    const filter = { ...VISIBLE };
     if (q) {
         const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
         filter.$or = [{ title: rx }, { location: rx }, { country: rx }];
@@ -543,7 +553,7 @@ app.get("/listings", wrapAsync(async (req, res) => {
     const [total, listings, catRows] = await Promise.all([
         Listing.countDocuments(filter),
         fetchCards(filter, sortStage, (page - 1) * LISTINGS_PER_PAGE, LISTINGS_PER_PAGE),
-        Listing.aggregate([{ $group: { _id: "$category", n: { $sum: 1 } } }])
+        Listing.aggregate([{ $match: VISIBLE }, { $group: { _id: "$category", n: { $sum: 1 } } }])
     ]);
     const catCounts = {};
     let catAll = 0;

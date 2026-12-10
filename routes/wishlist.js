@@ -26,8 +26,10 @@ module.exports = ({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash,
                 { _id: req.user._id, [`wishlist.${MAX - 1}`]: { $exists: false } },
                 { $addToSet: { wishlist: id } }
             );
-            wished = r.modifiedCount > 0;
-            full = !wished;
+            if (r.modifiedCount > 0) wished = true;
+            // Kuch nahi juda: ya to list bhari hai, ya double-click mein dusri request ne pehle hi jod diya
+            else if (await User.exists({ _id: req.user._id, wishlist: id })) wished = true;
+            else { wished = false; full = true; }
         }
 
         const count = (await User.findById(req.user._id).select("wishlist").lean()).wishlist.length;

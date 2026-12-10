@@ -25,7 +25,10 @@ const listingSchema = new Schema({
     lng:         { type: Number, min: -180, max: 180 },
 
     reviews:     [{ type: Schema.Types.ObjectId, ref: "Review" }],
-    owner:       { type: Schema.Types.ObjectId, ref: "User", index: true }
+    owner:       { type: Schema.Types.ObjectId, ref: "User", index: true },
+    // Owner admin ne suspend kiya: listing search/home mein nahi dikhti aur book nahi hoti.
+    // Admin suspend/unsuspend karne par set hota hai (aur app start hone par sync).
+    ownerSuspended: { type: Boolean, default: false }
 }, { timestamps: true });
 
 // Search / sort ke liye

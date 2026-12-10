@@ -33,6 +33,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         if (u.role === "admin") { setFlash(req, "error", "Admins can't be suspended from here."); return res.redirect("/admin#users"); }
         u.disabled = !u.disabled;
         await u.save();
+        await Listing.updateMany({ owner: u._id }, { $set: { ownerSuspended: u.disabled } });   // listings bhi chhupao / wapas dikhao
         setFlash(req, "success", `${u.username} is now ${u.disabled ? "suspended" : "active"}.`);
         res.redirect("/admin#users");
     }));

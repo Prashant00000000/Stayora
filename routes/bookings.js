@@ -49,8 +49,9 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         if (error) return res.json({ ok: false, message: "Choose your check-in and checkout dates." });
         const stay = pricing.validateStay(value.checkIn, value.checkOut);
         if (stay.error) return res.json({ ok: false, message: stay.error });
-        const listing = await Listing.findById(req.params.id).select("price guests");
+        const listing = await Listing.findById(req.params.id).select("price guests ownerSuspended");
         if (!listing) throw new Expresserror("Listing Not Found", 404);
+        if (listing.ownerSuspended) return res.json({ ok: false, message: "This listing isn't taking bookings right now." });
         if (value.guests > (listing.guests || 2)) return res.json({ ok: false, message: `This place hosts up to ${listing.guests || 2} guests.` });
         const free = await svc.nightsFree(listing._id, pricing.enumerateNights(stay.checkIn, stay.nights));
         res.json({ ok: true, available: free, ...pricing.quote(listing.price, stay.nights) });
@@ -125,9 +126,17 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         res.redirect(`/bookings/${b._id}?paid=1`);
     }));
 
-    // Razorpay: browser se aaya payment verify karo
-    async function settleRazorpay({ orderId, paymentId }) {
-        const details = await payments.fetchPayment(paymentId);
+    // Razorpay: payment ko booking se jodo aur confirm karo. details webhook se aaye hon to wahi, warna Razorpay se maango.
+    // Signature sirf ye batata hai ki payment Razorpay ki hai; paisa sach mein capture hua ya nahi, ye alag se check hota hai.
+    // Return: confirmPaid ka result, ya null (abhi capture nahi hua / match nahi hua: booking pending rehti hai).
+    async function settleRazorpay({ orderId, paymentId, details }) {
+        const order = await Payment.findOne({ provider: "razorpay", providerOrderId: orderId }).select("amount").lean();
+        if (!order) return null;
+        details = details || await payments.fetchPayment(paymentId);
+        if (!payments.isCapturedFor(details, { orderId, amountRupees: order.amount })) {
+            console.warn("[razorpay] not confirming yet:", orderId, paymentId, details && details.status, details && details.amountPaise);
+            return null;
+        }
         let pay;
         try {
             pay = await Payment.findOneAndUpdate(
@@ -149,8 +158,13 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         if (![orderId, paymentId, signature].every(x => typeof x === "string" && x.length < 100)) return res.status(400).json({ ok: false, message: "Invalid payment data." });
         const mine = await Payment.exists({ booking: b._id, providerOrderId: orderId });   // ye order isi booking ka hona chahiye
         if (!mine || !payments.verifyCheckoutSignature({ orderId, paymentId, signature })) return res.status(400).json({ ok: false, message: "Payment could not be verified." });
-        await settleRazorpay({ orderId, paymentId });
-        setFlash(req, "success", "Payment successful. Your booking is confirmed!");
+        const settled = await settleRazorpay({ orderId, paymentId });
+        if (!settled) {
+            // Paisa abhi capture nahi hua (ya bank se confirm ho raha hai). Webhook "payment.captured" aane par booking khud confirm hogi.
+            setFlash(req, "success", "We're confirming your payment with the bank. Your booking will update shortly.");
+            return res.json({ ok: true, pending: true, redirect: `/bookings/${b._id}` });
+        }
+        setFlash(req, "success", settled.refunded ? "Your payment was refunded because these dates are no longer available." : "Payment successful. Your booking is confirmed!");
         res.json({ ok: true, redirect: `/bookings/${b._id}?paid=1` });
     }));
 
@@ -161,8 +175,8 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         let evt; try { evt = JSON.parse(raw.toString("utf8")); } catch (e) { return res.status(400).json({ ok: false }); }
         const ent = evt && evt.payload && evt.payload.payment && evt.payload.payment.entity;
         if (["payment.captured", "order.paid"].includes(evt.event) && ent && ent.order_id && ent.id) {
-            const pay = await Payment.findOne({ provider: "razorpay", providerOrderId: ent.order_id });
-            if (pay && Math.round(pay.amount * 100) === Number(ent.amount)) await settleRazorpay({ orderId: ent.order_id, paymentId: ent.id });
+            // Amount, status aur order ka check settleRazorpay mein hota hai (webhook ki apni payment detail se)
+            await settleRazorpay({ orderId: ent.order_id, paymentId: ent.id, details: payments.describePayment(ent) });
         }
         res.json({ ok: true });
     }));
