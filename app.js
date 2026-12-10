@@ -1023,7 +1023,19 @@ if (require.main === module) start();
 // khud bhi function ki tarah chalata hai aur default export ek function maangta hai, isliye export yahi handler hai.
 // app, main, start isi par rakhe hain: tests, cluster.js aur api/index.js inhe pehle jaisa use karte hain.
 let ready = null;
+// Vercel har request par apne "helpers" seedhe req/res par lagata hai (res.redirect, res.status, res.json, req.query,
+// req.body...). Ye Express ke apne functions ko chhupa dete hain: Vercel ka res.redirect 307 bhejta hai, jisse login ke
+// baad browser POST dobara bhejta tha ("listing is required"). Express ko dene se pehle inhe hata do.
+const VERCEL_RES_HELPERS = ["status", "send", "json", "redirect", "setDraftMode", "setPreviewData", "clearPreviewData", "revalidate"];
+const VERCEL_REQ_HELPERS = ["query", "cookies", "body"];
+function dropOwn(obj, keys) {
+    for (const k of keys) {
+        if (Object.prototype.hasOwnProperty.call(obj, k)) { try { delete obj[k]; } catch (e) { /* ignore */ } }
+    }
+}
 function handler(req, res) {
+    dropOwn(res, VERCEL_RES_HELPERS);
+    dropOwn(req, VERCEL_REQ_HELPERS);
     if (!ready) ready = main().catch((e) => { ready = null; throw e; });
     ready.then(() => app(req, res), (e) => {
         console.error("[vercel] database connect nahi hua:", e.message);
