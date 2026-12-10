@@ -1,6 +1,6 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead hd-top"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div>
+  <div class="sx-pagehead hd-top"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/inbox"><i class="fa-regular fa-comments"></i> Messages</a><a class="sx-btn sx-btn-ghost" href="/host/bookings.csv"><i class="fa-solid fa-file-csv"></i> Earnings (CSV)</a><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div></div>
 
   <div class="hd-stats">
     <div class="hd-stat"><span>Total earned</span><b><%= inr(stats.earned) %></b><small>excl. fees and GST</small></div>

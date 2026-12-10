@@ -1,0 +1,163 @@
+/* ===== Naye features: coupon, pricing, chat, inbox, map, gallery, report, admin, 2FA, saved searches, dark mode ===== */
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
+
+/* ---------- Booking box: coupon, rules, discount lines ---------- */
+.bw-coupon { margin:12px 0 4px; border:1px dashed #d6d6d6; border-radius:12px; padding:8px 12px; }
+.bw-coupon summary { cursor:pointer; font-weight:600; font-size:.9rem; color:var(--sx-ink); list-style:none; }
+.bw-coupon summary::-webkit-details-marker { display:none; }
+.bw-coupon summary i { color:var(--sx-accent); margin-right:4px; }
+.bw-coupon-row { display:flex; gap:8px; margin-top:10px; }
+.bw-coupon-row input { flex:1; min-width:0; border:1px solid #ccc; border-radius:10px; padding:9px 12px; text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
+.bw-coupon-row .sy-btn { width:auto; margin:0; padding:9px 16px; }
+.bw-coupon-msg { margin:8px 0 2px; font-size:.85rem; font-weight:600; }
+.bw-coupon-msg.ok { color:#067647; }
+.bw-coupon-msg.bad { color:#b42318; }
+.bw-rules { list-style:none; padding:0; margin:10px 0 0; display:grid; gap:4px; font-size:.86rem; color:var(--sx-mute); }
+.bw-rules i { width:18px; color:var(--sx-accent); }
+.bw-break .disc span:last-child, .ck-lines .disc span:last-child { color:#067647; font-weight:600; }
+.ck-lines small { color:var(--sx-mute); }
+
+/* ---------- Listing form ---------- */
+.lf-ex { cursor:default; }
+.lf-ex-cover { position:absolute; top:6px; left:6px; background:rgba(0,0,0,.7); color:#fff; font-size:.7rem; font-weight:700; padding:2px 8px; border-radius:999px; display:none; }
+.lf-ex.cover .lf-ex-cover { display:block; }
+.lf-ex-x { cursor:pointer; }
+.lf-ex-x input { position:absolute; opacity:0; pointer-events:none; }
+.lf-ex-x:has(input:checked) { background:#c0152f; }
+.lf-ex-x:has(input:checked)::after { content:" (will be removed)"; }
+.lf-ex:has(.lf-ex-x input:checked) img { opacity:.4; }
+.lf-move { position:absolute; top:6px; right:6px; width:30px; height:30px; border-radius:50%; border:0; background:rgba(255,255,255,.92); color:#222; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:pointer; }
+.lf-ex.cover .lf-move { display:none; }
+
+/* ---------- Booking page: chat, invoice ---------- */
+.bd-chat h3 small { font-weight:400; font-size:.85rem; }
+.bd-thread { max-height:360px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:6px 2px 10px; }
+.bd-msg { max-width:80%; align-self:flex-start; background:#f2f2f4; border-radius:16px 16px 16px 4px; padding:9px 13px; }
+.bd-msg.mine { align-self:flex-end; background:#ffe4ea; border-radius:16px 16px 4px 16px; }
+.bd-msg p { margin:0; white-space:pre-wrap; word-break:break-word; line-height:1.45; }
+.bd-msg small { display:block; margin-top:3px; color:var(--sx-mute); font-size:.72rem; }
+.bd-chat-form { display:flex; gap:8px; align-items:flex-end; margin-top:8px; }
+.bd-chat-form textarea { flex:1; resize:vertical; min-height:46px; max-height:160px; border:1px solid #ccc; border-radius:12px; padding:10px 12px; }
+.bd-chat-form .sx-btn { padding:12px 16px; }
+.bd-chat-hint { font-size:.78rem; margin:8px 0 0; }
+.bd-invoice { margin-top:8px; }
+
+/* ---------- Inbox ---------- */
+.ib-list { display:grid; gap:10px; }
+.ib-row { display:grid; grid-template-columns:56px 1fr auto; gap:14px; align-items:center; padding:12px; border:1px solid var(--sx-line); border-radius:16px; color:inherit; text-decoration:none; background:#fff; }
+.ib-row:hover { box-shadow:0 4px 16px rgba(0,0,0,.08); }
+.ib-row.unread { border-color:var(--sx-accent); }
+.ib-row img, .ib-ph { width:56px; height:56px; border-radius:12px; object-fit:cover; display:grid; place-items:center; background:#f2f2f2; color:var(--sx-mute); }
+.ib-main { display:grid; gap:2px; min-width:0; }
+.ib-main small { font-weight:400; color:var(--sx-mute); }
+.ib-last { color:var(--sx-mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ib-row.unread .ib-last { color:var(--sx-ink); font-weight:600; }
+.ib-meta { display:grid; justify-items:end; gap:6px; color:var(--sx-mute); }
+.sn-badge-in { position:static; margin-left:auto; }
+
+/* ---------- Search page: list/map, save search ---------- */
+.ix-tools { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.ix-view { display:inline-flex; border:1px solid #ddd; border-radius:999px; overflow:hidden; }
+.ix-view a { padding:6px 14px; font-size:.88rem; font-weight:600; color:var(--sx-ink); text-decoration:none; }
+.ix-view a.on { background:var(--sx-ink); color:#fff; }
+.ix-save { margin:0; }
+.ix-mapwrap { position:relative; margin:0 0 22px; }
+.ix-map { height:min(60vh,520px); border-radius:18px; border:1px solid var(--sx-line); z-index:0; }
+.ix-area { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:500; border:0; background:#fff; color:#222; font-weight:700; padding:9px 16px; border-radius:999px; box-shadow:0 4px 14px rgba(0,0,0,.2); cursor:pointer; }
+.ix-maphint { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); z-index:500; margin:0; background:rgba(0,0,0,.75); color:#fff; padding:6px 12px; border-radius:999px; font-size:.85rem; }
+.ix-pin { background:none; border:0; }
+.ix-pin span { display:inline-block; transform:translate(-50%,-50%); background:#fff; color:#222; font-weight:700; font-size:.8rem; padding:4px 9px; border-radius:999px; box-shadow:0 2px 8px rgba(0,0,0,.3); white-space:nowrap; }
+.ix-pin:hover span { background:#222; color:#fff; }
+.ix-pop { display:grid; gap:3px; color:#222; text-decoration:none; width:200px; }
+.ix-pop img { width:100%; height:110px; object-fit:cover; border-radius:10px; }
+.ix-pop small { color:#6a6a6a; }
+
+/* ---------- Saved searches ---------- */
+.ss-row { display:flex; align-items:center; gap:14px; }
+.ss-main { flex:1; display:grid; gap:2px; color:inherit; text-decoration:none; }
+.ss-main small { color:var(--sx-mute); }
+.ss-row form { margin:0; }
+.sx-link-btn.danger { color:#b42318; }
+
+/* ---------- Listing page: gallery, report, hidden note ---------- */
+.sy-allphotos { position:absolute; right:16px; bottom:16px; border:1px solid #222; background:#fff; color:#222; border-radius:10px; padding:7px 12px; font-weight:600; font-size:.88rem; cursor:pointer; }
+.sy-hiddennote { margin-bottom:16px; }
+.sy-report-link { display:inline-flex; gap:6px; align-items:center; border:0; background:none; color:var(--sx-mute); text-decoration:underline; padding:0; margin-top:12px; cursor:pointer; font-size:.88rem; }
+.sy-rev-flag { margin-left:auto; border:0; background:none; color:#9a9a9a; cursor:pointer; padding:6px; border-radius:8px; }
+.sy-rev-flag:hover { color:#b42318; background:#fff1f1; }
+.rp-reasons { display:grid; gap:8px; margin:6px 0; }
+.rp-reasons label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+
+.gl { width:100vw; height:100vh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:#0c0c0e; color:#fff; }
+.gl::backdrop { background:#0c0c0e; }
+.gl[open] { display:grid; grid-template-rows:auto 1fr auto; }
+.gl-top { display:flex; justify-content:space-between; align-items:center; padding:12px 18px; font-weight:600; }
+.gl-x { border:0; background:rgba(255,255,255,.12); color:#fff; width:40px; height:40px; border-radius:50%; cursor:pointer; font-size:1.1rem; }
+.gl-stage { position:relative; overflow:hidden; display:grid; place-items:center; min-height:0; touch-action:pan-y; }
+.gl-stage img { max-width:100%; max-height:100%; object-fit:contain; cursor:zoom-in; transition:transform .25s ease; user-select:none; }
+.gl-stage.zoom img { transform:scale(2.2); cursor:zoom-out; }
+.gl-nav { position:absolute; top:50%; transform:translateY(-50%); border:0; width:46px; height:46px; border-radius:50%; background:rgba(255,255,255,.9); color:#222; cursor:pointer; font-size:1.1rem; z-index:2; }
+.gl-prev { left:16px; } .gl-next { right:16px; }
+.gl-strip { display:flex; gap:8px; overflow-x:auto; padding:12px 18px 18px; justify-content:center; }
+.gl-strip button { flex:0 0 auto; border:2px solid transparent; padding:0; border-radius:10px; overflow:hidden; background:none; cursor:pointer; opacity:.6; }
+.gl-strip button.on { border-color:#fff; opacity:1; }
+.gl-strip img { width:72px; height:52px; object-fit:cover; display:block; }
+@media (max-width:640px) { .gl-nav { width:38px; height:38px; } .gl-prev { left:8px; } .gl-next { right:8px; } .gl-strip { justify-content:flex-start; } }
+
+/* ---------- Admin ---------- */
+.ad-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; }
+a.hd-stat { color:inherit; text-decoration:none; }
+.ad-report { display:grid; gap:10px; padding:14px 0; border-top:1px solid var(--sx-line); }
+.ad-report:first-of-type { border-top:0; }
+.ad-report small { display:block; color:var(--sx-mute); }
+.ad-act { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0; }
+.ad-act input { flex:1 1 220px; border:1px solid #ccc; border-radius:10px; padding:7px 10px; }
+.ad-sub { font-size:1rem; margin:18px 0 6px; }
+.ad-coupon-form { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; align-items:end; margin:0 0 16px; }
+.ad-coupon-form label { display:grid; gap:4px; font-size:.82rem; font-weight:600; }
+.ad-coupon-form input, .ad-coupon-form select { border:1px solid #ccc; border-radius:10px; padding:8px 10px; font-weight:400; }
+.ad-coupon-form .wide { grid-column:span 2; }
+.ad-uact { display:flex; gap:12px; align-items:center; }
+.ad-uact form { margin:0; }
+.ad-warn summary { list-style:none; cursor:pointer; }
+.ad-warn summary::-webkit-details-marker { display:none; }
+.ad-warn form { display:flex; gap:6px; margin-top:6px; }
+.ad-warn input { border:1px solid #ccc; border-radius:8px; padding:5px 8px; min-width:200px; }
+.hd-actions { display:flex; gap:10px; flex-wrap:wrap; }
+
+/* ---------- Profile: 2FA, alerts, warnings ---------- */
+.pf-more summary { list-style:none; cursor:pointer; }
+.pf-more summary::-webkit-details-marker { display:none; }
+.pf-more .ap-form { margin-top:12px; }
+.pf-toggle { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:0 0 8px; }
+.pf-toggle p { flex:1; margin:0; }
+.pf-warn { padding-left:18px; margin:0 0 8px; }
+.pf-warn li { margin:4px 0; }
+.tf-steps { padding-left:20px; display:grid; gap:22px; }
+.tf-steps li > img { display:block; margin:12px 0 8px; border:1px solid var(--sx-line); border-radius:12px; background:#fff; }
+.tf-key { display:inline-block; margin-top:6px; padding:6px 10px; background:#f4f4f4; border-radius:8px; letter-spacing:.08em; font-weight:700; word-break:break-all; }
+.tf-steps .ap-inline { margin-top:10px; }
+.tf-codes { columns:2; padding-left:22px; margin:14px 0; }
+.tf-codes code { font-size:1.05rem; letter-spacing:.06em; }
+.tf-row { display:flex; gap:10px; flex-wrap:wrap; }
+
+/* ---------- Warning bar, footer prefs ---------- */
+.sx-warnbar { display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; background:#fde7e9; color:#7a1230; padding:10px 16px; font-size:.92rem; }
+.sx-warnbar form { margin:0; }
+.sx-warnbar button { border:1px solid #7a1230; background:#fff; color:#7a1230; border-radius:8px; padding:4px 12px; font-weight:600; cursor:pointer; }
+.footer-prefs { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+.ft-lang { display:flex; gap:4px; align-items:center; margin:0; color:#6a6a6a; }
+.ft-lang button, .ft-theme { border:1px solid #ddd; background:none; border-radius:999px; padding:4px 11px; font-size:.85rem; color:#444; cursor:pointer; }
+.ft-lang button.on { background:#222; color:#fff; border-color:#222; }
+.sn-theme { border:0; background:none; cursor:pointer; }
+
+/* ===== Dark mode =====
+   Poore page ke rang ulat diye jaate hain (jaise Dark Reader karta hai), phir photos, map, QR aur video ko wapas
+   asli rang mein. Isse har purana-naya component bina alag CSS ke dark ho jata hai. Root element par filter
+   "position: fixed" ko nahi todta. */
+html[data-theme="dark"] { filter:invert(.9) hue-rotate(180deg); background:#fff; color-scheme:light; }
+html[data-theme="dark"] :is(img, video, picture, iframe, canvas, .leaflet-container, .sy-map, [data-keep-colors]) { filter:invert(1) hue-rotate(180deg); }
+html[data-theme="dark"] .leaflet-container img, html[data-theme="dark"] picture img { filter:none; }
+html[data-theme="dark"] .gl { filter:invert(1) hue-rotate(180deg); }
+html[data-theme="dark"] .gl img { filter:none; }
+html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-drop, .sg, dialog, .ib-row) { box-shadow:none !important; }

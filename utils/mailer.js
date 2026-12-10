@@ -111,6 +111,72 @@ const templates = {
             text: `Booking ${b.code} was cancelled by ${who}. ${refund}`,
             html: layout("Booking cancelled", p(`Booking <strong>${esc(b.code)}</strong> for ${esc(b.snapshot && b.snapshot.title)} (${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}) was cancelled by ${esc(who)}.`) + p(esc(refund)), { url: link, label: "View booking" })
         };
+    },
+    // Check-in se ek din pehle (guest)
+    checkinReminderGuest(b, link) {
+        const t = b.snapshot && b.snapshot.title;
+        return {
+            subject: `Tomorrow: your stay at ${t} (${b.code})`,
+            text: `Your stay at ${t} starts tomorrow, ${dateStr(b.checkIn)} (check-in from 2 PM). Booking code ${b.code}. Your e-ticket: ${link}`,
+            html: layout("Your trip starts tomorrow", p(`Your stay at <strong>${esc(t)}</strong> starts on <strong>${dateStr(b.checkIn)}</strong>. Check-in is from 2 PM.`) +
+                p(`Booking code: <strong>${esc(b.code)}</strong>. Show the e-ticket QR code and a photo ID to your host.`) + p("Need to tell your host something? Send a message from your booking page."), { url: link, label: "Open e-ticket" })
+        };
+    },
+    // Check-in se ek din pehle (host)
+    checkinReminderHost(b, link) {
+        const t = b.snapshot && b.snapshot.title;
+        return {
+            subject: `Guest arriving tomorrow: ${b.guestName} (${b.code})`,
+            text: `${b.guestName} arrives at ${t} tomorrow, ${dateStr(b.checkIn)}, for ${b.nights} night(s), ${b.guests} guest(s). Booking ${b.code}: ${link}`,
+            html: layout("A guest arrives tomorrow", p(`<strong>${esc(b.guestName)}</strong> arrives at <strong>${esc(t)}</strong> on ${dateStr(b.checkIn)}.`) +
+                p(`${esc(b.nights)} night(s) · ${esc(b.guests)} guest(s) · Booking code ${esc(b.code)}`) + p("Check the guest in by scanning their QR code or entering the booking code on your host dashboard."), { url: link, label: "View booking" })
+        };
+    },
+    // Checkout ke baad review ki yaad
+    reviewReminder(b, link) {
+        const t = b.snapshot && b.snapshot.title;
+        return {
+            subject: `How was your stay at ${t}?`,
+            text: `Thanks for staying at ${t}. Tell other travellers how it was: ${link}`,
+            html: layout("How was your stay?", p(`Thanks for staying at <strong>${esc(t)}</strong>. A short review helps other travellers and your host.`), { url: link, label: "Write a review" })
+        };
+    },
+    // Booking par naya message
+    newMessage(b, fromName, body, link) {
+        const short = String(body || "").slice(0, 300);
+        return {
+            subject: `New message from ${fromName} (${b.code})`,
+            text: `${fromName} wrote about booking ${b.code}:\n\n${short}\n\nReply: ${link}`,
+            html: layout(`New message from ${fromName}`, p(`About booking <strong>${esc(b.code)}</strong> · ${esc(b.snapshot && b.snapshot.title)}`) +
+                `<blockquote style="margin:0 0 14px;padding:12px 16px;background:#f7f7f7;border-radius:10px;color:#333;white-space:pre-wrap">${esc(short)}</blockquote>`, { url: link, label: "Reply" })
+        };
+    },
+    // Wishlist ki listing sasti hui
+    priceDrop(listing, oldPrice, link) {
+        return {
+            subject: `Price drop: ${listing.title} is now ${rupee(listing.price)} a night`,
+            text: `${listing.title} in ${listing.location} dropped from ${rupee(oldPrice)} to ${rupee(listing.price)} a night. ${link}\n\nTurn off price alerts on your profile page.`,
+            html: layout("A place you saved is cheaper", p(`<strong>${esc(listing.title)}</strong> in ${esc(listing.location)} is now <strong>${rupee(listing.price)}</strong> a night (was <s>${rupee(oldPrice)}</s>).`) +
+                p(`<span style="font-size:12px;color:#888">You get this because the place is on your wishlist. Turn off price alerts on your profile page.</span>`), { url: link, label: "See the place" })
+        };
+    },
+    // Saved search mein nayi listings
+    savedSearchMatches(name, listings, link) {
+        const items = listings.slice(0, 6).map(l => `<li style="margin:0 0 6px"><strong>${esc(l.title)}</strong> · ${esc(l.location)} · ${rupee(l.price)}/night</li>`).join("");
+        return {
+            subject: `${listings.length} new stay${listings.length > 1 ? "s" : ""} for "${name}"`,
+            text: `New stays for your saved search "${name}":\n` + listings.slice(0, 6).map(l => `- ${l.title}, ${l.location}, ${rupee(l.price)}/night`).join("\n") + `\n\nSee all: ${link}`,
+            html: layout("New stays for your search", p(`New places match your saved search <strong>${esc(name)}</strong>:`) + `<ul style="padding-left:18px;color:#444">${items}</ul>`, { url: link, label: "See them all" })
+        };
+    },
+    // Admin ki warning
+    accountWarning(user, reason, link) {
+        return {
+            subject: "A warning about your Stayora account",
+            text: `Hi ${user.username}, our team reviewed a report about your account or content.\n\nReason: ${reason}\n\nPlease follow the Stayora terms. Repeated problems can lead to suspension. ${link}`,
+            html: layout("A warning about your account", p(`Hi ${esc(user.username)}, our team reviewed a report about your account or content.`) +
+                p(`<strong>Reason:</strong> ${esc(reason)}`) + p("Please follow the Stayora terms. Repeated problems can lead to suspension."), { url: link, label: "Read the terms" })
+        };
     }
 };
 

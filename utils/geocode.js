@@ -5,6 +5,8 @@ const cache = new Map();
 async function geocode(location, country) {
     const q = [location, country].filter(Boolean).join(", ").trim();
     if (!q) return null;
+    // Tests (aur GEOCODE=off) mein bahar ki service ko request nahi
+    if (process.env.NODE_ENV === "test" || process.env.GEOCODE === "off") return null;
     if (cache.has(q)) return cache.get(q);
     try {
         const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(q), {

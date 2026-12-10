@@ -1,0 +1,20 @@
+<%
+  // Booking ka price breakdown (checkout + booking page). Purani bookings mein weekend/discount fields nahi hote.
+  const _b = b;
+  const _wk = Number(_b.weekendNights) || 0;
+  const _wd = (typeof _b.weekdayNights === 'number') ? _b.weekdayNights : (_b.nights - _wk);
+  const _n = (k) => k + ' night' + (k > 1 ? 's' : '');
+%>
+<div class="ck-lines">
+  <% if (_wk > 0) { %>
+    <% if (_wd > 0) { %><div><span><%= inr(_b.pricePerNight) %> &times; <%= _n(_wd) %></span><span><%= inr(_b.pricePerNight * _wd) %></span></div><% } %>
+    <div><span><%= inr(_b.weekendPrice) %> &times; <%= _n(_wk) %> <small>(weekend)</small></span><span><%= inr(_b.weekendPrice * _wk) %></span></div>
+  <% } else { %>
+    <div><span><%= inr(_b.pricePerNight) %> &times; <%= _n(_b.nights) %></span><span><%= inr(_b.baseAmount || _b.subtotal) %></span></div>
+  <% } %>
+  <% if (_b.lengthDiscount > 0) { %><div class="disc"><span>Long stay discount (<%= Math.round(_b.lengthDiscountRate * 100) %>%)</span><span>&minus;<%= inr(_b.lengthDiscount) %></span></div><% } %>
+  <div><span>Service fee</span><span><%= inr(_b.serviceFee) %></span></div>
+  <div><span>GST (<%= Math.round(_b.taxRate * 100) %>%)</span><span><%= inr(_b.tax) %></span></div>
+  <% if (_b.couponDiscount > 0) { %><div class="disc"><span>Coupon <b><%= _b.couponCode %></b></span><span>&minus;<%= inr(_b.couponDiscount) %></span></div><% } %>
+  <div class="total"><span><%= (typeof totalLabel !== 'undefined' && totalLabel) || 'Total' %></span><span><%= inr(_b.total) %></span></div>
+</div>

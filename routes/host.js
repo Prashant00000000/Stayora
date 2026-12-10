@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const V = require("../utils/validators.js");
 const pricing = require("../utils/pricing.js");
 const svc = require("../services/bookingService.js");
+const { sendCsv } = require("../utils/csv.js");
 
 // Host ki kamai = room charges (subtotal) jo host ke paas rehte hain:
 //   confirmed booking                          -> poora subtotal
@@ -63,6 +64,18 @@ module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresse
                 occupancy: ids.length ? Math.min(100, Math.round(booked30 / (30 * ids.length) * 100)) : 0
             }
         });
+    }));
+
+    // Kamai ki CSV (Excel). "Your earnings" wahi hisaab jo dashboard par: confirmed = poora, guest ne der se cancel kiya = jo ruka.
+    router.get("/host/bookings.csv", isLoggedIn, wrapAsync(async (req, res) => {
+        const rows = await Booking.find({ host: req.user._id, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(20000).lean();
+        const now = new Date();
+        const earned = (b) => b.status === "confirmed" ? b.subtotal
+            : (b.cancel && b.cancel.byRole === "guest" && ["paid", "partially_refunded"].includes(b.paymentStatus)) ? Math.round(b.subtotal * (100 - (b.cancel.refundPercent || 0)) / 100) : 0;
+        sendCsv(res, `stayora-host-earnings-${pricing.toISO(now)}.csv`,
+            ["Booking code", "Listing", "Guest", "Check-in", "Checkout", "Nights", "Guests", "Status", "Room charges", "Your earnings", "Booked on"],
+            rows.map(b => [b.code, b.snapshot && b.snapshot.title, b.guestName, pricing.toISO(b.checkIn), pricing.toISO(b.checkOut), b.nights, b.guests,
+                pricing.stageOf(b, now), b.subtotal, earned(b), b.createdAt]));
     }));
 
     // Booking code se guest dhundo (host apni hi listing ki booking dekh sakta hai)

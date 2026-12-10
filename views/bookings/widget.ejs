@@ -2,19 +2,19 @@
   // Variables: listing, price, maxGuests, isOwner, user (currentUser ya null)
   const _max = Math.max(1, Math.min(20, Number(maxGuests) || 2));
   // Booking form tabhi jab listing sach mein book ho sakti hai (owner hai, suspend nahi, apni nahi)
-  const _bookable = !isOwner && !!listing.owner && !listing.ownerSuspended;
+  const _bookable = !isOwner && !!listing.owner && !listing.ownerSuspended && !listing.hidden;
   // Logged in par email verify nahi: booking se PEHLE hi bata do (Reserve dabane ke baad nahi)
   const _needVerify = !!user && user.emailVerified === false && (typeof NEED_VERIFIED_EMAIL === 'undefined' || NEED_VERIFIED_EMAIL);
 %>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
 <div class="bw" id="bw" data-id="<%= listing._id %>" data-price="<%= price %>" data-max="<%= _max %>" data-auth="<%= user ? '1' : '0' %>" data-owner="<%= isOwner ? '1' : '0' %>" data-verify="<%= _needVerify ? '1' : '0' %>">
-  <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small>/ night</small></p>
+  <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small><%= t('/ night') %></small></p>
 
   <% if (isOwner) { %>
     <div class="bw-own"><i class="fa-solid fa-house-user"></i> This is your listing. Guests book it from here.<br><a href="/host">Open your host dashboard</a></div>
   <% } else if (!listing.owner) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-info"></i> This is a demo listing and can't be booked.</div>
-  <% } else if (listing.ownerSuspended) { %>
+  <% } else if (listing.ownerSuspended || listing.hidden) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-pause"></i> This listing isn't taking bookings right now.</div>
   <% } else { %>
   <% if (_needVerify) { %>
@@ -25,29 +25,48 @@
     <input type="hidden" name="checkOut" id="bwOut">
 
     <button type="button" class="bw-dates" id="bwDates" aria-haspopup="dialog">
-      <span><small>Check-in</small><b id="bwInTxt">Add date</b></span>
-      <span><small>Checkout</small><b id="bwOutTxt">Add date</b></span>
+      <span><small><%= t('Check-in') %></small><b id="bwInTxt"><%= t('Add date') %></b></span>
+      <span><small><%= t('Checkout') %></small><b id="bwOutTxt"><%= t('Add date') %></b></span>
     </button>
     <input type="text" id="bwRange" class="bw-hidden-input" readonly tabindex="-1" aria-hidden="true">
 
     <div class="bw-guests">
-      <label for="bwGuests">Guests</label>
+      <label for="bwGuests"><%= t('Guests') %></label>
       <select id="bwGuests" name="guests">
         <% for (let g = 1; g <= _max; g++) { %><option value="<%= g %>"><%= g %> guest<%= g > 1 ? 's' : '' %></option><% } %>
       </select>
     </div>
 
+    <details class="bw-coupon" id="bwCouponBox">
+      <summary><i class="fa-solid fa-tag"></i> <%= t('Have a coupon code?') %></summary>
+      <div class="bw-coupon-row">
+        <input type="text" name="coupon" id="bwCoupon" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. FIRST10" aria-label="Coupon code">
+        <button type="button" class="sy-btn sy-btn-ghost" id="bwCouponGo">Apply</button>
+      </div>
+      <p class="bw-coupon-msg" id="bwCouponMsg" aria-live="polite" hidden></p>
+    </details>
+    <% if (listing.minNights > 1 || listing.weekendPrice || listing.weeklyDiscount > 0) { %>
+      <ul class="bw-rules">
+        <% if (listing.minNights > 1) { %><li><i class="fa-regular fa-calendar"></i> Minimum stay <%= listing.minNights %> nights</li><% } %>
+        <% if (listing.weekendPrice) { %><li><i class="fa-solid fa-champagne-glasses"></i> Fri and Sat nights <%= inr(listing.weekendPrice) %></li><% } %>
+        <% if (listing.weeklyDiscount > 0) { %><li><i class="fa-solid fa-percent"></i> <%= listing.weeklyDiscount %>% off stays of 7+ nights</li><% } %>
+      </ul>
+    <% } %>
+
     <p class="bw-slots" id="bwSlots" aria-live="polite"></p>
     <p class="bw-msg" id="bwMsg" role="alert" hidden></p>
 
-    <button type="submit" class="sy-btn sy-btn-primary" id="bwGo" disabled><i class="fa-regular fa-calendar-check"></i> <span id="bwGoTxt">Select dates</span></button>
-    <p class="sy-note" id="bwNote">You won't be charged yet</p>
+    <button type="submit" class="sy-btn sy-btn-primary" id="bwGo" disabled><i class="fa-regular fa-calendar-check"></i> <span id="bwGoTxt"><%= t('Select dates') %></span></button>
+    <p class="sy-note" id="bwNote"><%= t("You won't be charged yet") %></p>
 
     <div class="bw-break" id="bwBreak" aria-live="polite" hidden>
       <div><span id="bwCalc"></span><span id="bwBase"></span></div>
-      <div><span>Service fee</span><span id="bwFee"></span></div>
+      <div id="bwWkRow" hidden><span id="bwWkCalc"></span><span id="bwWk"></span></div>
+      <div id="bwLenRow" class="disc" hidden><span id="bwLenL">Long stay discount</span><span id="bwLen"></span></div>
+      <div><span><%= t('Service fee') %></span><span id="bwFee"></span></div>
       <div><span id="bwTaxL">GST</span><span id="bwTax"></span></div>
-      <div class="total"><span>Total</span><span id="bwTotal"></span></div>
+      <div id="bwCpRow" class="disc" hidden><span id="bwCpL">Coupon</span><span id="bwCp"></span></div>
+      <div class="total"><span><%= t('Total') %></span><span id="bwTotal"></span></div>
     </div>
   </form>
   <% } %>

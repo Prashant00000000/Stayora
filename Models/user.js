@@ -51,7 +51,24 @@ const userSchema = new Schema({
     phoneOtpAttempts: { type: Number, default: 0, select: false },
     phoneOtpSentAt: { type: Date, select: false },
 
-    lastLoginAt: { type: Date }
+    lastLoginAt: { type: Date },
+
+    // ----- Admin ki warnings (user ko agle page par dikhti hai) -----
+    warnings: {
+        type: [{ reason: { type: String, maxlength: 300 }, at: { type: Date, default: Date.now }, by: { type: Schema.Types.ObjectId, ref: "User" } }],
+        default: []
+    },
+    warningSeenAt: { type: Date },
+
+    // ----- 2-step verification (authenticator app, TOTP). Secret AES se encrypted. -----
+    totpEnabled: { type: Boolean, default: false },
+    totpSecretEnc: { type: String, select: false },
+    totpPendingEnc: { type: String, select: false },          // setup ke beech (code se confirm hone tak)
+    totpLastStep: { type: Number, select: false },            // ek hi code do baar na chale
+    totpBackup: { type: [String], select: false, default: undefined },   // backup codes ke SHA-256 hash
+
+    // ----- Emails -----
+    priceAlerts: { type: Boolean, default: true }             // wishlist ki listing sasti ho to email
 });
 
 // username, password hash aur salt ye plugin khud handle karta hai (pbkdf2, salted).

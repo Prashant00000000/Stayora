@@ -5,6 +5,8 @@ const V = require("../utils/validators.js");
 const { sha256, randomToken, encrypt, decrypt, makeOtp, hashOtp, safeEqual } = require("../utils/crypto.js");
 const { sendMail, templates, smtpOn } = require("../utils/mailer.js");
 const { sendSms, normalizePhone, smsDevMode } = require("../utils/sms.js");
+const QRCode = require("qrcode");
+const totp = require("../utils/totp.js");
 
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -200,6 +202,82 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         res.redirect("/profile#phone");
     }));
 
+    // ---------- 2-step verification (authenticator app) ----------
+    // Setup: secret banao (abhi "pending"), QR dikhao, app ka code daalne par hi chalu. Chalu hote hi 8 backup codes (sirf ek baar dikhte hain).
+    const twofaPage = (res, data) => res.render("users/twofa.ejs", { pageTitle: "2-step verification", qr: null, secret: null, backup: null, ...data });
+    const codeOk = (v) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= 20;
+
+    router.post("/account/2fa/setup", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
+        if (req.user.totpEnabled) { setFlash(req, "success", "2-step verification is already on."); return res.redirect("/profile#twofa"); }
+        await User.updateOne({ _id: req.user._id }, { $set: { totpPendingEnc: encrypt(totp.newSecret()) } });
+        res.redirect("/account/2fa");
+    }));
+
+    router.get("/account/2fa", isLoggedIn, wrapAsync(async (req, res) => {
+        const u = await User.findById(req.user._id).select("+totpPendingEnc");
+        const secret = u.totpPendingEnc && decrypt(u.totpPendingEnc);
+        if (u.totpEnabled || !secret) return res.redirect("/profile#twofa");
+        const qr = await QRCode.toDataURL(totp.otpauthUrl(secret, u.email || u.username), { width: 220, margin: 1 });
+        twofaPage(res, { qr, secret: secret.replace(/(.{4})/g, "$1 ").trim() });
+    }));
+
+    router.post("/account/2fa/enable", isLoggedIn, otpLimiter, wrapAsync(async (req, res) => {
+        const u = await User.findById(req.user._id).select("+totpPendingEnc");
+        const secret = u.totpPendingEnc && decrypt(u.totpPendingEnc);
+        if (u.totpEnabled || !secret) return res.redirect("/profile#twofa");
+        const step = totp.verify(secret, req.body.code);
+        if (step === null) { setFlash(req, "error", "That code didn't work. Check the time on your phone and try the newest code."); return res.redirect("/account/2fa"); }
+        const codes = totp.backupCodes();
+        await User.updateOne({ _id: u._id, totpEnabled: { $ne: true } }, {
+            $set: { totpEnabled: true, totpSecretEnc: u.totpPendingEnc, totpLastStep: step, totpBackup: codes.map(c => sha256(totp.normBackup(c))) },
+            $unset: { totpPendingEnc: 1 }
+        });
+        twofaPage(res, { backup: codes });
+    }));
+
+    // Band karne ke liye password + abhi ka code (ya backup code) dono chahiye
+    router.post("/account/2fa/disable", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
+        const back = () => res.redirect("/profile#twofa");
+        if (!req.user.totpEnabled) return back();
+        const pw = req.body.password;
+        if (typeof pw !== "string" || !pw || pw.length > 128) { setFlash(req, "error", "Enter your password."); return back(); }
+        const u = await User.findByUsername(req.user.username, true);
+        const { user: okUser, error: pwErr } = await u.authenticate(pw);
+        if (!okUser) {
+            const name = pwErr && pwErr.name;
+            setFlash(req, "error", name === "AttemptTooSoonError" ? "Too many tries. Please wait a few seconds and try again."
+                : name === "TooManyAttemptsError" ? "Your account is locked after too many wrong passwords. Use \"Forgot password\" to unlock it." : "Your password is not correct.");
+            return back();
+        }
+        const r = await checkSecondFactor(u._id, req.body.code);
+        if (!r) { setFlash(req, "error", "That code didn't work."); return back(); }
+        await User.updateOne({ _id: u._id }, { $set: { totpEnabled: false }, $unset: { totpSecretEnc: 1, totpPendingEnc: 1, totpLastStep: 1, totpBackup: 1 } });
+        setFlash(req, "success", "2-step verification is off.");
+        back();
+    }));
+
+    // Login aur disable dono yahi use karte hain. App ka code (har code sirf ek baar) ya backup code (use hote hi khatam).
+    // Return: "totp" | "backup" | null
+    async function checkSecondFactor(userId, code) {
+        if (!codeOk(code)) return null;
+        const u = await User.findById(userId).select("+totpSecretEnc +totpLastStep +totpBackup");
+        if (!u || !u.totpEnabled) return null;
+        const secret = decrypt(u.totpSecretEnc);
+        const c = String(code).trim();
+        if (/^\d{6}$/.test(c.replace(/\s+/g, ""))) {
+            if (!secret) return null;
+            const step = totp.verify(secret, c, { lastStep: u.totpLastStep ?? -1 });
+            if (step === null) return null;
+            // Atomic: do requests ek hi code ek saath bhejein to sirf ek chalega
+            const r = await User.updateOne({ _id: u._id, $or: [{ totpLastStep: { $lt: step } }, { totpLastStep: { $exists: false } }] }, { $set: { totpLastStep: step } });
+            return r.modifiedCount ? "totp" : null;
+        }
+        const h = sha256(totp.normBackup(c));
+        const r = await User.updateOne({ _id: u._id, totpBackup: h }, { $pull: { totpBackup: h } });
+        return r.modifiedCount ? "backup" : null;
+    }
+
     router.issueEmailVerification = issueEmailVerification;
+    router.checkSecondFactor = checkSecondFactor;
     return router;
 };

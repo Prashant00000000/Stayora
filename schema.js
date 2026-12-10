@@ -10,6 +10,10 @@ module.exports.listingSchema = Joi.object({
         image:       Joi.string().trim().uri({ scheme: ["http", "https"] }).max(500).allow("", null),
         // ₹0 wali listing "₹0 / night" dikhati par book nahi ho sakti, isliye kam se kam ₹1
         price:       Joi.number().min(1).max(1000000).required().messages({ "number.min": "Price must be at least ₹1 per night" }),
+        // Khaali chhodo = weekend par bhi normal daam
+        weekendPrice:   Joi.number().integer().min(1).max(1000000).empty("").allow(null).default(null).messages({ "number.min": "Weekend price must be at least ₹1 per night", "number.base": "Weekend price must be a number" }),
+        weeklyDiscount: Joi.number().integer().min(0).max(50).empty("").default(0).messages({ "number.max": "The weekly discount can be at most 50%", "number.min": "The weekly discount can't be negative", "number.base": "The weekly discount must be a number" }),
+        minNights:      Joi.number().integer().min(1).max(30).empty("").default(1).messages({ "number.max": "Minimum nights can be at most 30", "number.min": "Minimum nights must be at least 1", "number.base": "Minimum nights must be a number" }),
         location:    Joi.string().trim().min(2).max(100).required(),
         country:     Joi.string().trim().min(2).max(60).required(),
         category:    Joi.string().valid(...CATEGORY_KEYS).allow("", null),
@@ -21,5 +25,7 @@ module.exports.listingSchema = Joi.object({
         bathrooms:   Joi.number().integer().min(0).max(20).default(1)
     }).required(),
     // Edit form: jin purani uploaded photos ko hatana hai
-    removeImages: Joi.array().items(Joi.string().max(200)).single().default([])
+    removeImages: Joi.array().items(Joi.string().max(200)).single().default([]),
+    // Edit form: purani photos ka naya order (sirf wahi photos jo listing mein pehle se hain maani jaati hain)
+    imageOrder: Joi.array().items(Joi.string().max(500)).max(20).single().default([])
 });

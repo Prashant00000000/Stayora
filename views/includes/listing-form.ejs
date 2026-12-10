@@ -31,16 +31,18 @@
 
     <section class="lf-card">
       <h2>Photos</h2>
-      <p class="lf-hint">Up to <%= _max %> photos. JPG, PNG or WEBP, 3 MB each. The first photo is the cover.</p>
+      <p class="lf-hint">Up to <%= _max %> photos. JPG, PNG or WEBP. Big photos are made smaller before upload. The first photo is the cover<%= _imgs.length > 1 ? '; use the arrow to change the order' : '' %>.</p>
 
       <% if (_imgs.length) { %>
         <div class="lf-existing" id="lfExisting">
           <% _imgs.forEach((src, i) => { %>
-            <label class="lf-ex">
+            <div class="lf-ex<%= i === 0 ? ' cover' : '' %>">
+              <input type="hidden" name="imageOrder[]" value="<%= src %>">
               <img src="<%= src %>" alt="Photo <%= i + 1 %>" loading="lazy">
-              <input type="checkbox" name="removeImages[]" value="<%= src %>">
-              <span class="lf-ex-x"><i class="fa-solid fa-trash-can"></i> Remove</span>
-            </label>
+              <span class="lf-ex-cover">Cover</span>
+              <label class="lf-ex-x"><input type="checkbox" name="removeImages[]" value="<%= src %>"> <i class="fa-solid fa-trash-can"></i> Remove</label>
+              <button type="button" class="lf-move" aria-label="Move photo <%= i + 1 %> left"><i class="fa-solid fa-arrow-left"></i></button>
+            </div>
           <% }) %>
         </div>
       <% } %>
@@ -74,6 +76,21 @@
         <div class="lf-field">
           <label for="lfCountry">Country</label>
           <input id="lfCountry" name="listing[country]" type="text" required minlength="2" maxlength="60" value="<%= v('country', 'India') %>">
+        </div>
+      </div>
+
+      <div class="lf-grid">
+        <div class="lf-field">
+          <label for="lfWkPrice">Weekend price (&#8377;, Fri and Sat nights)</label>
+          <input id="lfWkPrice" name="listing[weekendPrice]" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="<%= v('weekendPrice', '') %>" placeholder="Same as above">
+        </div>
+        <div class="lf-field">
+          <label for="lfWeekly">Discount for 7+ nights (%)</label>
+          <input id="lfWeekly" name="listing[weeklyDiscount]" type="number" min="0" max="50" step="1" inputmode="numeric" value="<%= v('weeklyDiscount', 0) %>">
+        </div>
+        <div class="lf-field">
+          <label for="lfMinN">Minimum nights</label>
+          <input id="lfMinN" name="listing[minNights]" type="number" min="1" max="30" step="1" inputmode="numeric" value="<%= v('minNights', 1) %>">
         </div>
       </div>
 

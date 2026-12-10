@@ -18,6 +18,7 @@ const { decrypt } = cryptoUtil;
 const payments = require("./payments.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
+const coupons = require("./coupons.js");
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const freeNow = () => ({ $or: [{ expireAt: { $exists: false } }, { expireAt: null }, { expireAt: { $gt: new Date() } }] });
@@ -30,6 +31,7 @@ async function sweepExpired() {
     const ids = stale.map(b => b._id);
     await Booking.updateMany({ _id: { $in: ids }, status: "pending_payment" }, { status: "expired" });
     await BookingNight.deleteMany({ booking: { $in: ids }, expireAt: { $lte: now } });
+    await coupons.releaseFor({ _id: { $in: ids } });
     return ids.length;
 }
 
@@ -56,7 +58,10 @@ async function clearStaleHolds(listingId, nights, keepBooking) {
     if (!stale.length) return;
     await BookingNight.deleteMany(filter);
     const ids = [...new Set(stale.map(s => s.booking).filter(Boolean).map(String))];
-    if (ids.length) await Booking.updateMany({ _id: { $in: ids }, status: "pending_payment" }, { status: "expired" });
+    if (ids.length) {
+        await Booking.updateMany({ _id: { $in: ids }, status: "pending_payment" }, { status: "expired" });
+        await coupons.releaseFor({ _id: { $in: ids } });
+    }
 }
 
 // Raatein lock karo. Conflict ho to { conflict: true }. Hold hone par holdUntil do, permanent ke liye null.
@@ -110,19 +115,25 @@ async function settleLostRace(bookingId, payment) {
 }
 
 // Naya booking: dates hold karo aur pending_payment booking banao
-async function createBooking({ listing, user, stay, guests, note }) {
+async function createBooking({ listing, user, stay, guests, note, couponCode }) {
     if (listing.owner && String(listing.owner._id || listing.owner) === String(user._id)) throw new Expresserror("You can't book your own listing.", 400);
     if (guests > (listing.guests || 2)) throw new Expresserror(`This place hosts up to ${listing.guests || 2} guests.`, 400);
     // Suspended host ki listing par booking/payment nahi (User record hi asli source hai, flag peeche reh jaye tab bhi)
     const ownerId = listing.owner && (listing.owner._id || listing.owner);
     // Bina owner ki (seed/demo) listing: koi host nahi jo booking dekhe, check-in karaye ya paisa le
     if (!ownerId) throw new Expresserror("This is a demo listing and can't be booked.", 409);
-    if (listing.ownerSuspended || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
+    if (listing.ownerSuspended || listing.hidden || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
         throw new Expresserror("This listing isn't taking bookings right now.", 409);
     }
 
-    const q = pricing.quote(listing.price, stay.nights);
-    if (q.total <= 0) throw new Expresserror("This listing has no price set, so it can't be booked yet.", 400);
+    const minN = Number(listing.minNights) || 1;
+    if (stay.nights < minN) throw new Expresserror(`This place needs a stay of at least ${minN} nights.`, 400);
+
+    const plain = pricing.quoteFor(listing, stay);
+    if (plain.total <= 0) throw new Expresserror("This listing has no price set, so it can't be booked yet.", 400);
+    const coupon = couponCode ? await coupons.check(couponCode, user, plain) : null;
+    const q = coupon ? pricing.quoteFor(listing, stay, coupon) : plain;
+    if (q.total <= 0) throw new Expresserror("This coupon can't be used on this stay.", 400);
 
     const nights = pricing.enumerateNights(stay.checkIn, stay.nights);
     const _id = new mongoose.Types.ObjectId();
@@ -130,6 +141,9 @@ async function createBooking({ listing, user, stay, guests, note }) {
 
     const lock = await lockNights({ listingId: listing._id, bookingId: _id, nights, holdUntil });
     if (lock.conflict) throw new Expresserror("Sorry, those dates were just taken. Please pick different dates.", 409);
+    if (coupon) {
+        try { await coupons.reserve(coupon); } catch (e) { await BookingNight.deleteMany({ booking: _id }); throw e; }
+    }
 
     const img = (Array.isArray(listing.images) && listing.images[0]) || (typeof listing.image === "string" ? listing.image : (listing.image && listing.image.url) || "");
     const doc = {
@@ -148,6 +162,7 @@ async function createBooking({ listing, user, stay, guests, note }) {
             const codeClash = e && e.code === 11000 && e.keyPattern && e.keyPattern.code;
             if (codeClash && attempt < 5) continue;
             await BookingNight.deleteMany({ booking: _id });
+            if (coupon) await coupons.unreserve(coupon.code);
             throw e;
         }
     }
@@ -191,6 +206,7 @@ async function confirmPaid(bookingId, payment) {
             );
             if (!lost) return settleLostRace(b._id, payment);
             await BookingNight.deleteMany({ booking: b._id });
+            await coupons.releaseFor({ _id: b._id });
             await autoRefund(lost, payment, "Dates were taken while payment was processing");
             return { booking: await Booking.findById(b._id), refunded: true };
         }
@@ -204,6 +220,7 @@ async function confirmPaid(bookingId, payment) {
     if (!upd) return settleLostRace(b._id, payment);
 
     await BookingNight.updateMany({ booking: b._id }, { $unset: { expireAt: 1 } });   // ab permanent lock
+    await coupons.reclaim(upd);
     await Payment.updateOne({ _id: payment._id }, { status: "paid" });
     notifyConfirmed(upd._id).catch(e => console.error("[notify]", e.message));
     return { booking: upd };
@@ -244,6 +261,7 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
     if (!upd) throw new Expresserror("This booking was just updated. Please refresh.", 409);
 
     await BookingNight.deleteMany({ booking: b._id });   // raatein dobara bookable
+    await coupons.releaseFor({ _id: b._id });
 
     if (b.paymentStatus === "paid" && refund.amount > 0 && b.payment) {
         const pay = await Payment.findById(b.payment);
@@ -291,4 +309,4 @@ async function notifyCancelled(b, role) {
     if (host && host.email && role === "guest") await sendMail({ to: host.email, ...m });
 }
 
-module.exports = { sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };
+module.exports = { coupons, sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };
