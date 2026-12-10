@@ -35,14 +35,16 @@ const Message = require("./Models/message.js");
 const { cached, clearCache } = require("./utils/cache.js");
 
 // Optional packages: install nahi hon to app chalegi, bas wo protection band rahegi
-const optional = (name, hint) => {
-    try { return require(name); } catch (e) { console.warn(`[warn] "${name}" installed nahi hai (${hint}).`); return null; }
+// Har package ka naam seedha require("...") mein likha hai: Vercel sirf aise likhe packages hi saath le jata hai
+// (require(name) jaisa variable wala naam wo dekh nahi pata, aur package deploy mein chhut jata hai).
+const optional = (name, hint, load) => {
+    try { return load(); } catch (e) { console.warn(`[warn] "${name}" installed nahi hai (${hint}).`); return null; }
 };
-const rateLimit = optional("express-rate-limit", "npm i express-rate-limit");
-const helmet = optional("helmet", "npm i helmet");
-const compression = optional("compression", "npm i compression");
+const rateLimit = optional("express-rate-limit", "npm i express-rate-limit", () => require("express-rate-limit"));
+const helmet = optional("helmet", "npm i helmet", () => require("helmet"));
+const compression = optional("compression", "npm i compression", () => require("compression"));
 // connect-mongo ke har version (v4, v5, v6) ke saath chalta hai
-const connectMongo = process.env.SESSION_STORE === "memory" ? null : optional("connect-mongo", "npm i connect-mongo");
+const connectMongo = process.env.SESSION_STORE === "memory" ? null : optional("connect-mongo", "npm i connect-mongo", () => require("connect-mongo"));
 const MongoStore = connectMongo
     ? [connectMongo, connectMongo.default, connectMongo.MongoStore].find(c => c && typeof c.create === "function") || null
     : null;
