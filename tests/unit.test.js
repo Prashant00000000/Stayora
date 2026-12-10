@@ -67,6 +67,17 @@ describe("payments sandbox", () => {
     assert.ok(!pay.sandboxCharge({ method: "upi", upi: "nope" }).ok);
     assert.ok(pay.sandboxCharge({ method: "netbanking", bank: "HDFC Bank" }).ok); assert.ok(pay.sandboxCharge({ method: "wallet", wallet: "Paytm" }).ok);
   });
+  it("razorpay: a booking is confirmed only for a captured, full payment of the same order", () => {
+    const ent = { id: "pay_1", order_id: "order_1", amount: 720000, status: "captured", method: "card", card: { network: "Visa", last4: "1111" } };
+    const d = pay.describePayment(ent);
+    assert.deepEqual(d, { method: "card", brand: "visa", last4: "1111", amountPaise: 720000, status: "captured", orderId: "order_1" });
+    const want = { orderId: "order_1", amountRupees: 7200 };
+    assert.equal(pay.isCapturedFor(d, want), true);
+    assert.equal(pay.isCapturedFor({ ...d, status: "authorized" }, want), false, "authorized is not money received");
+    assert.equal(pay.isCapturedFor({ ...d, amountPaise: 100 }, want), false, "partial amount");
+    assert.equal(pay.isCapturedFor({ ...d, orderId: "order_2" }, want), false, "payment of another order");
+    assert.equal(pay.isCapturedFor({}, want), false, "Razorpay lookup failed");
+  });
 });
 
 describe("validators and sms", () => {

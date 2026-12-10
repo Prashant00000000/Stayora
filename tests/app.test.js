@@ -16,6 +16,7 @@ const Listing = require("../Models/listing.js");
 const Review = require("../Models/reviews.js");
 const ContactMessage = require("../Models/contact.js");
 const BookingNight = require("../Models/bookingNight.js");
+const Booking = require("../Models/booking.js");
 const pricing = require("../utils/pricing.js");
 const fs = require("node:fs");
 
@@ -319,5 +320,63 @@ describe("search, photos and wishlist", () => {
     assert.equal(fs.existsSync("public" + photo), false);
     const u = await User.findOne({ username: "guest1" });
     assert.equal(u.wishlist.length, 0);
+  });
+});
+describe("suspended hosts, wishlist double-click, unowned listings", () => {
+  const admin = client(), host = client(), guest = client();
+  let lid, hostId;
+  const listingData = { title: "Quiet Pine Cabin", description: "A small cabin among the pines", price: 2500, location: "Shimla", country: "India", guests: 2 };
+
+  it("a suspended host's listing is hidden and can't be booked; unsuspending brings it back", async () => {
+    await admin.post("/signup", { username: "admin1", email: "admin1@example.com", password: "Passw0rd123" });
+    await host.post("/signup", { username: "host2", email: "host2@example.com", password: "Passw0rd123" });
+    await guest.post("/signup", { username: "guest2", email: "guest2@example.com", password: "Passw0rd123" });
+    await markVerified("admin1", "host2", "guest2");
+    await User.updateOne({ username: "admin1" }, { role: "admin" });
+    hostId = (await User.findOne({ username: "host2" }))._id;
+    lid = String((await Listing.create({ ...listingData, owner: hostId }))._id);
+
+    const visible = async () => ({
+      search: (await (await guest.get("/listings?q=Pine+Cabin")).text()).includes("Quiet Pine Cabin"),
+      suggest: JSON.stringify(await (await guest.get("/api/suggest?q=Pine+Cab", { accept: "application/json" })).json()).includes("Quiet Pine Cabin")
+    });
+    assert.deepEqual(await visible(), { search: true, suggest: true });
+
+    assert.equal((await admin.post(`/admin/users/${hostId}/toggle`, {})).status, 302);
+    assert.equal((await Listing.findById(lid)).ownerSuspended, true);
+    assert.deepEqual(await visible(), { search: false, suggest: false }, "hidden from search and suggestions");
+
+    const page = await (await guest.get(`/listings/${lid}`)).text();
+    assert.ok(page.includes("isn't taking bookings right now"), "listing page says it's not taking bookings");
+    const day = (n) => { const d = pricing.todayIST(); d.setUTCDate(d.getUTCDate() + n); return pricing.toISO(d); };
+    const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(20), checkOut: day(22), guests: "2" });
+    assert.equal(r.status, 302);
+    assert.equal(loc(r), `/listings/${lid}`, "sent back to the listing, not to checkout");
+    assert.equal(await Booking.countDocuments({ listing: lid }), 0, "no booking was created");
+
+    assert.equal((await admin.post(`/admin/users/${hostId}/toggle`, {})).status, 302);
+    assert.equal((await Listing.findById(lid)).ownerSuspended, false);
+    assert.deepEqual(await visible(), { search: true, suggest: true });
+  });
+
+  it("double-clicking the wishlist heart never reports a full wishlist", async () => {
+    const hdr = { "x-requested-with": "fetch", accept: "application/json" };
+    for (let i = 0; i < 5; i++) {
+      await User.updateOne({ username: "guest2" }, { $set: { wishlist: [] } });
+      const res = await Promise.all([guest.post(`/wishlist/${lid}`, {}, hdr), guest.post(`/wishlist/${lid}`, {}, hdr)]);
+      for (const x of res) {
+        const j = await x.json();
+        assert.notEqual(x.status, 409, `round ${i}: ${j.message}`);
+        assert.ok(!j.message || !/full/i.test(j.message), `round ${i}: said the wishlist is full`);
+      }
+    }
+  });
+
+  it("a listing with no owner can't be edited or deleted by a random user (unless ALLOW_UNOWNED_EDIT=true in dev)", async () => {
+    const orphan = await Listing.create({ ...listingData, title: "Ownerless Old Seed" });
+    const del = await guest.post(`/listings/${orphan._id}?_method=DELETE`, {});
+    assert.equal(del.status, 403);
+    assert.ok(await Listing.findById(orphan._id), "the listing must still exist");
+    await Listing.deleteOne({ _id: orphan._id });
   });
 });

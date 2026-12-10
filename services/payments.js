@@ -58,10 +58,22 @@ async function fetchPayment(paymentId) {
     try {
         const r = await fetch(`${API}/payments/${encodeURIComponent(paymentId)}`, { headers: { Authorization: auth() }, signal: AbortSignal.timeout(8000) });
         if (!r.ok) return {};
-        const j = await r.json();
-        const method = ["card", "upi", "netbanking", "wallet"].includes(j.method) ? j.method : "other";
-        return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id };
+        return describePayment(await r.json());
     } catch (e) { return {}; }
+}
+
+// Booking tabhi confirm ho jab paisa sach mein aa gaya: status "captured" (sirf "authorized" nahi, wo kuch din
+// baad apne aap wapas ho jata hai), isi order ki payment, aur poora amount.
+function isCapturedFor(details, { orderId, amountRupees }) {
+    return !!details && details.status === "captured" && details.orderId === orderId
+        && Number(details.amountPaise) === Math.round(Number(amountRupees) * 100);
+}
+
+// Razorpay ka payment object (API ya webhook entity) -> hamara chhota format
+function describePayment(j) {
+    if (!j || typeof j !== "object") return {};
+    const method = ["card", "upi", "netbanking", "wallet"].includes(j.method) ? j.method : "other";
+    return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id };
 }
 
 async function refund({ provider, paymentId, amountRupees }) {
@@ -133,4 +145,4 @@ function sandboxCharge(input) {
     return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
 }
 
-module.exports = { MODE, BANKS, WALLETS, createOrder, fetchPayment, verifyCheckoutSignature, verifyWebhookSignature, refund, sandboxCharge, luhn, cardBrand };
+module.exports = { MODE, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, sandboxCharge, luhn, cardBrand };
