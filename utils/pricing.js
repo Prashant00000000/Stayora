@@ -21,8 +21,23 @@ const RULES = {
     GST_THRESHOLD: 7500,
     CHECKIN_HOUR_IST: 14,           // check-in 2 PM
     FULL_REFUND_HOURS: 7 * 24,      // 7 din pehle tak: poora refund
-    HALF_REFUND_HOURS: 2 * 24       // 2 se 7 din: room charges ka 50%
+    HALF_REFUND_HOURS: 2 * 24,      // 2 se 7 din: room charges ka 50%
+    PARTIAL_REFUND_RATE: 0.5        // beech wale samay mein room charges (kiraya + GST) ka kitna wapas
 };
+
+// "168" ghante -> "7 days", "36" -> "36 hours" (policy text ke liye)
+const spanText = (h) => (h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${h} hours`);
+const pct = (r) => Math.round(r * 100) + "%";
+
+// Guest ko dikhne wali cancellation policy, RULES se bani (niyam badle to text apne aap badle)
+function cancellationPolicyText() {
+    const full = RULES.FULL_REFUND_HOURS, half = RULES.HALF_REFUND_HOURS;
+    // Dono poore din hon to "2 to 7 days", warna "36 hours to 7 days"
+    const between = (full % 24 === 0 && half % 24 === 0) ? `${half / 24} to ${spanText(full)}` : `${spanText(half)} to ${spanText(full)}`;
+    return `Free cancellation up to ${spanText(full)} before check-in. ` +
+        `${pct(RULES.PARTIAL_REFUND_RATE)} of room charges back ${between} before. ` +
+        `No refund after that.`;
+}
 
 // "YYYY-MM-DD" -> Date (UTC midnight) ya null agar galat
 function parseISODate(s) {
@@ -91,10 +106,10 @@ function refundFor(booking, byRole, now = new Date()) {
     const hours = (checkInMoment(new Date(booking.checkIn)).getTime() - now.getTime()) / 3600000;
     if (hours >= RULES.FULL_REFUND_HOURS) return { percent: 100, amount: total, label: "Full refund" };
     if (hours >= RULES.HALF_REFUND_HOURS) {
-        const amount = Math.round(((Number(booking.subtotal) || 0) + (Number(booking.tax) || 0)) * 0.5);
-        return { percent: 50, amount, label: "50% of room charges (service fee is not refundable)" };
+        const amount = Math.round(((Number(booking.subtotal) || 0) + (Number(booking.tax) || 0)) * RULES.PARTIAL_REFUND_RATE);
+        return { percent: Math.round(RULES.PARTIAL_REFUND_RATE * 100), amount, label: `${pct(RULES.PARTIAL_REFUND_RATE)} of room charges (service fee is not refundable)` };
     }
-    return { percent: 0, amount: 0, label: "No refund (less than 2 days before check-in)" };
+    return { percent: 0, amount: 0, label: `No refund (less than ${spanText(RULES.HALF_REFUND_HOURS)} before check-in)` };
 }
 
 // Booking ki halat (database status + dates se)
@@ -106,4 +121,4 @@ function stageOf(b, now = new Date()) {
     return new Date(b.checkOut) <= todayIST(now) ? "completed" : "confirmed";
 }
 
-module.exports = { RULES, parseISODate, toISO, todayIST, addDays, nightsBetween, enumerateNights, validateStay, quote, checkInMoment, refundFor, stageOf };
+module.exports = { RULES, parseISODate, toISO, todayIST, addDays, nightsBetween, enumerateNights, validateStay, quote, checkInMoment, refundFor, stageOf, cancellationPolicyText };

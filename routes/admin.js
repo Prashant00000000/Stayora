@@ -12,7 +12,13 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const [users, listings, confirmed, gmv, recentBookings, recentUsers, messages] = await Promise.all([
             User.estimatedDocumentCount(), Listing.estimatedDocumentCount(),
             Booking.countDocuments({ status: "confirmed" }),
-            Booking.aggregate([{ $match: { status: "confirmed" } }, { $group: { _id: null, gmv: { $sum: "$total" }, fees: { $sum: "$serviceFee" } } }]),
+            // Platform ke paas jo paisa ruka: confirmed ka poora total, aur cancel hui paid bookings ka (total - refund).
+            // Service fee tabhi gini jaati hai jab wo refund mein wapas nahi gayi. Poora refund / unpaid bookings 0.
+            Booking.aggregate([
+                { $match: { $or: [{ status: "confirmed" }, { status: "cancelled", paymentStatus: { $in: ["paid", "partially_refunded"] } }] } },
+                { $addFields: { kept: { $cond: [{ $eq: ["$status", "confirmed"] }, "$total", { $max: [0, { $subtract: ["$total", { $ifNull: ["$cancel.refundAmount", 0] }] }] }] } } },
+                { $group: { _id: null, gmv: { $sum: "$kept" }, fees: { $sum: { $min: ["$serviceFee", "$kept"] } } } }
+            ]),
             Booking.find({ status: { $in: ["confirmed", "cancelled"] } }).sort({ createdAt: -1 }).limit(15).lean(),
             User.find().sort({ createdAt: -1 }).limit(15).select("username email role disabled emailVerified phoneVerified createdAt").lean(),
             ContactMessage.find().sort({ createdAt: -1 }).limit(20).lean()
