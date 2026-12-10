@@ -114,6 +114,58 @@ describe("confirmPaid races", () => {
     });
 });
 
+describe("reserve races", () => {
+    const GUESTS = 10;
+    const racer = (i) => ({ _id: new mongoose.Types.ObjectId(), username: "racer" + i, email: `racer${i}@example.com` });
+
+    it("many guests reserve the same nights at once: exactly one wins, the rest get 409", async () => {
+        for (let round = 0; round < 5; round++) {
+            const stay = freshStay(3);
+            const results = await Promise.allSettled(
+                Array.from({ length: GUESTS }, (_, i) => svc.createBooking({ listing, user: racer(i), stay, guests: 2 })));
+
+            const won = results.filter(r => r.status === "fulfilled");
+            const lost = results.filter(r => r.status === "rejected");
+            assert.equal(won.length, 1, `round ${round}: exactly one booking`);
+            for (const r of lost) assert.equal(r.reason.statusCode, 409, `round ${round}: ${r.reason.message}`);
+
+            const winner = won[0].value;
+            const nights = await BookingNight.find({ listing: listing._id, night: { $gte: stay.checkIn, $lt: stay.checkOut } }).lean();
+            assert.equal(nights.length, stay.nights, "every night locked once");
+            assert.ok(nights.every(n => String(n.booking) === String(winner._id)), "all nights belong to the winner");
+            assert.equal(await Booking.countDocuments({ listing: listing._id, checkIn: stay.checkIn }), 1, "no loser booking saved");
+        }
+    });
+
+    it("overlapping stays reserved at once never share a night, and losers leave no locks behind", async () => {
+        for (let round = 0; round < 5; round++) {
+            const start = freshStay(8).checkIn;   // 8 raaton ki jagah is round ke liye
+            const at = (d) => new Date(start.getTime() + d * 86400000);
+            const ranges = [[0, 3], [2, 5], [4, 6], [1, 2], [5, 8], [3, 4]];   // kuch aapas mein takrate hain, kuch nahi
+            const results = await Promise.allSettled(ranges.map(([a, b], i) =>
+                svc.createBooking({ listing, user: racer(i), stay: { checkIn: at(a), checkOut: at(b), nights: b - a }, guests: 2 })));
+
+            for (const r of results) if (r.status === "rejected") assert.equal(r.reason.statusCode, 409, r.reason.message);
+            const won = results.filter(r => r.status === "fulfilled").map(r => r.value);
+            assert.ok(won.length >= 1, "someone wins");
+
+            // Jeetne wali bookings mein koi raat do baar nahi
+            const taken = new Set();
+            for (const b of won) {
+                for (let t = b.checkIn.getTime(); t < b.checkOut.getTime(); t += 86400000) {
+                    assert.ok(!taken.has(t), `round ${round}: night ${new Date(t).toISOString()} booked twice`);
+                    taken.add(t);
+                }
+            }
+            // Database mein sirf jeetne walon ki raatein (haarne walon ki aadhi-adhuri lock bhi nahi bachi)
+            const rows = await BookingNight.find({ listing: listing._id, night: { $gte: at(0), $lt: at(8) } }).lean();
+            assert.equal(rows.length, taken.size);
+            const winners = new Set(won.map(b => String(b._id)));
+            assert.ok(rows.every(n => winners.has(String(n.booking))), "no leftover locks from losers");
+        }
+    });
+});
+
 describe("booking codes", () => {
     it("a booking code that clashes with an existing one is replaced, not a 500 error", async () => {
         const cryptoUtil = require("../utils/crypto.js");
