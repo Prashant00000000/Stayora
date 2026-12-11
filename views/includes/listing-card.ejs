@@ -1,6 +1,10 @@
 <%
   const _l = l;
-  const _img = (typeof imgOf === 'function') ? imgOf(_l) : '';
+  // Card par max 10 photos. Pehli turant, baaki tab load hoti hain jab user unpar pahunchta hai (site.js).
+  const _ph = (typeof photosOf === 'function') ? photosOf(_l).slice(0, 10) : [];
+  const _sz = (u, w) => (typeof sized === 'function') ? sized(u, w) : u;
+  const _ss = (u) => (typeof srcsetOf === 'function') ? srcsetOf(u, [400, 640, 960]) : '';
+  const _sizes = '(max-width: 600px) 92vw, (max-width: 1100px) 45vw, 320px';
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === _l.category) : null;
   const _bits = [];
   if (_l.guests) _bits.push(_l.guests + ' ' + (typeof t === 'function' ? t(_l.guests > 1 ? 'guests' : 'guest') : (_l.guests > 1 ? 'guests' : 'guest')));
@@ -10,10 +14,21 @@
   const _on = !!wished;
 %>
 <article class="lc">
-  <a class="lc-media" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true">
-    <% if (_img) { %><img src="<%= _img %>" alt="" loading="lazy" decoding="async" onerror="this.remove()"><% } %>
+  <div class="lc-media<%= _ph.length > 1 ? ' lc-multi' : '' %>">
+    <a class="lc-track" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true" draggable="false">
+      <% if (!_ph.length) { %><span class="lc-slide lc-none"><i class="fa-solid fa-house"></i></span><% } %>
+      <% _ph.forEach((p, i) => { const _set = _ss(p.url); %>
+        <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="lazy" decoding="async" draggable="false" onerror="this.classList.add('lc-broken')"></span>
+      <% }) %>
+    </a>
+    <% if (_ph.length > 1) { %>
+      <button type="button" class="lc-nav lc-prev" aria-label="Previous photo" hidden><i class="fa-solid fa-chevron-left"></i></button>
+      <button type="button" class="lc-nav lc-next" aria-label="Next photo"><i class="fa-solid fa-chevron-right"></i></button>
+      <div class="lc-dots" aria-hidden="true"><% _ph.forEach((p, i) => { %><i<%- i === 0 ? ' class="on"' : '' %>></i><% }) %></div>
+      <span class="lc-count" aria-hidden="true"><b>1</b> / <%= _ph.length %></span>
+    <% } %>
     <% if (_cat) { %><span class="lc-tag"><i class="fa-solid <%= _cat.icon %>"></i> <%= _cat.label %></span><% } %>
-  </a>
+  </div>
   <form class="lc-wish" method="POST" action="/wishlist/<%= _l._id %>">
     <input type="hidden" name="next" value="<%= (typeof nextPath !== 'undefined' && nextPath) ? nextPath : '/listings' %>">
     <button type="submit" class="lc-heart<%= _on ? ' on' : '' %>" data-id="<%= _l._id %>" aria-pressed="<%= _on %>" aria-label="<%= _on ? 'Remove from wishlist' : 'Save to wishlist' %>">

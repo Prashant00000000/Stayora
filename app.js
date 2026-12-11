@@ -32,7 +32,9 @@ const ContactMessage = require("./Models/contact.js");
 const bookingService = require("./services/bookingService.js");
 const alerts = require("./services/alerts.js");
 const pricing = require("./utils/pricing.js");
-const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, inferCategory } = require("./utils/constants.js");
+const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
+const photoUtil = require("./utils/photos.js");
+const { applyDemoGalleries } = require("./init/galleries.js");
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
@@ -158,13 +160,14 @@ app.engine('ejs', ejsmate);
 app.locals.CATEGORIES = CATEGORIES;
 app.locals.AMENITIES = AMENITIES;
 app.locals.MAX_PHOTOS = MAX_PHOTOS;
-app.locals.imgOf = (l) => {
-    if (!l) return "";
-    if (Array.isArray(l.images) && l.images[0]) return l.images[0];
-    const i = l.image;
-    if (typeof i === "string") return i;
-    return (i && i.url) || "";
-};
+app.locals.MAX_UPLOAD = MAX_UPLOAD;
+app.locals.PHOTO_CATEGORIES = PHOTO_CATEGORIES;
+// Photos: imgOf = cover, photosOf = saari (purani listings bhi), sized/srcsetOf = utni badi photo jitni dikhani hai
+app.locals.imgOf = photoUtil.coverOf;
+app.locals.photosOf = photoUtil.photosOf;
+app.locals.sized = photoUtil.sized;
+app.locals.srcsetOf = photoUtil.srcsetOf;
+app.locals.photoLabel = photoUtil.labelOf;
 app.locals.inr = (n) => "\u20B9" + (Number(n) || 0).toLocaleString("en-IN");
 app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
 app.locals.fmtDay = (d) => d ? new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
@@ -369,6 +372,19 @@ async function main() {
     const suspended = await User.find({ disabled: true }).distinct("_id");
     await Listing.updateMany({ ownerSuspended: true, owner: { $nin: suspended } }, { $set: { ownerSuspended: false } });
     if (suspended.length) await Listing.updateMany({ owner: { $in: suspended }, ownerSuspended: { $ne: true } }, { $set: { ownerSuspended: true } });
+    await migratePhotos().catch(e => console.error("[photos] migration:", e.message));
+}
+
+// Ek baar ka kaam (dobara chalne par kuch nahi badalta, kuch delete nahi karta):
+// 1) purani listings ki photos ["url"] -> [{ url, category }]
+// 2) demo listings jinki koi photo list nahi, unhe jaanchi hui photo gallery (init/galleries.js)
+async function migratePhotos() {
+    const r = await Listing.collection.updateMany({ images: { $type: "string" } }, [{ $set: { images: { $map: {
+        input: "$images", as: "p",
+        in: { $cond: [{ $eq: [{ $type: "$$p" }, "string"] }, { url: "$$p", category: "other" }, "$$p"] }
+    } } } }]);
+    const g = await applyDemoGalleries(Listing);
+    if (r.modifiedCount || g) { console.log(`[photos] ${r.modifiedCount} listings converted, ${g} demo galleries added`); clearCache(); }
 }
 
 // Public jagah (home, search, suggestions) sirf ye listings dikhti hain
@@ -943,11 +959,14 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
 }));
 
 
-// CREATE ROUTE (login zaroori, owner = logged in user). Photos: form field "photos" (max 5)
+// CREATE ROUTE (login zaroori, owner = logged in user). Photos: form field "photos" (ek baar mein MAX_UPLOAD)
 app.post("/listings", isLoggedIn, requireVerified, writeLimiter, uploadPhotos, validateListing, wrapAsync(async (req, res) => {
-    const images = await persistFiles(req.files);   // Cloudinary ho to cloud par, warna local disk
-    const data = { ...req.body.listing, images };
-    data.image = images[0] || data.image || undefined;
+    const uploaded = await persistFiles(req.files);   // Cloudinary ho to cloud par, warna local disk
+    const data = { ...req.body.listing };
+    data.images = uploaded.map(url => ({ url, category: "other" }));
+    // Photo ka link diya ho to wo bhi gallery mein (upload ke baad)
+    if (photoUtil.okUrl(data.image) && /^https?:/i.test(data.image)) data.images.push({ url: data.image, category: "other" });
+    data.image = data.images[0] ? data.images[0].url : undefined;
     if (!data.category) data.category = inferCategory(data);
     const geo = await geocode(data.location, data.country);   // map ke liye (fail ho to koi baat nahi)
     if (geo) { data.lat = geo.lat; data.lng = geo.lng; }
@@ -982,23 +1001,33 @@ app.get("/listings/:id/edit", isLoggedIn, isListingOwner, wrapAsync(async (req, 
 }));
 
 
-// UPDATE ROUTE (sirf owner). Nayi photos jodo ya purani hatao (total max 5)
+// UPDATE ROUTE (sirf owner). Nayi photos jodo, purani hatao, order aur har photo ki category badlo (total MAX_PHOTOS)
 app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos, validateListing, wrapAsync(async (req, res) => {
     let { id } = req.params;
 
-    const existing = await Listing.findById(id).select("images location country lat lng price");
+    const existing = await Listing.findById(id).select("images image location country lat lng price");
     if (!existing) {
         removeFiles(req.files);
         throw new Expresserror("Listing Not Found", 404);
     }
 
+    // Purani photos (sirf `image` wali bahut purani listing ki photo bhi isi list mein aa jaati hai)
+    const oldPhotos = photoUtil.photosOf(existing);
+    const oldUrls = oldPhotos.map(p => p.url);
+    const byUrl = new Map(oldPhotos.map(p => [p.url, p]));
     const remove = new Set(req.body.removeImages || []);
-    const oldImages = existing.images || [];
-    // Host ne order badla ho to wahi order (anjaan / dohraye paths ignore), baaki photos peeche usi kram mein
-    const order = [...new Set((req.body.imageOrder || []).filter(p => oldImages.includes(p)))];
-    const ordered = order.concat(oldImages.filter(p => !order.includes(p)));
-    const kept = ordered.filter(p => !remove.has(p));
-    if (kept.length + (req.files || []).length > MAX_PHOTOS) {
+    // Form mein har purani photo ki category imageOrder[] ke saath usi kram mein aati hai
+    const sentOrder = req.body.imageOrder || [], sentCats = req.body.imageCategory || [];
+    const catOf = new Map(sentOrder.map((u, i) => [u, sentCats[i]]).filter(([, c]) => c));
+    // Host ne order badla ho to wahi order (anjaan / dohraye links ignore), baaki photos peeche usi kram mein
+    const order = [...new Set(sentOrder.filter(u => byUrl.has(u)))];
+    const kept = order.concat(oldUrls.filter(u => !order.includes(u)))
+        .filter(u => !remove.has(u))
+        .map(u => ({ ...byUrl.get(u), category: catOf.get(u) || byUrl.get(u).category }));
+    // "Photo ka link" box: naya link ho to gallery mein jodo
+    const link = req.body.listing.image;
+    const linkPhoto = (photoUtil.okUrl(link) && /^https?:/i.test(link) && !byUrl.has(link)) ? { url: link, category: "other" } : null;
+    if (kept.length + (req.files || []).length + (linkPhoto ? 1 : 0) > MAX_PHOTOS) {
         removeFiles(req.files);
         throw new Expresserror(`A listing can have at most ${MAX_PHOTOS} photos`, 400);
     }
@@ -1009,8 +1038,8 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
     const data = { ...req.body.listing };
     delete data.owner;
     delete data.reviews;
-    data.images = kept.concat(added);
-    data.image = data.images[0] || data.image || "";
+    data.images = kept.concat(added.map(url => ({ url, category: "other" })), linkPhoto ? [linkPhoto] : []);
+    data.image = data.images[0] ? data.images[0].url : "";
     if (!data.category) data.category = inferCategory(data);
     if (existing.lat === undefined || existing.location !== data.location || existing.country !== data.country) {
         const geo = await geocode(data.location, data.country);
@@ -1026,7 +1055,7 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
     }
 
     // Jo photos hata di gayi unki files bhi delete karo
-    removeStored(oldImages.filter(p => remove.has(p))).catch(() => { });
+    removeStored(oldUrls.filter(u => remove.has(u))).catch(() => { });
 
     clearCache();
     // Daam ghata to jinhone wishlist mein rakha unhe email (background mein, page dheema nahi)
@@ -1054,7 +1083,7 @@ app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(
 
     await Review.deleteMany({ _id: { $in: deletedListing.reviews } });
     await User.updateMany({ wishlist: deletedListing._id }, { $pull: { wishlist: deletedListing._id } });   // kisi ki wishlist mein bhi na rahe
-    removeStored(deletedListing.images).catch(() => { });
+    removeStored(photoUtil.photosOf(deletedListing).map(p => p.url)).catch(() => { });   // sirf apni uploads; bahar ke links ko kuch nahi hota
     await BookingNight.deleteMany({ listing: deletedListing._id });                                    // calendar saaf
     await Booking.updateMany({ listing: deletedListing._id, status: "pending_payment" }, { status: "cancelled" });
 
@@ -1289,5 +1318,6 @@ function handler(req, res) {
 }
 handler.app = app;
 handler.main = main;
+handler.migratePhotos = migratePhotos;
 handler.start = start;
 module.exports = handler;

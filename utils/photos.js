@@ -1,0 +1,61 @@
+// Listing ki photos ek hi tarah padhne ke helpers.
+// Nayi listings: images = [{ url, category, credit, creditUrl }].
+// Purani listings: images = ["url", ...] (sirf link) ya sirf ek `image` field (string ya { url }).
+// photosOf() teeno ko ek jaisi list bana deta hai, isliye views aur routes ko purane data ki fikar nahi karni padti.
+const { PHOTO_CATEGORIES, PHOTO_CATEGORY_KEYS } = require("./constants.js");
+
+const LABEL = Object.fromEntries(PHOTO_CATEGORIES.map(c => [c.key, c.label]));
+// Sirf http(s) link ya apni /uploads/ file (javascript: jaise links kabhi nahi)
+const okUrl = (u) => typeof u === "string" && u.length <= 500 && (/^https?:\/\/[^\s"'<>]+$/i.test(u) || /^\/uploads\/[\w.-]+$/.test(u));
+
+// Ek photo (string ya object) -> { url, category, credit, creditUrl } ya null
+function toPhoto(x) {
+    if (typeof x === "string") return okUrl(x) ? { url: x, category: "other" } : null;
+    if (!x || typeof x !== "object" || !okUrl(x.url)) return null;
+    const p = { url: x.url, category: PHOTO_CATEGORY_KEYS.includes(x.category) ? x.category : "other" };
+    if (typeof x.credit === "string" && x.credit) p.credit = x.credit;
+    if (okUrl(x.creditUrl) && /^https?:/i.test(x.creditUrl)) p.creditUrl = x.creditUrl;
+    return p;
+}
+
+// Purani string entries ko object bana do (Mongoose init hook aur migration ke liye)
+const normalizeImages = (arr) => Array.isArray(arr) ? arr.map(x => typeof x === "string" ? { url: x, category: "other" } : x) : arr;
+
+// Listing ki saari photos, cover pehle, bina dohraye
+function photosOf(l) {
+    if (!l) return [];
+    const out = [], seen = new Set();
+    const add = (x) => { const p = toPhoto(x); if (p && !seen.has(p.url)) { seen.add(p.url); out.push(p); } };
+    (Array.isArray(l.images) ? l.images : []).forEach(add);
+    if (!out.length) add(typeof l.image === "string" ? l.image : (l.image && l.image.url));
+    return out;
+}
+const coverOf = (l) => { const p = photosOf(l)[0]; return p ? p.url : ""; };
+const labelOf = (key) => LABEL[key] || "Photo";
+
+// Utni hi badi photo mangao jitni dikhani hai (Unsplash aur Cloudinary dono size badal kar dete hain).
+// Baaki links waise hi rehte hain.
+function sized(url, w) {
+    if (typeof url !== "string" || !w) return url;
+    if (/^https:\/\/(images|plus)\.unsplash\.com\//.test(url)) {
+        try {
+            const u = new URL(url);
+            u.searchParams.set("w", String(w));
+            u.searchParams.set("auto", "format");
+            if (!u.searchParams.get("fit")) u.searchParams.set("fit", "crop");
+            u.searchParams.set("q", "70");
+            return u.toString();
+        } catch (e) { return url; }
+    }
+    // Cloudinary: /image/upload/ ke baad size jodo (sirf tab jab pehle se koi transform na ho)
+    const m = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(v\d+\/.+)$/.exec(url);
+    if (m) return `${m[1]}c_limit,w_${w},f_auto,q_auto/${m[2]}`;
+    return url;
+}
+// <img srcset> ke liye; size na badal sake to khaali
+function srcsetOf(url, widths = [480, 800, 1200]) {
+    if (sized(url, 1) === url) return "";
+    return widths.map(w => `${sized(url, w)} ${w}w`).join(", ");
+}
+
+module.exports = { photosOf, coverOf, labelOf, sized, srcsetOf, normalizeImages, toPhoto, okUrl };

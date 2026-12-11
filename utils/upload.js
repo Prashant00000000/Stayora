@@ -5,7 +5,7 @@ const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 const Expresserror = require("./ExpressError.js");
-const { MAX_PHOTOS } = require("./constants.js");
+const { MAX_UPLOAD } = require("./constants.js");
 
 const UPLOAD_DIR = process.env.VERCEL ? "/tmp/uploads" : path.join(__dirname, "..", "public", "uploads");
 try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) { console.warn("[upload] folder nahi bana:", e.message); }
@@ -18,7 +18,7 @@ const upload = multer({
         destination: (req, file, cb) => cb(null, UPLOAD_DIR),
         filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString("hex") + EXT[file.mimetype])
     }),
-    limits: { fileSize: 3 * 1024 * 1024, files: MAX_PHOTOS, fields: 60, fieldSize: 20 * 1024 },
+    limits: { fileSize: 3 * 1024 * 1024, files: MAX_UPLOAD, fields: 120, fieldSize: 20 * 1024 },
     fileFilter: (req, file, cb) => EXT[file.mimetype] ? cb(null, true) : cb(new Error("BAD_TYPE"))
 });
 
@@ -45,12 +45,12 @@ const removeUploaded = (paths) => (paths || []).forEach(p => {
 });
 
 const uploadPhotos = (req, res, next) => {
-    upload.array("photos", MAX_PHOTOS)(req, res, (err) => {
+    upload.array("photos", MAX_UPLOAD)(req, res, (err) => {
         if (err) {
             removeFiles(req.files);
             let msg = "Photo upload failed";
             if (err.code === "LIMIT_FILE_SIZE") msg = "Each photo must be 3 MB or smaller";
-            else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") msg = `You can upload at most ${MAX_PHOTOS} photos`;
+            else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") msg = `You can upload at most ${MAX_UPLOAD} photos at a time`;
             else if (err.message === "BAD_TYPE") msg = "Only JPG, PNG or WEBP photos are allowed";
             return next(new Expresserror(msg, 400));
         }

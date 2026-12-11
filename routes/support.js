@@ -170,7 +170,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             messages: [msg(req, "user", body)]
         });
         notifyAdmin(req, t);
-        if (t.category === "safety") await alerts.safetyRequest({ t, link: `${baseUrl(req)}/admin/support/${t._id}` });
+
         setFlash(req, "success", `Request ${t.ref} sent. Stayora support will reply here${t.urgent ? " (money and safety problems are answered first)" : ""}.`);
         res.redirect(`/support/${t._id}`);
     }));
@@ -347,13 +347,6 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         res.redirect(next ? `/admin/support/${next._id}` : "/admin/support?category=callback");
     }));
 
-    router.post("/admin/support/test-alert", ...admin, wrapAsync(async (req, res) => {
-        const st = alerts.status();
-        if (!st.telegram) { setFlash(req, "error", "Telegram is not set up yet. Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel, then redeploy."); return res.redirect("/admin/support"); }
-        const r = await alerts.test(`${baseUrl(req)}/admin/support`);
-        setFlash(req, r.ok ? "success" : "error", r.ok ? "Test alert sent. Check Telegram on your phone." : "Telegram did not accept the message. Check the bot token and chat id.");
-        res.redirect("/admin/support");
-    }));
 
     // Ek saath bahut saare tickets: chune hue (ids) ya filter se match hone wale SAARE (scope=all)
     router.post("/admin/support/bulk", ...admin, wrapAsync(async (req, res) => {

@@ -79,8 +79,16 @@ function log(req, type, { user, ok = true, meta } = {}) {
         }
         await SecurityEvent.create(doc);
     };
-    return save().catch((e) => console.error("[security] log failed:", e.message));
+    if (ok) return save().catch((e) => console.error("[security] log failed:", e.message));
+    // Same failure twice in quick succession: let the first one finish (and create its row) before the
+    // second looks for a row to merge into, or both would create a new row.
+    const key = [type, doc.ip || "", uid || "", (meta && meta.reason) || ""].join("|");
+    const run = (pendingLogs.get(key) || Promise.resolve()).then(save).catch((e) => console.error("[security] log failed:", e.message));
+    pendingLogs.set(key, run);
+    run.then(() => { if (pendingLogs.get(key) === run) pendingLogs.delete(key); });
+    return run;
 }
+const pendingLogs = new Map();
 
 // Email the account owner about something that changed. Never throws.
 async function notify(req, user, what, details = []) {

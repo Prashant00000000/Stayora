@@ -61,6 +61,8 @@ const login = (c, name, pw = PW) => c.post("/login", { username: name, password:
 const loggedIn = async (c) => (await c.get("/profile")).status === 200;
 // Move the server's clock forward (Date.now only) for step-up tests
 const later = async (ms, fn) => { const real = Date.now; Date.now = () => real() + ms; try { return await fn(); } finally { Date.now = real; } };
+// The security log is written in the background: wait (up to 2 s) until `check` is true
+const eventually = async (check) => { for (let i = 0; i < 40; i++) { if (await check()) return true; await new Promise(r => setTimeout(r, 50)); } return false; };
 
 before(async () => {
   await main();
@@ -170,6 +172,7 @@ describe("brute force and lockout", () => {
   it("failed logins are logged without the password", async () => {
     await signup(client(), "logged");
     await login(client(), "logged", "My-Secret-Guess-42!");
+    await eventually(() => SecurityEvent.exists({ type: "login_failed" }));
     const rows = await SecurityEvent.find({ type: "login_failed" }).lean();
     assert.ok(rows.length);
     assert.ok(!JSON.stringify(rows).includes("My-Secret-Guess-42!"));
@@ -319,6 +322,7 @@ describe("security log size", () => {
       const c = client(); await c.post("/login/passkey/options", {}, JSONH);
       await c.post("/login/passkey", { response: { id: "unknown-key-" + i } }, JSONH);
     }
+    await eventually(async () => ((await SecurityEvent.findOne({ type: "passkey_failed" }).lean()) || {}).count >= 7);
     const rows = await SecurityEvent.find({ type: "passkey_failed" }).lean();
     assert.equal(rows.length, 1, "one row");
     assert.equal(rows[0].count, 7);
@@ -327,7 +331,9 @@ describe("security log size", () => {
     // A failure on a real account is kept the full 180 days
     await signup(client(), "keeper");
     await login(client(), "keeper", "Wrong-Guess-123!");
-    const f = await SecurityEvent.findOne({ type: "login_failed", user: (await User.findOne({ username: "keeper" }))._id }).lean();
+    const keeperId = (await User.findOne({ username: "keeper" }))._id;
+    await eventually(() => SecurityEvent.exists({ type: "login_failed", user: keeperId }));
+    const f = await SecurityEvent.findOne({ type: "login_failed", user: keeperId }).lean();
     assert.ok(f && !f.expiresAt);
     // The admin page counts every try, and shows the merged row once
     const adm = client(); await signup(adm, "logadmin");

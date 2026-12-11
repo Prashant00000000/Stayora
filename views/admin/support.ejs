@@ -7,12 +7,10 @@
   </div>
 
   <div class="ap-card sp-alerts">
-    <span><i class="fa-solid fa-bell"></i> Phone alerts:
-      <span class="chip <%= alertStatus.telegram ? "ok" : "done" %>">Telegram <%= alertStatus.telegram ? "on" : "off" %></span>
+    <span><i class="fa-solid fa-bell"></i> Alerts for call and safety requests:
       <span class="chip <%= alertStatus.email ? "ok" : "done" %>">Email <%= alertStatus.email ? "on" : "off" %></span>
       <% if (callsWaiting) { %> · <a href="/admin/support?category=callback"><b><%= callsWaiting %></b> call request<%= callsWaiting === 1 ? "" : "s" %> waiting</a><% } %>
     </span>
-    <form method="POST" action="/admin/support/test-alert"><button class="sx-link-btn" type="submit">Send a test alert</button></form>
   </div>
 
   <div class="hd-stats">

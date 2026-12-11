@@ -283,7 +283,9 @@ describe("search, photos and wishlist", () => {
     assert.ok(l);
     lid = String(l._id);
     assert.equal(l.images.length, 1);
-    photo = l.images[0];
+    photo = l.images[0].url;
+    assert.equal(l.images[0].category, "other");
+    assert.equal(l.image, photo, "the old single-image field mirrors the cover");
     assert.ok(fs.existsSync("public" + photo), "photo file should exist");
     assert.deepEqual(l.amenities, ["wifi", "pool"]);
     assert.equal(l.category, "mountain");
@@ -329,6 +331,99 @@ describe("search, photos and wishlist", () => {
     const n = await BookingNight.findOne({ listing: lid, night: day(3) }).lean();
     assert.ok(n && n.blocked === true && !n.expireAt, "the night should now be blocked by the host");
     await BookingNight.deleteMany({ listing: lid });
+  });
+
+  it("photo gallery: category per photo, order, photo links, and bad input", async () => {
+    const LINK = "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800";
+    const put = (f) => owner.post(`/listings/${lid}?_method=PUT`, f);
+    // Uploaded photo becomes "bedroom", and a photo link is added after it
+    let f = fields(); f.append("imageOrder[]", photo); f.append("imageCategory[]", "bedroom"); f.set("listing[image]", LINK);
+    assert.equal((await put(f)).status, 302);
+    let l = await Listing.findById(lid).lean();
+    assert.deepEqual(l.images.map(p => [p.url, p.category]), [[photo, "bedroom"], [LINK, "other"]]);
+    // Reorder (link photo becomes the cover) and change both categories; the same link again is not added twice
+    f = fields(); f.append("imageOrder[]", LINK); f.append("imageCategory[]", "view"); f.append("imageOrder[]", photo); f.append("imageCategory[]", "bedroom"); f.set("listing[image]", LINK);
+    assert.equal((await put(f)).status, 302);
+    l = await Listing.findById(lid).lean();
+    assert.deepEqual(l.images.map(p => [p.url, p.category]), [[LINK, "view"], [photo, "bedroom"]]);
+    assert.equal(l.image, LINK);
+    // The edit page lists both photos with their category picked, and the link box is empty
+    const edit = await (await owner.get(`/listings/${lid}/edit`)).text();
+    assert.equal((edit.match(/name="imageCategory\[\]"/g) || []).length, 2);
+    assert.match(edit, /<option value="view" selected>View<\/option>/);
+    assert.match(edit, /<option value="bedroom" selected>Bedroom<\/option>/);
+    assert.match(edit, /id="lfUrl" name="listing\[image\]" type="url" maxlength="500" value=""/);
+    // Saving without photo fields keeps every photo
+    assert.equal((await put(fields())).status, 302);
+    assert.equal((await Listing.findById(lid).lean()).images.length, 2);
+    // Bad category, javascript: link, and a link that isn't a URL are refused; nothing changes
+    f = fields(); f.append("imageOrder[]", LINK); f.append("imageCategory[]", "swimming");
+    assert.equal((await put(f)).status, 400);
+    assert.equal((await put(fields({ image: "javascript:alert(1)" }))).status, 400);
+    assert.equal((await Listing.findById(lid).lean()).images.length, 2);
+  });
+
+  it("cards show a photo carousel and the listing page shows the whole gallery", async () => {
+    const html = await (await anon.get("/listings?q=manali")).text();
+    const card = html.slice(html.indexOf('<article class="lc">'), html.indexOf("</article>"));
+    assert.match(card, /class="lc-media lc-multi"/);
+    assert.match(card, /lc-prev[^>]*hidden/, "no 'previous' arrow on the first photo");
+    assert.match(card, /class="lc-nav lc-next"/);
+    assert.match(card, /<b>1<\/b> \/ 2/);
+    assert.equal((card.match(/class="lc-slide"/g) || []).length, 2);
+    assert.match(card, /data-src="/, "the second photo waits until it is needed");
+    const link = card.slice(card.indexOf('class="lc-track"'), card.indexOf("</a>"));
+    assert.ok(link.includes("lc-slide") && !link.includes("lc-nav"), "arrows are not inside the link");
+    const page = await (await anon.get("/listings/" + lid)).text();
+    assert.match(page, /sy-hero sy-hero-n2/);
+    assert.equal((page.match(/class="sy-hero-cell"/g) || []).length, 2);
+    assert.match(page, /Show all 2 photos/);
+    assert.match(page, /data-photos="[^"]*View[^"]*Bedroom/);
+  });
+
+  it("listings saved before galleries (photo links as plain text, or only one image) still work", async () => {
+    // Old shape straight in the database: images as plain links
+    await Listing.collection.updateOne({ _id: new mongoose.Types.ObjectId(lid) }, { $set: { images: [photo, "https://example.com/old.jpg"] } });
+    let l = await Listing.findById(lid);
+    assert.deepEqual(l.images.map(p => p.url), [photo, "https://example.com/old.jpg"], "read as photos, not dropped");
+    assert.equal((await anon.get("/listings/" + lid)).status, 200);
+    assert.match(await (await anon.get("/listings?q=manali")).text(), /example\.com\/old\.jpg/);
+    // Saving keeps both, now in the new shape
+    assert.equal((await owner.post(`/listings/${lid}?_method=PUT`, fields())).status, 302);
+    let raw = await Listing.collection.findOne({ _id: new mongoose.Types.ObjectId(lid) });
+    assert.deepEqual(raw.images.map(p => typeof p === "object" && p.url), [photo, "https://example.com/old.jpg"]);
+    // The start-up migration converts old rows too
+    await Listing.collection.updateOne({ _id: raw._id }, { $set: { images: [photo] } });
+    await require("../app.js").migratePhotos();
+    raw = await Listing.collection.findOne({ _id: raw._id });
+    assert.deepEqual(raw.images, [{ url: photo, category: "other" }]);
+    // Very old listing: no images list, only `image`
+    await Listing.collection.updateOne({ _id: raw._id }, { $set: { images: [], image: "https://example.com/only.jpg" } });
+    assert.match(await (await anon.get("/listings/" + lid)).text(), /example\.com\/only\.jpg/);
+    // put the uploaded photo back for the delete test below
+    await Listing.collection.updateOne({ _id: raw._id }, { $set: { images: [{ url: photo, category: "bedroom" }], image: photo } });
+  });
+
+  it("demo listings get their checked photo gallery once; a host's own photos are never replaced", async () => {
+    const { applyDemoGalleries, GALLERIES } = require("../init/galleries.js");
+    const [key, photos] = GALLERIES.find(([, p]) => p.some(([, c]) => c === "pool"));
+    const seedUrl = `https://images.unsplash.com/${key}?ixlib=rb-4.0.3&w=800`;
+    const base = { description: "Demo listing for the gallery test", price: 1000, location: "Testville", country: "India", amenities: ["wifi"] };
+    const { insertedIds } = await Listing.collection.insertMany([
+      { ...base, title: "Demo Gallery A", image: seedUrl, images: [] },
+      { ...base, title: "Demo Gallery B", image: { filename: "listingimage", url: seedUrl } },
+      { ...base, title: "Host Photos C", image: seedUrl, images: [{ url: "/uploads/host-own.jpg", category: "bedroom" }] }
+    ]);
+    assert.equal(await applyDemoGalleries(Listing), 2);
+    const [a, b, c] = await Promise.all(Object.values(insertedIds).map(id => Listing.findById(id).lean()));
+    assert.equal(a.images.length, photos.length);
+    assert.equal(a.image, a.images[0].url, "new cover");
+    assert.deepEqual(a.images[0], { url: a.images[0].url, category: photos[0][1], credit: "Unsplash", creditUrl: "https://unsplash.com/license" });
+    assert.ok(a.amenities.includes("pool") && a.amenities.includes("wifi"), "pool photo means the pool amenity is listed too");
+    assert.equal(b.images.length, photos.length, "old {url} image shape is matched too");
+    assert.deepEqual(c.images, [{ url: "/uploads/host-own.jpg", category: "bedroom" }], "host photos untouched");
+    assert.equal(await applyDemoGalleries(Listing), 0, "running again changes nothing");
+    await Listing.deleteMany({ _id: { $in: Object.values(insertedIds) } });
   });
 
   it("wishlist: needs login, toggles on and off, rejects bad ids", async () => {

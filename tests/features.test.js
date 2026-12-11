@@ -705,16 +705,19 @@ describe("call alerts, queue, busy mode, call outcomes", () => {
   const NotifyState = require("../Models/notifyState.js");
   const alerts = require("../services/adminAlerts.js");
 
-  it("a call request alerts the admin with name, number, language and place in line", async () => {
+  it("a call request emails the admin with name, number, language and place in line", async () => {
     await SupportTicket.deleteMany({ category: "callback" });
     await NotifyState.deleteMany({});
-    alerts.outbox.length = 0;
-    const r = await guest.post("/support/callback", { lang: "hi", phone: "9876500011", note: "refund nahi aaya" });
+    process.env.SUPPORT_NOTIFY_EMAIL = "alerts@example.com";
+    let r;
+    try { r = await guest.post("/support/callback", { lang: "hi", phone: "9876500011", note: "refund nahi aaya" }); }
+    finally { delete process.env.SUPPORT_NOTIFY_EMAIL; }
     const t = await SupportTicket.findOne({ user: guestU._id, category: "callback" });
     assert.equal(loc(r), `/support/${t._id}`);
-    const a = alerts.outbox[0];
-    assert.match(a, /Call request \(Hindi\)/); assert.match(a, /#1 in line/);
-    assert.match(a, /\+919876500011/); assert.match(a, /fguest/); assert.match(a, /refund nahi aaya/);
+    const a = mailsTo("alerts@example.com", /Call request/)[0];
+    assert.ok(a, "the admin got an email");
+    assert.match(a.subject, /\(Hindi\) - #1 in line/);
+    assert.match(a.text, /\+919876500011/); assert.match(a.text, /fguest/); assert.match(a.text, /refund nahi aaya/);
     const page = await (await guest.get(`/support/${t._id}`)).text();
     assert.match(page, /You are #1 in the call queue/);
     assert.match(page, /We expect to call you (today|tomorrow|on )/);
@@ -748,7 +751,7 @@ describe("call alerts, queue, busy mode, call outcomes", () => {
     t = await SupportTicket.findById(second._id);
     assert.equal(t.status, "resolved"); assert.match(t.messages.at(-1).body, /We called you on .*Explained the refund timeline/s);
     assert.equal((await guest.post(`/admin/support/${first._id}/called`, { outcome: "reached" })).status, 403);
-    assert.equal(loc(await admin.post("/admin/support/test-alert", {})), "/admin/support", "no Telegram set: explains instead of failing");
+
   });
 
   it("bulk reply can also close every waiting call request", async () => {
@@ -760,10 +763,15 @@ describe("call alerts, queue, busy mode, call outcomes", () => {
     assert.match(t.messages.at(-1).body, /Payments are working again\.[\s\S]*closing your call request/);
   });
 
-  it("a safety request alerts the admin straight away", async () => {
-    alerts.outbox.length = 0;
-    await guest2.post("/support", { category: "safety", subject: "Unsafe wiring in the room", body: "Sparks from the switch board" });
-    assert.match(alerts.outbox[0] || "", /Safety request[\s\S]*Unsafe wiring/);
+  it("a safety request emails the admin straight away, and Telegram is gone", async () => {
+    process.env.SUPPORT_NOTIFY_EMAIL = "alerts@example.com";
+    try { await guest2.post("/support", { category: "safety", subject: "Unsafe wiring in the room", body: "Sparks from the switch board" }); }
+    finally { delete process.env.SUPPORT_NOTIFY_EMAIL; }
+    assert.equal(mailsTo("alerts@example.com", /Unsafe wiring/).length, 1, "one email, not two");
+    assert.deepEqual(alerts.status(), { email: false });
+    const page = await (await admin.get("/admin/support")).text();
+    assert.ok(!/telegram/i.test(page), "no Telegram on the admin page");
+    assert.equal((await admin.post("/admin/support/test-alert", {})).status, 404, "the Telegram test route is removed");
   });
 });
 
