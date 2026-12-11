@@ -550,6 +550,13 @@ describe("help & support, bulk reply, announcements", () => {
     assert.ok((await (await guest.get(`/bookings/${bid}`)).text()).includes(`/support/new?booking=${bid}`));
     assert.equal(loc(await anon.get("/support")).startsWith("/login"), true);
   });
+
+  it("a null byte in a search or form does not cause a server error", async () => {
+    for (const p of ["/api/suggest?q=%00goa", "/listings?q=%00goa", "/admin/support?q=%00"]) {
+      assert.ok((await admin.get(p)).status < 500, p);
+    }
+    assert.ok((await guest.post("/help/ask", { q: "refund\u0000" }, FETCH)).status < 500);
+  });
 });
 
 describe("sold out: sorry message and similar places", () => {

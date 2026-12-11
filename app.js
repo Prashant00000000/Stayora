@@ -112,8 +112,16 @@ if (helmet) app.use(helmet({
     referrerPolicy: { policy: "strict-origin-when-cross-origin" }
 }));
 
+// Null byte (\0) kisi kaam ka nahi, aur MongoDB use query mein reject karta hai (500 error). URL aur form dono se hatao.
+const stripNul = (v) => typeof v === "string" ? v.replace(/\0/g, "")
+    : Array.isArray(v) ? v.map(stripNul)
+    : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [stripNul(k), stripNul(x)])) : v;
+const qs = require("querystring");
+app.set("query parser", (str) => stripNul(qs.parse(str)));
+
 // Form data (bade bodies reject)
 app.use(express.urlencoded({ extended: true, limit: "20kb" }));
+app.use((req, res, next) => { if (req.body && typeof req.body === "object") req.body = stripNul(req.body); next(); });
 
 // ?_method=PUT/DELETE
 app.use(methodOverride('_method'));
