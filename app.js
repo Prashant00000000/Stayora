@@ -34,6 +34,7 @@ const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
 const SupportTicket = require("./Models/supportTicket.js");
 const announcementsSvc = require("./services/announcements.js");
+const alternatives = require("./services/alternatives.js");
 const { cached, clearCache } = require("./utils/cache.js");
 
 // Optional packages: install nahi hon to app chalegi, bas wo protection band rahegi
@@ -683,6 +684,17 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
     if (!Number.isFinite(limit) || limit < REVIEWS_PAGE_SIZE) limit = REVIEWS_PAGE_SIZE;
     if (limit > REVIEWS_MAX_VISIBLE) limit = REVIEWS_MAX_VISIBLE;
 
+    // Jagah full ho (ya guest ki chuni dates kisi ne le li) to "sorry" + milti-julti khaali jagahein
+    const bookable = !!listing.owner && !listing.ownerSuspended && !listing.hidden;
+    let wanted = null;
+    if (typeof req.query.checkIn === "string" && typeof req.query.checkOut === "string") {
+        const st = pricing.validateStay(req.query.checkIn, req.query.checkOut);
+        if (!st.error) wanted = { checkIn: req.query.checkIn, checkOut: req.query.checkOut, nights: pricing.enumerateNights(st.checkIn, st.nights) };
+    }
+    const sold = bookable ? await alternatives.soldOutInfo(listing._id) : { soldOut: false };
+    const wantedTaken = !!(bookable && wanted && !(await bookingService.nightsFree(listing._id, wanted.nights)));
+    const similarStays = await alternatives.similar({ listing, fetchCards, nights: wantedTaken ? wanted.nights : null, limit: 4 }).catch(() => []);
+
     const [reviews, grouped, alreadyReviewed, hasStay] = await Promise.all([
         Review.find({ _id: { $in: reviewIds } }).sort({ createdAt: -1 }).limit(limit).lean(),
         Review.aggregate([
@@ -719,7 +731,8 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
         geo: (Number.isFinite(listing.lat) && Number.isFinite(listing.lng)) ? { lat: listing.lat, lng: listing.lng } : null,
         maxGuests: listing.guests || 2,
         isOwner,
-        allowUnowned: ALLOW_UNOWNED
+        allowUnowned: ALLOW_UNOWNED,
+        sold, wanted: wantedTaken ? wanted : null, similarStays
     });
 }));
 
