@@ -307,7 +307,35 @@ describe("Google ID token checks (OIDC)", () => {
     const url = new URL(loc(await c.get("/auth/google")));
     assert.ok(url.searchParams.get("nonce") && url.searchParams.get("state") && url.searchParams.get("code_challenge_method") === "S256");
     assert.equal(loc(await c.get("/auth/google/callback?state=wrong&code=abc")), "/login");
-    assert.ok(await SecurityEvent.exists({ type: "oauth_failed", "meta.reason": "bad_state" }));
+    let found = null; for (let i = 0; i < 20 && !found; i++) { found = await SecurityEvent.exists({ type: "oauth_failed", "meta.reason": "bad_state" }); if (!found) await new Promise(r => setTimeout(r, 50)); }   // the log is written in the background
+    assert.ok(found);
+  });
+});
+
+describe("security log size", () => {
+  it("repeats of the same failure from one IP become one row with a count; no-account failures expire in 30 days", async () => {
+    await SecurityEvent.deleteMany({ type: "passkey_failed" });
+    for (let i = 0; i < 7; i++) {
+      const c = client(); await c.post("/login/passkey/options", {}, JSONH);
+      await c.post("/login/passkey", { response: { id: "unknown-key-" + i } }, JSONH);
+    }
+    const rows = await SecurityEvent.find({ type: "passkey_failed" }).lean();
+    assert.equal(rows.length, 1, "one row");
+    assert.equal(rows[0].count, 7);
+    const days = (rows[0].expiresAt - Date.now()) / 86400e3;
+    assert.ok(days > 29 && days <= 30, "kept 30 days");
+    // A failure on a real account is kept the full 180 days
+    await signup(client(), "keeper");
+    await login(client(), "keeper", "Wrong-Guess-123!");
+    const f = await SecurityEvent.findOne({ type: "login_failed", user: (await User.findOne({ username: "keeper" }))._id }).lean();
+    assert.ok(f && !f.expiresAt);
+    // The admin page counts every try, and shows the merged row once
+    const adm = client(); await signup(adm, "logadmin");
+    await User.updateOne({ username: "logadmin" }, { $set: { role: "admin" } });
+    process.env.ADMIN_MFA = "off";
+    const html = await (await adm.get("/admin/security?type=passkey_failed")).text();
+    delete process.env.ADMIN_MFA;
+    assert.ok(html.includes("× 7"));
   });
 });
 

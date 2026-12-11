@@ -336,3 +336,4 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .sec-table th, .sec-table td { text-align:left; padding:8px 10px; border-top:1px solid var(--sx-line, #eee); vertical-align:top; }
 .sec-table small { display:block; }
 .sec-table tr.sec-bad td { background:rgba(193,53,21,.05); }
+.sec-count { margin-left:4px; color:#c13515; }

@@ -28,8 +28,8 @@
         <tbody>
           <% events.forEach(e => { %>
             <tr class="<%= e.ok ? '' : 'sec-bad' %>">
-              <td><%= fmtDateTime(e.at) %></td>
-              <td><span class="chip <%= e.ok ? 'done' : 'bad' %>"><%= e.type.replace(/_/g, ' ') %></span>
+              <td><%= fmtDateTime(e.lastAt || e.at) %><% if ((e.count || 1) > 1) { %><small class="ap-mute">first <%= fmtDateTime(e.at) %></small><% } %></td>
+              <td><span class="chip <%= e.ok ? 'done' : 'bad' %>"><%= e.type.replace(/_/g, ' ') %></span><% if ((e.count || 1) > 1) { %> <b class="sec-count">× <%= e.count %></b><% } %>
                 <% if (e.meta && e.meta.method) { %><small class="ap-mute"><%= e.meta.method %><%= e.meta.newDevice ? ', new device' : '' %></small><% } %>
                 <% if (e.meta && e.meta.action) { %><small class="ap-mute"><%= e.meta.action %></small><% } %>
                 <% if (e.meta && e.meta.provider) { %><small class="ap-mute"><%= e.meta.provider %><%= e.meta.reason ? ': ' + e.meta.reason : '' %></small><% } %></td>
