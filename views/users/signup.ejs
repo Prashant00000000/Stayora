@@ -7,6 +7,8 @@
 
     <p class="sa-err" id="saErr" role="alert" <%- (typeof error !== 'undefined' && error) ? '' : 'hidden' %>><%= (typeof error !== 'undefined' && error) ? error : '' %></p>
 
+    <%- include('../includes/oauth-buttons', { oaVerb: 'sign up with your email' }) %>
+
     <form method="POST" action="/signup" id="saForm" novalidate>
       <div class="sa-field">
         <input type="text" id="saUser" name="username" placeholder=" " maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" required
@@ -21,13 +23,13 @@
       </div>
 
       <div class="sa-field">
-        <input type="password" id="saPass" name="password" placeholder=" " maxlength="128" autocomplete="new-password" required>
+        <input type="password" id="saPass" name="password" placeholder=" " maxlength="64" autocomplete="new-password" required
+               data-pw-rules data-pw-user="#saUser" data-pw-email="#saEmail" aria-describedby="saPwHelp">
         <label for="saPass">Password</label>
         <button type="button" class="sa-eye" id="saEye" aria-label="Show password"><i class="fa-regular fa-eye"></i></button>
       </div>
 
-      <div class="sa-meter" aria-hidden="true"><span id="saMeter" data-level="0"></span></div>
-      <p class="sa-hint" id="saHint">Use 8+ characters with a letter and a number.</p>
+      <p class="sa-hint" id="saPwHelp">Your password must meet every point in the list. Tip: a short sentence like <i>Blue-Train-at-7pm!</i> is strong and easy to remember.</p>
 
       <button type="submit" class="sa-btn" id="saBtn">Create account</button>
     </form>
@@ -40,7 +42,6 @@
 (function () {
   var f = document.getElementById("saForm"), err = document.getElementById("saErr"), btn = document.getElementById("saBtn");
   var pass = document.getElementById("saPass"), eye = document.getElementById("saEye");
-  var meter = document.getElementById("saMeter"), hint = document.getElementById("saHint");
 
   eye.addEventListener("click", function () {
     var show = pass.type === "password";
@@ -49,27 +50,16 @@
     eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
   });
 
-  var LABELS = ["", "Weak", "Fair", "Good", "Strong"];
-  pass.addEventListener("input", function () {
-    var v = pass.value, s = 0;
-    if (v.length >= 8) s++;
-    if (/[A-Za-z]/.test(v) && /[0-9]/.test(v)) s++;
-    if (v.length >= 12) s++;
-    if (/[^A-Za-z0-9]/.test(v) && v.length >= 8) s++;
-    if (!v) s = 0;
-    meter.setAttribute("data-level", s);
-    hint.textContent = v ? "Password strength: " + (LABELS[s] || "Weak") : "Use 8+ characters with a letter and a number.";
-  });
 
   f.addEventListener("submit", function (e) {
     var u = f.username.value.trim(), em = f.email.value.trim(), p = pass.value, msg = "";
     if (!/^[A-Za-z0-9_]{3,30}$/.test(u)) msg = "Username must be 3-30 characters: letters, numbers or underscore only";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) msg = "Please enter a valid email address";
-    else if (p.length < 8) msg = "Password must be at least 8 characters";
-    else if (!/[A-Za-z]/.test(p) || !/[0-9]/.test(p)) msg = "Password must include at least one letter and one number";
+    else if (pass.pwCheck && !pass.pwCheck()) msg = "Please meet all the password requirements below the password box.";
     if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
     btn.disabled = true; btn.textContent = "Creating account…";
   });
   window.addEventListener("pageshow", function () { btn.disabled = false; btn.textContent = "Create account"; });
 })();
 </script>
+<script src="<%= asset('/js/password.js') %>"></script>

@@ -1,16 +1,13 @@
 // Naye features ki Joi validation (account, booking, host). Har jagah stripUnknown + sirf strings.
 const Joi = require("joi");
 
-const password = Joi.string().min(8).max(128)
-    .pattern(/[A-Za-z]/, { name: "letter" })
-    .pattern(/[0-9]/, { name: "number" })
+// Sirf type aur size. Strength ke rules (utils/password.js) route mein, username/email ke saath check hote hain.
+const password = Joi.string().max(128)
     .required()
     .messages({
         "string.base": "Password must be text",
         "string.empty": "Please enter a password",
-        "string.min": "Password must be at least 8 characters",
         "string.max": "Password can be at most 128 characters",
-        "string.pattern.name": "Password must include at least one letter and one number",
         "any.required": "Please enter a password"
     });
 
@@ -31,7 +28,7 @@ module.exports = {
     }).required(),
 
     changePassword: Joi.object({
-        current: Joi.string().min(1).max(128).required().messages({ "string.empty": "Enter your current password", "any.required": "Enter your current password" }),
+        current: Joi.string().allow("").max(128).default(""),   // Google/GitHub account ka pehla password: khaali chalega (route check karta hai)
         password,
         confirm: Joi.any().valid(Joi.ref("password")).required().messages({ "any.only": "Passwords do not match" })
     }).required(),

@@ -15,6 +15,9 @@ process.env.CLOUDINARY_CLOUD_NAME = "";
 process.env.RAZORPAY_KEY_ID = "";
 process.env.RAZORPAY_KEY_SECRET = "";
 process.env.CRON_SECRET = "cron-test-secret";
+process.env.GOOGLE_CLIENT_ID = "test-google-id"; process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
+process.env.GITHUB_CLIENT_ID = ""; process.env.GITHUB_CLIENT_SECRET = "";
+process.env.BASE_URL = "";
 delete process.env.ALLOW_UNOWNED_EDIT;
 delete process.env.TRUST_PROXY;
 delete process.env.VERCEL;
@@ -60,7 +63,7 @@ const day = (n) => pricing.toISO(pricing.addDays(pricing.todayIST(), n));
 // Aage ka pehla Friday (kam se kam `after` din baad)
 const nextFriday = (after = 20) => { for (let n = after; ; n++) if (pricing.addDays(pricing.todayIST(), n).getUTCDay() === 5) return n; };
 const signup = async (c, name) => {
-  await c.post("/signup", { username: name, email: name + "@example.com", password: "Passw0rd123" });
+  await c.post("/signup", { username: name, email: name + "@example.com", password: "Blue-Train-7pm!" });
   await User.updateOne({ username: name }, { emailVerified: true });
   return User.findOne({ username: name });
 };
@@ -355,20 +358,50 @@ describe("2-step verification", () => {
     assert.equal(u2.backup.length, 8);
   });
 
-  it("after a wrong password, a quick retry says 'wait' instead of 'incorrect'", async () => {
+  it("an old PBKDF2 account logs in normally and is upgraded to Argon2id; login also works with the email", async () => {
+    const crypto = require("crypto");
+    const salt = crypto.randomBytes(32).toString("hex");
+    const hash = crypto.pbkdf2Sync("Old-Pass-1234!", salt, 25000, 512, "sha256").toString("hex");
+    await User.collection.insertOne({ username: "oldtimer", email: "oldtimer@example.com", hash, salt, emailVerified: true, role: "user", createdAt: new Date() });
+    assert.equal((await client().post("/login", { username: "oldtimer", password: "Old-Pass-1234!" })).status, 302);
+    const u = await User.findOne({ username: "oldtimer" }).select("+passwordHash +hash +salt");
+    assert.match(u.passwordHash, /^(argon2id|scrypt)\$/);
+    assert.ok(!u.hash && !u.salt, "old PBKDF2 hash removed");
+    assert.equal((await client().post("/login", { username: "OldTimer@Example.com", password: "Old-Pass-1234!" })).status, 302, "email works too, any case");
+    assert.equal((await client().post("/login", { username: "oldtimer", password: "Old-Pass-1235!" })).status, 401);
+  });
+
+  it("sign-up and reset refuse a weak password with a clear reason", async () => {
+    let r = await client().post("/signup", { username: "weakling", email: "weakling@example.com", password: "weakling12345" });
+    assert.equal(r.status, 400);
+    assert.match(await r.text(), /uppercase letter/);
+    r = await client().post("/signup", { username: "kiran77", email: "kiran@example.com", password: "Kiran77-Home!" });
+    assert.equal(r.status, 400);
+    assert.match(await r.text(), /username or email/);
+    assert.equal(await User.countDocuments({ username: { $in: ["weakling", "kiran77"] } }), 0);
+    const page = await (await client().get("/signup")).text();
+    assert.ok(page.includes("data-pw-rules") && page.includes("/js/password.js"), "sign-up shows the live checklist");
+  });
+
+  it("one wrong password doesn't block the right one; 5 in a row lock the account for a while", async () => {
     const c = client();
     assert.equal((await c.post("/login", { username: "fguest", password: "WrongPass99" })).status, 401);
-    const r = await c.post("/login", { username: "fguest", password: "Passw0rd123" });
-    if (r.status !== 302) {
-      assert.equal(r.status, 429);
-      assert.match(await r.text(), /wait a little/);
-    }
-    await User.updateOne({ username: "fguest" }, { $set: { attempts: 0, last: new Date(0) } });
+    assert.equal((await client().post("/login", { username: "fguest", password: "Blue-Train-7pm!" })).status, 302, "one mistake is fine");
+    for (let i = 0; i < 4; i++) assert.equal((await c.post("/login", { username: "fguest", password: "WrongPass99" })).status, 401);
+    let r = await c.post("/login", { username: "fguest", password: "WrongPass99" });
+    assert.equal(r.status, 429, "5th wrong password locks");
+    assert.match(await r.text(), /wait 1 minute/);
+    r = await c.post("/login", { username: "fguest", password: "Blue-Train-7pm!" });
+    assert.equal(r.status, 429, "even the right password waits while locked");
+    // An unknown user gets the same answer as a wrong password (no account guessing)
+    const unknown = await client().post("/login", { username: "nobody-here", password: "WrongPass99" });
+    assert.equal(unknown.status, 401); assert.match(await unknown.text(), /Incorrect username or password/);
+    await User.updateOne({ username: "fguest" }, { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } });
   });
 
   it("login asks for the code; wrong code fails, right code logs in, a code works only once", async () => {
     const c = client();
-    let r = await c.post("/login", { username: "twofa1", password: "Passw0rd123" });
+    let r = await c.post("/login", { username: "twofa1", password: "Blue-Train-7pm!" });
     assert.equal(loc(r), "/login/2fa");
     assert.equal(loc(await c.get("/trips")), "/login", "not logged in yet");
     r = await c.post("/login/2fa", { code: "123456" === totp.codeAt(secret, totp.stepNow() + 1) ? "654321" : "123456" });
@@ -379,22 +412,21 @@ describe("2-step verification", () => {
     assert.equal((await c.get("/trips")).status, 200);
 
     const c2 = client();
-    await c2.post("/login", { username: "twofa1", password: "Passw0rd123" });
+    await c2.post("/login", { username: "twofa1", password: "Blue-Train-7pm!" });
     assert.equal((await c2.post("/login/2fa", { code })).status, 401, "same code can't be used twice");
     r = await c2.post("/login/2fa", { code: u2.backup[0] });
     assert.equal(r.status, 302, "backup code works");
     const c3 = client();
-    await c3.post("/login", { username: "twofa1", password: "Passw0rd123" });
+    await c3.post("/login", { username: "twofa1", password: "Blue-Train-7pm!" });
     assert.equal((await c3.post("/login/2fa", { code: u2.backup[0] })).status, 401, "backup code only once");
   });
 
   it("turning it off needs the password and a code", async () => {
     let r = await u2.post("/account/2fa/disable", { password: "wrong-pass1", code: u2.backup[1] });
     assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, true);
-    r = await u2.post("/account/2fa/disable", { password: "Passw0rd123", code: "000000" === totp.codeAt(secret, totp.stepNow()) ? "999999" : "000000" });
+    r = await u2.post("/account/2fa/disable", { password: "Blue-Train-7pm!", code: "000000" === totp.codeAt(secret, totp.stepNow()) ? "999999" : "000000" });
     assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, true, "wrong code: still on");
-    await User.updateOne({ username: "twofa1" }, { $set: { attempts: 0, last: new Date(0) } });   // galat password ka "ruko" timer hatao
-    r = await u2.post("/account/2fa/disable", { password: "Passw0rd123", code: u2.backup[1] });
+    r = await u2.post("/account/2fa/disable", { password: "Blue-Train-7pm!", code: u2.backup[1] });
     assert.equal(loc(r), "/profile#twofa");
     assert.equal((await User.findOne({ username: "twofa1" })).totpEnabled, false);
   });
@@ -731,5 +763,90 @@ describe("call alerts, queue, busy mode, call outcomes", () => {
     alerts.outbox.length = 0;
     await guest2.post("/support", { category: "safety", subject: "Unsafe wiring in the room", body: "Sparks from the switch board" });
     assert.match(alerts.outbox[0] || "", /Safety request[\s\S]*Unsafe wiring/);
+  });
+});
+
+describe("continue with Google (OAuth with state + PKCE)", () => {
+  const oauth = require("../services/oauth.js");
+  const realFinish = oauth.finish;
+  let next = null;   // what the fake provider answers
+  before(() => { oauth.finish = async (key, code, verifier) => { assert.ok(verifier && verifier.length >= 43, "PKCE verifier sent"); return next; }; });
+  after(() => { oauth.finish = realFinish; });
+
+  const startLogin = async (c) => {
+    const r = await c.get("/auth/google");
+    const u = new URL(loc(r));
+    return { u, state: u.searchParams.get("state") };
+  };
+
+  it("the button sends you to Google with a random state and an S256 PKCE challenge", async () => {
+    const page = await (await client().get("/login")).text();
+    assert.ok(page.includes('href="/auth/google"') && page.includes("Continue with Google"));
+    assert.ok(!page.includes("/auth/github"), "a provider without keys has no button");
+    const { u, state } = await startLogin(client());
+    assert.equal(u.origin + u.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+    assert.equal(u.searchParams.get("code_challenge_method"), "S256");
+    assert.ok(state.length >= 40 && u.searchParams.get("code_challenge").length >= 43);
+    assert.match(u.searchParams.get("redirect_uri"), /\/auth\/google\/callback$/);
+    assert.equal(loc(await client().get("/auth/github")), "/login", "disabled provider");
+  });
+
+  it("a wrong or reused state is refused (no login CSRF)", async () => {
+    const c = client();
+    const { state } = await startLogin(c);
+    next = { id: "g-evil", email: "evil@example.com", name: "Evil", hint: "evil" };
+    assert.equal(loc(await c.get("/auth/google/callback?state=wrong" + state.slice(5) + "&code=abc")), "/login");
+    assert.equal(loc(await c.get("/auth/google/callback?state=" + state + "&code=abc")), "/login", "state is used up after one try");
+    assert.equal(await User.countDocuments({ googleId: "g-evil" }), 0);
+  });
+
+  it("a new Google user gets a verified account with no password, and can set one later", async () => {
+    const c = client();
+    const { state } = await startLogin(c);
+    next = { id: "g-100", email: "meera.s@example.com", name: "Meera S", hint: "meera.s" };
+    const r = await c.get("/auth/google/callback?state=" + state + "&code=abc");
+    assert.equal(r.status, 302); assert.notEqual(loc(r), "/login");
+    const u = await User.findOne({ googleId: "g-100" }).select("+passwordHash");
+    assert.ok(u && u.emailVerified && u.passwordSet === false && !u.passwordHash);
+    assert.equal(u.username, "meeras");
+    assert.equal((await c.get("/trips")).status, 200, "logged in");
+    assert.equal((await client().post("/login", { username: "meeras", password: "Anything-123!" })).status, 401, "no password yet");
+    const prof = await (await c.get("/profile")).text();
+    assert.ok(prof.includes("Set a password") && prof.includes("Connected"));
+    assert.equal(loc(await c.post("/profile/connected/google/remove", {})), "/profile#security", "can't remove the only way to log in");
+    await c.post("/profile/password", { password: "Lotus-Pond-4am!", confirm: "Lotus-Pond-4am!" });
+    assert.equal((await client().post("/login", { username: "meera.s@example.com", password: "Lotus-Pond-4am!" })).status, 302, "password set without a current one");
+    // Logging in again with Google finds the same account
+    const c2 = client(); const s2 = await startLogin(c2);
+    await c2.get("/auth/google/callback?state=" + s2.state + "&code=abc");
+    assert.equal(await User.countDocuments({ email: "meera.s@example.com" }), 1);
+  });
+
+  it("no verified email from Google: refused, nothing created", async () => {
+    const c = client(); const { state } = await startLogin(c);
+    next = { id: "g-200", email: "", name: "No Mail", hint: "nomail" };
+    assert.equal(loc(await c.get("/auth/google/callback?state=" + state + "&code=abc")), "/login");
+    assert.equal(await User.countDocuments({ googleId: "g-200" }), 0);
+  });
+
+  it("linking to an account that never verified its email removes that account's unknown password", async () => {
+    const squat = client();
+    await squat.post("/signup", { username: "squatter", email: "victim@example.com", password: "Squat-Pass-77!" });
+    const c = client(); const { state } = await startLogin(c);
+    next = { id: "g-300", email: "victim@example.com", name: "Real Owner", hint: "victim" };
+    await c.get("/auth/google/callback?state=" + state + "&code=abc");
+    const u = await User.findOne({ email: "victim@example.com" }).select("+passwordHash");
+    assert.equal(u.googleId, "g-300"); assert.equal(u.emailVerified, true); assert.ok(!u.passwordHash && u.passwordSet === false);
+    assert.equal((await client().post("/login", { username: "squatter", password: "Squat-Pass-77!" })).status, 401, "the squatter's password no longer works");
+    assert.equal(loc(await squat.get("/profile")), "/login", "and their session is closed");
+  });
+
+  it("2-step verification still applies after Google", async () => {
+    await User.updateOne({ googleId: "g-100" }, { $set: { totpEnabled: true } });
+    const c = client(); const { state } = await startLogin(c);
+    next = { id: "g-100", email: "meera.s@example.com", name: "Meera S", hint: "meera.s" };
+    assert.equal(loc(await c.get("/auth/google/callback?state=" + state + "&code=abc")), "/login/2fa");
+    assert.equal(loc(await c.get("/trips")), "/login", "not logged in before the code");
+    await User.updateOne({ googleId: "g-100" }, { $set: { totpEnabled: false } });
   });
 });

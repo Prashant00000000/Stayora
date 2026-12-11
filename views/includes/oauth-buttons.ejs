@@ -1,0 +1,12 @@
+<% const _oa = (typeof oauthProviders !== 'undefined' && oauthProviders) || []; %>
+<% if (_oa.length) { %>
+  <div class="oa-list">
+    <% _oa.forEach(p => { %>
+      <a class="oa-btn oa-<%= p.key %>" href="/auth/<%= p.key %>" rel="nofollow">
+        <i class="fa-brands fa-<%= p.key %>" aria-hidden="true"></i>
+        <span>Continue with <%= p.name %></span>
+      </a>
+    <% }) %>
+  </div>
+  <div class="oa-or" role="separator"><span>or <%= typeof oaVerb !== 'undefined' ? oaVerb : 'use your email' %></span></div>
+<% } %>

@@ -9,6 +9,9 @@ const methodOverride = require('method-override');
 const ejsmate = require('ejs-mate');
 const session = require("express-session");
 const passport = require("passport");
+const crypto = require("crypto");
+const passwords = require("./utils/password.js");
+const authService = require("./services/auth.js");
 
 const Listing = require('./Models/listing.js');
 const Review = require("./Models/reviews.js");
@@ -208,9 +211,12 @@ app.use(session(sessionConfig));
 app.use(passport.initialize());
 app.use(passport.session());
 
-passport.use(User.createStrategy());
-passport.serializeUser(User.serializeUser());
-passport.deserializeUser(User.deserializeUser());
+// Session mein sirf user ki id. (Purane sessions mein username tha: wo bhi chalte rahenge.)
+passport.serializeUser((user, done) => done(null, String(user._id)));
+passport.deserializeUser((key, done) => {
+    const q = mongoose.isValidObjectId(key) && /^[a-f0-9]{24}$/i.test(String(key)) ? User.findById(key) : User.findOne({ username: String(key).toLowerCase() });
+    q.then((u) => done(null, u || false), done);
+});
 
 // Flash message helper (ek baar dikhta hai, phir hat jata hai)
 const setFlash = (req, type, msg) => { req.session.flash = { type, msg }; };
@@ -489,9 +495,12 @@ app.get("/signup", (req, res) => {
 
 app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async (req, res, next) => {
     const { username, email, password } = req.body;
+    const weak = await passwords.newPasswordError(password, { username, email });
+    if (weak) return res.status(400).render("users/signup.ejs", { error: weak, values: { username, email } });
 
     try {
-        const registeredUser = await User.register(new User({ username, email }), password);
+        const registeredUser = await User.create({ username, email, passwordSet: true });
+        await authService.setPassword(registeredUser._id, password);
 
         req.login(registeredUser, async (err) => {
             if (err) return next(err);
@@ -503,8 +512,7 @@ app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async 
     } catch (err) {
         let message = null;
 
-        if (err.name === "UserExistsError") message = "That username is already taken";
-        else if (err.code === 11000) message = "An account with this email already exists";
+        if (err.code === 11000) message = (err.keyPattern && err.keyPattern.username) ? "That username is already taken" : "An account with this email already exists";
 
         if (!message) throw err;
 
@@ -519,33 +527,29 @@ app.get("/login", (req, res) => {
     res.render("users/login.ejs", { error: null, values: {} });
 });
 
-app.post("/login", authLimiter, validateLogin, storeReturnTo, (req, res, next) => {
-    passport.authenticate("local", (err, user, info) => {
-        if (err) return next(err);
+app.post("/login", authLimiter, validateLogin, storeReturnTo, wrapAsync(async (req, res, next) => {
+    const r = await authService.login(req.body.username, req.body.password);
+    const user = r.user;
+    if (!user) {
+        // Galat password aur "aisa user hai hi nahi" ka jawab ek jaisa (koi account ka pata na laga sake)
+        const locked = r.error === "locked";
+        return res.status(locked ? 429 : 401).render("users/login.ejs", {
+            error: locked ? `Too many wrong attempts. Please wait ${r.minutes} minute${r.minutes === 1 ? "" : "s"} and try again, or use "Forgot password".`
+                : "Incorrect username or password",
+            values: { username: req.body.username }
+        });
+    }
+    if (user.disabled) {
+        return res.status(403).render("users/login.ejs", { error: "This account has been suspended. Please contact support.", values: { username: req.body.username } });
+    }
 
-        if (!user) {
-            const locked = info && info.name === "TooManyAttemptsError";
-            // Galat password ke baad library thodi der (har galti par dugni, 5 minute tak) rukwati hai. Us beech sahi password bhi
-            // "galat" dikhta tha: ab saaf batao ki ruko.
-            const wait = info && info.name === "AttemptTooSoonError";
-            return res.status(locked || wait ? 429 : 401).render("users/login.ejs", {
-                error: locked ? "Too many wrong attempts. Your account is locked. Use \"Forgot password\" to unlock it."
-                    : wait ? "Too many wrong attempts. Please wait a little and try again, or use \"Forgot password\"." : "Incorrect username or password",
-                values: { username: req.body.username }
-            });
-        }
-        if (user.disabled) {
-            return res.status(403).render("users/login.ejs", { error: "This account has been suspended. Please contact support.", values: { username: req.body.username } });
-        }
-
-        // 2-step verification chalu hai: password sahi, lekin login tab tak nahi jab tak app ka code na aaye
-        if (user.totpEnabled) {
-            req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: res.locals.returnTo || null };
-            return res.redirect("/login/2fa");
-        }
-        finishLogin(req, res, next, user, res.locals.returnTo);
-    })(req, res, next);
-});
+    // 2-step verification chalu hai: password sahi, lekin login tab tak nahi jab tak app ka code na aaye
+    if (user.totpEnabled) {
+        req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: res.locals.returnTo || null };
+        return res.redirect("/login/2fa");
+    }
+    finishLogin(req, res, next, user, res.locals.returnTo);
+}));
 
 function finishLogin(req, res, next, user, returnTo, extraMsg) {
     req.login(user, (err) => {
@@ -584,6 +588,105 @@ app.post("/login/2fa", authLimiter, wrapAsync(async (req, res, next) => {
         note = `You used a backup code (${left} left).`;
     }
     finishLogin(req, res, next, user, p.returnTo, note);
+}));
+
+// ---------- Continue with Google / GitHub (services/oauth.js) ----------
+const oauth = require("./services/oauth.js");
+app.locals.oauthProviders = oauth.enabledList();   // login/signup par sirf chalu providers ke buttons
+const oauthRedirect = (req, key) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "") + `/auth/${key}/callback`;
+
+app.get("/auth/:provider", authLimiter, (req, res) => {
+    const key = req.params.provider;
+    if (!oauth.enabled(key)) { setFlash(req, "error", "That sign-in option isn't available."); return res.redirect("/login"); }
+    const s = oauth.start(key, oauthRedirect(req, key));
+    req.session.oauth = { key, state: s.state, verifier: s.verifier, at: Date.now(), returnTo: req.session.returnTo || null, link: req.isAuthenticated() };
+    res.redirect(s.url);
+});
+
+// Provider ke naam se ek saaf username (aage number lagta hai agar wo pehle se liya hua ho)
+async function freeUsername(hint) {
+    let base = String(hint || "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20);
+    if (base.length < 3) base = "guest" + base;
+    for (let i = 0; i < 20; i++) {
+        const name = i === 0 ? base : `${base}${crypto.randomInt(10, 99999)}`;
+        if (!(await User.exists({ username: name }))) return name;
+    }
+    return "guest" + crypto.randomBytes(5).toString("hex");
+}
+
+app.get("/auth/:provider/callback", authLimiter, wrapAsync(async (req, res, next) => {
+    const key = req.params.provider;
+    const o = req.session.oauth;
+    delete req.session.oauth;                                   // har login ka state sirf ek baar
+    const fail = (msg) => { setFlash(req, "error", msg); res.redirect(o && o.link ? "/profile#connected" : "/login"); };
+    if (!oauth.enabled(key) || !o || o.key !== key || Date.now() - o.at > 10 * 60 * 1000 || !oauth.sameState(o.state, req.query.state)) {
+        return fail("That sign-in link expired or was not started here. Please try again.");
+    }
+    if (req.query.error || typeof req.query.code !== "string" || req.query.code.length > 512) return fail("Sign-in was cancelled.");
+    const name = oauth.PROVIDERS[key].name, field = key + "Id";
+    let profile;
+    try { profile = await oauth.finish(key, req.query.code, o.verifier, oauthRedirect(req, key)); }
+    catch (e) { console.error("[oauth]", key, e.message); return fail(`We couldn't sign you in with ${name}. Please try again.`); }
+    if (!profile.id) return fail(`We couldn't sign you in with ${name}. Please try again.`);
+
+    // Logged-in user "Connect" dabaye: isi account se jodo
+    if (o.link && req.user) {
+        const other = await User.findOne({ [field]: profile.id }).select("_id");
+        if (other && !other._id.equals(req.user._id)) return fail(`This ${name} account is already connected to another Stayora account.`);
+        await User.updateOne({ _id: req.user._id }, { $set: { [field]: profile.id } });
+        setFlash(req, "success", `${name} is now connected. You can use it to log in.`);
+        return res.redirect("/profile#connected");
+    }
+
+    let user = await User.findOne({ [field]: profile.id });
+    if (!user) {
+        // Sirf provider ka VERIFIED email. Bina verified email ke kisi account se nahi jodte, na naya banate.
+        if (!profile.email) return fail(`Your ${name} account has no verified email address. Please verify it with ${name}, or sign up with email and password.`);
+        user = await User.findOne({ email: profile.email }).select("+passwordHash +hash");
+        if (user) {
+            const set = { [field]: profile.id, emailVerified: true };
+            const update = { $set: set };
+            // Is email ka account kabhi verify nahi hua: ho sakta hai kisi aur ne ye email daal ke account banaya ho.
+            // Email ka asli maalik ab aaya hai, isliye us anjaan password ko hata do (aur purane logins band).
+            if (!user.emailVerified) {
+                Object.assign(set, { passwordSet: false, passwordChangedAt: new Date() });
+                update.$unset = { passwordHash: 1, hash: 1, salt: 1 };
+            }
+            await User.updateOne({ _id: user._id }, update);
+            user = await User.findById(user._id);
+        } else {
+            try {
+                user = await User.create({ username: await freeUsername(profile.hint || profile.email.split("@")[0]), email: profile.email, name: profile.name,
+                    emailVerified: true, passwordSet: false, [field]: profile.id });
+            } catch (e) {
+                if (e.code !== 11000) throw e;
+                user = await User.findOne({ $or: [{ [field]: profile.id }, { email: profile.email }] });   // do tab ek saath: jo bana wahi lo
+                if (!user) return fail(`We couldn't sign you in with ${name}. Please try again.`);
+            }
+        }
+    }
+    if (user.disabled) return fail("This account has been suspended. Please contact support.");
+    // 2-step verification Google/GitHub ke baad bhi lagta hai
+    if (user.totpEnabled) {
+        req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: o.returnTo };
+        return res.redirect("/login/2fa");
+    }
+    finishLogin(req, res, next, user, o.returnTo);
+}));
+
+// Google/GitHub ko account se hatao. Aakhri login tareeka nahi hata sakte (warna account mein ghus hi na pao).
+app.post("/profile/connected/:provider/remove", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
+    const key = req.params.provider;
+    if (!oauth.PROVIDERS[key]) throw new Expresserror("Not found", 404);
+    const u = req.user, field = key + "Id";
+    const others = Object.keys(oauth.PROVIDERS).filter(k => k !== key && u[k + "Id"]).length;
+    if (!authService.hasPassword(u) && !others) {
+        setFlash(req, "error", "Set a password first, so you can still log in after removing this.");
+        return res.redirect("/profile#security");
+    }
+    await User.updateOne({ _id: u._id }, { $unset: { [field]: 1 } });
+    setFlash(req, "success", `${oauth.PROVIDERS[key].name} removed from your account.`);
+    res.redirect("/profile#connected");
 }));
 
 // Logout POST hai (GET logout se koi bhi link ke zariye logout kara sakta tha)
