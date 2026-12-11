@@ -607,3 +607,53 @@ describe("versioned CSS / JS links", () => {
     }
   });
 });
+
+describe("smart help bot, call request, WhatsApp", () => {
+  const SupportTicket = require("../Models/supportTicket.js");
+  it("bot answers from the guest's own bookings", async () => {
+    const b = await Booking.findOne({ guest: guestU._id, status: "confirmed" });
+    await Booking.updateOne({ _id: b._id }, { $set: { status: "cancelled", "cancel.at": new Date(), "cancel.refundAmount": 1234, "cancel.refundStatus": "processed" } });
+    const r = await guest.post("/help/ask", { q: "mera refund kab aayega?" }, FETCH);
+    const d = await r.json();
+    assert.equal(d.ok, true); assert.equal(d.intent, "refund");
+    assert.match(d.lines.join(" "), /₹1,234/);
+    assert.match(d.lines.join(" "), new RegExp(b.code));
+    await Booking.updateOne({ _id: b._id }, { $set: { status: "confirmed" }, $unset: { cancel: 1 } });
+    const other = await (await guest2.post("/help/ask", { intent: "refund" }, FETCH)).json();
+    assert.ok(!other.lines.join(" ").includes(b.code), "never another user's booking");
+    const anonA = await (await anon.post("/help/ask", { intent: "refund" }, FETCH)).json();
+    assert.ok(anonA.actions[0].href.startsWith("/login"));
+    const unk = await (await guest.post("/help/ask", { q: "hello there" }, FETCH)).json();
+    assert.equal(unk.intent, null);
+    assert.equal((await guest.post("/help/ask", { intent: "bogus" }, FETCH)).status, 400);
+  });
+
+  it("call request: Hindi, encrypted number, admin sees it, repeats update the same request", async () => {
+    const page = await (await guest2.get("/support")).text();
+    assert.ok(page.includes('id="assistant"') && page.includes('id="callback"'));
+    assert.ok(!page.includes("wa.me/"), "no WhatsApp button without SUPPORT_WHATSAPP");
+    let r = await guest2.post("/support/callback", { lang: "hi", phone: "12345" });
+    assert.equal(loc(r), "/support#callback");
+    r = await guest2.post("/support/callback", { lang: "hi", phone: "98765 43210", note: "refund ke baare mein" });
+    const t = await SupportTicket.findOne({ user: guest2U._id, category: "callback" }).select("+callbackPhoneEnc");
+    assert.equal(loc(r), `/support/${t._id}`);
+    assert.equal(t.callbackLang, "hi"); assert.equal(t.urgent, true); assert.equal(t.callbackLast4, "3210");
+    assert.ok(t.callbackPhoneEnc && !t.callbackPhoneEnc.includes("9876543210"), "stored encrypted");
+    await guest2.post("/support/callback", { lang: "en", phone: "9876543210" });
+    assert.equal(await SupportTicket.countDocuments({ user: guest2U._id, category: "callback" }), 1);
+    assert.equal((await SupportTicket.findById(t._id)).callbackLang, "en");
+    const adminPage = await (await admin.get(`/admin/support/${t._id}`)).text();
+    assert.ok(adminPage.includes('href="tel:+919876543210"') && adminPage.includes("English"));
+    assert.ok(!(await (await guest2.get(`/support/${t._id}`)).text()).includes("9876543210"), "user page doesn't echo the full number");
+    assert.equal((await guest.get(`/support/${t._id}`)).status, 404);
+    assert.match(loc(await anon.post("/support/callback", { lang: "hi", phone: "9876543210" })), /^\/login/);
+    // "callback" can't be picked on the normal form
+    assert.ok(!(await (await guest2.get("/support/new")).text()).includes('value="callback"'));
+  });
+
+  it("WhatsApp button appears when the number is set", async () => {
+    app.locals.SUPPORT_WHATSAPP = "919999999999";
+    try { assert.ok((await (await guest2.get("/support")).text()).includes("https://wa.me/919999999999")); }
+    finally { app.locals.SUPPORT_WHATSAPP = null; }
+  });
+});

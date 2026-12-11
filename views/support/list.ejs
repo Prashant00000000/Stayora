@@ -1,16 +1,45 @@
 <% layout('layouts/boilerplate') %>
+<script src="<%= asset('/js/helpbot.js') %>" defer></script>
 <div class="ap">
   <div class="sx-pagehead hd-top">
     <div><h1>Help &amp; support</h1><p>Write to the Stayora team about a booking, payment, refund or anything else. We reply here.</p></div>
     <div class="hd-actions"><a class="sx-btn" href="/support/new"><i class="fa-solid fa-plus"></i> New request</a></div>
   </div>
 
-  <div class="sp-quick">
-    <a class="ap-card" href="/support/new?category=booking"><i class="fa-solid fa-calendar-xmark"></i><b>Booking not working</b><small>Payment page stuck, dates not available, error while booking</small></a>
-    <a class="ap-card" href="/support/new?category=refund"><i class="fa-solid fa-indian-rupee-sign"></i><b>Refund not received</b><small>Cancelled but the money is not back yet</small></a>
-    <a class="ap-card" href="/support/new?category=payment"><i class="fa-solid fa-credit-card"></i><b>Money taken, no booking</b><small>Payment cut from the bank but no e-ticket</small></a>
-    <a class="ap-card" href="/support/new?category=safety"><i class="fa-solid fa-shield-halved"></i><b>Safety concern</b><small>Something unsafe at a stay. In an emergency call 112 first.</small></a>
-  </div>
+  <section class="ap-card hb" id="assistant" aria-labelledby="hbTitle">
+    <h3 id="hbTitle"><i class="fa-regular fa-comment-dots"></i> Smart Help</h3>
+    <p class="ap-mute">Ask anything, in English or Hinglish. I check your real bookings and answer right away.</p>
+    <div class="hb-log" id="hbLog" aria-live="polite">
+      <div class="hb-msg bot"><p>Hi <%= currentUser.username %>! What do you need help with?</p></div>
+    </div>
+    <div class="hb-chips" id="hbChips">
+      <% Object.entries(INTENTS).forEach(([k, v]) => { %><button type="button" class="chip done" data-intent="<%= k %>"><%= v %></button><% }) %>
+    </div>
+    <form class="hb-form" id="hbForm" autocomplete="off">
+      <input type="text" id="hbQ" maxlength="500" placeholder="e.g. mera refund kab aayega?" aria-label="Your question">
+      <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Ask</button>
+    </form>
+    <p class="hb-human">Not solved? <a href="#callback">Ask us to call you</a><% if (SUPPORT_WHATSAPP) { %> · <a href="https://wa.me/<%= SUPPORT_WHATSAPP %>?text=<%= encodeURIComponent("Hi Stayora, I need help. My username: " + currentUser.username) %>" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a><% } %> · <a href="/support/new">Write to our team</a></p>
+  </section>
+
+  <section class="ap-card" id="callback" aria-labelledby="cbTitle">
+    <h3 id="cbTitle"><i class="fa-solid fa-phone"></i> Talk to a person</h3>
+    <p class="ap-mute">Still stuck? Leave a call request. Our team calls you back, usually within a few working hours.</p>
+    <form method="POST" action="/support/callback" class="ap-form cb-form">
+      <fieldset class="cb-lang"><legend>Which language would you like on the call?</legend>
+        <% Object.entries(CALL_LANGS).forEach(([k, v], i) => { %><label><input type="radio" name="lang" value="<%= k %>"<%= i === 0 ? " checked" : "" %>> <%= v %><%= k === "hi" ? " (हिंदी)" : "" %></label><% }) %>
+      </fieldset>
+      <label>Mobile number
+        <input type="tel" name="phone" maxlength="20" inputmode="tel" placeholder="<%= phoneLast4 ? "Leave empty to use your verified number ending " + phoneLast4 : "10 digit mobile number" %>"<%= phoneLast4 ? "" : " required" %>>
+      </label>
+      <label>What is it about? <small>(optional)</small><input type="text" name="note" maxlength="300" placeholder="e.g. refund for booking STY-AB12CD"></label>
+      <div class="cb-actions">
+        <button class="sx-btn" type="submit"><i class="fa-solid fa-phone"></i> Request a call</button>
+        <% if (SUPPORT_WHATSAPP) { %><a class="sx-btn sx-btn-ghost" href="https://wa.me/<%= SUPPORT_WHATSAPP %>?text=<%= encodeURIComponent("Hi Stayora, I need help. My username: " + currentUser.username) %>" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> WhatsApp us</a><% } %>
+      </div>
+      <p class="ap-mute"><i class="fa-solid fa-lock"></i> Only the Stayora team sees your number. We never ask for OTP, card or password on a call.</p>
+    </form>
+  </section>
 
   <section class="ap-card">
     <h3>Your requests</h3>

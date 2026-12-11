@@ -226,3 +226,25 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .so-similar h2 { font-size:1.4rem; margin:0 0 4px; }
 .so-sub { color:var(--sx-mute); margin:0 0 14px; }
 .bw-msg a { font-weight:700; color:inherit; text-decoration:underline; }
+
+/* ---------- Smart Help bot + call request ---------- */
+.hb-log { max-height:380px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:12px; background:#fafafa; border:1px solid var(--sx-line); border-radius:14px; margin:10px 0; }
+.hb-msg { max-width:88%; border-radius:14px; padding:10px 14px; font-size:.93rem; }
+.hb-msg p { margin:0 0 6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.hb-msg p:last-child { margin-bottom:0; }
+.hb-msg.bot { background:#fff; border:1px solid var(--sx-line); align-self:flex-start; }
+.hb-msg.me { background:#222; color:#fff; align-self:flex-end; }
+.hb-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.hb-acts .sx-btn { padding:6px 12px; font-size:.85rem; }
+.hb-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.hb-chips .chip { cursor:pointer; }
+.hb-form { display:flex; gap:8px; }
+.hb-form input { flex:1; min-width:0; padding:10px 12px; border:1px solid #c9c9c9; border-radius:10px; font:inherit; }
+.hb-human { margin:10px 0 0; font-size:.9rem; color:var(--sx-mute); }
+.hb-human a, .cb-form a { font-weight:600; }
+.cb-lang { border:0; padding:0; margin:0 0 12px; display:flex; gap:18px; flex-wrap:wrap; }
+.cb-lang legend { font-size:.85rem; font-weight:600; color:#444; margin-bottom:6px; width:100%; }
+.cb-lang label { display:flex; gap:6px; align-items:center; font-weight:500; }
+.cb-lang input { width:auto; margin:0; }
+.cb-form > label { margin-bottom:12px; }
+.cb-actions { display:flex; gap:10px; flex-wrap:wrap; margin:6px 0 10px; }
