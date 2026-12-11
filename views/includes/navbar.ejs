@@ -29,7 +29,7 @@
         <div class="sn-menu">
           <button type="button" class="sn-avatarbtn" id="snMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="snDrop">
             <span class="sn-avatar"><%= String(_u.username).charAt(0).toUpperCase() %></span>
-            <% if (typeof supportUnread !== 'undefined' && supportUnread) { %><span class="sn-dot" title="Support replied"></span><% } %>
+            <% if (typeof supportUnread !== 'undefined' && supportUnread) { %><span class="sn-dot" title="Support replied"></span><% } else if (typeof listingsWaiting !== 'undefined' && listingsWaiting) { %><span class="sn-dot" title="New listings to approve"></span><% } %>
             <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
           <div class="sn-drop" id="snDrop" hidden>
@@ -38,9 +38,9 @@
             <a href="/inbox"><i class="fa-regular fa-comments"></i> <%= t('Messages') %><% if (_unread) { %> <span class="sn-badge sn-badge-in"><%= _unread %></span><% } %></a>
             <a href="/wishlist"><i class="fa-regular fa-heart"></i> <%= t('Wishlist') %></a>
             <a href="/saved-searches"><i class="fa-regular fa-bookmark"></i> <%= t('Saved searches') %></a>
-            <a href="/host"><i class="fa-solid fa-chart-line"></i> <%= t('Host dashboard') %></a>
+            <% if (typeof isHost !== 'undefined' && isHost) { %><a href="/host"><i class="fa-solid fa-chart-line"></i> <%= t('Host dashboard') %></a><% } %>
             <a href="/profile"><i class="fa-regular fa-user"></i> <%= t('Profile and security') %></a>
-            <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></a><a href="/admin/support"><i class="fa-solid fa-headset"></i> <%= t('Support requests') %><% if (typeof supportWaiting !== 'undefined' && supportWaiting) { %> <span class="sn-badge sn-badge-in"><%= supportWaiting %></span><% } %></a><a href="/admin/security"><i class="fa-solid fa-user-shield"></i> <%= t('Security log') %></a><% } %>
+            <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></a><a href="/admin#approvals"><i class="fa-solid fa-house-circle-check"></i> <%= t('Listing requests') %><% if (typeof listingsWaiting !== 'undefined' && listingsWaiting) { %> <span class="sn-badge sn-badge-in"><%= listingsWaiting %></span><% } %></a><a href="/admin/support"><i class="fa-solid fa-headset"></i> <%= t('Support requests') %><% if (typeof supportWaiting !== 'undefined' && supportWaiting) { %> <span class="sn-badge sn-badge-in"><%= supportWaiting %></span><% } %></a><a href="/admin/security"><i class="fa-solid fa-user-shield"></i> <%= t('Security log') %></a><% } %>
             <a href="/listings/new"><i class="fa-solid fa-plus"></i> <%= t('List your property') %></a>
             <a href="/support"><i class="fa-regular fa-life-ring"></i> <%= t('Help & support') %><% if (typeof supportUnread !== 'undefined' && supportUnread) { %> <span class="sn-badge sn-badge-in"><%= supportUnread %></span><% } %></a>
             <a href="/help"><i class="fa-regular fa-circle-question"></i> <%= t('Help Center') %></a>

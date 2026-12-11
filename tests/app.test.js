@@ -176,6 +176,7 @@ describe("listings, ownership, reviews, cascade delete", () => {
     assert.equal(r.status, 302);
     const l = await Listing.findOne({ title: "Sea Villa" });
     assert.ok(l);
+    if (l.approval === "pending") await Listing.updateOne({ _id: l._id }, { approval: "approved" });   // admin approval is tested in features.test.js
     lid = String(l._id);
     assert.equal(String(l.owner), String((await User.findOne({ username: "alice" }))._id));
   });
@@ -299,6 +300,8 @@ describe("search, photos and wishlist", () => {
     assert.equal(r.status, 302);
     const l = await Listing.findOne({ title: "Hill Cottage" });
     assert.ok(l);
+    assert.equal(l.approval, "pending", "a host's new listing waits for an admin");
+    await Listing.updateOne({ _id: l._id }, { approval: "approved" });
     lid = String(l._id);
     assert.equal(l.images.length, 1);
     photo = l.images[0].url;

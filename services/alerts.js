@@ -68,7 +68,7 @@ async function savedSearchDigests(now = new Date()) {
         const claim = await SavedSearch.updateOne({ _id: ss._id, lastCheckedAt: ss.lastCheckedAt }, { $set: { lastCheckedAt: now } });
         if (!claim.modifiedCount) continue;
         const s = fromParams(ss.params);
-        const found = await Listing.find({ ...search.toFilter(s), ownerSuspended: { $ne: true }, hidden: { $ne: true }, owner: { $ne: ss.user }, createdAt: { $gt: ss.lastCheckedAt, $lte: now } })
+        const found = await Listing.find({ ...search.toFilter(s), ownerSuspended: { $ne: true }, hidden: { $ne: true }, approval: { $nin: ["pending", "rejected"] }, owner: { $ne: ss.user }, createdAt: { $gt: ss.lastCheckedAt, $lte: now } })
             .sort({ createdAt: -1 }).limit(10).select("title location price").lean();
         if (!found.length) continue;
         const u = await User.findById(ss.user).select("email disabled").lean();
@@ -89,7 +89,7 @@ function fromParams(p = {}) {
 
 // Owner ne daam ghataya: wishlist wale users ko email (jinhone price alerts band nahi kiye)
 async function priceDropped(listing, oldPrice) {
-    if (!(Number(listing.price) < Number(oldPrice)) || listing.hidden || listing.ownerSuspended) return 0;
+    if (!(Number(listing.price) < Number(oldPrice)) || listing.hidden || listing.ownerSuspended || Listing.notApproved(listing)) return 0;
     const users = await User.find({ wishlist: listing._id, priceAlerts: { $ne: false }, disabled: { $ne: true }, _id: { $ne: listing.owner } }).select("email").limit(500).lean();
     const msg = templates.priceDrop(listing, oldPrice, `${baseUrl()}/listings/${listing._id}`);
     for (const u of users) if (u.email) await sendMail({ to: u.email, ...msg });

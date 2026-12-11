@@ -207,6 +207,19 @@ const templates = {
             html: layout("A warning about your account", p(`Hi ${esc(user.username)}, our team reviewed a report about your account or content.`) +
                 p(`<strong>Reason:</strong> ${esc(reason)}`) + p("Please follow the Stayora terms. Repeated problems can lead to suspension."), { url: link, label: "Read the terms" })
         };
+    },
+    // Admin approved or turned down a new listing
+    listingDecision(user, listing, approved, reason, link) {
+        const head = approved ? "Your listing is live" : "Your listing was not approved";
+        const msg = approved
+            ? `Good news! "${listing.title}" was approved and guests can now find and book it.`
+            : `"${listing.title}" was not approved.`;
+        const fix = approved ? "" : "You can edit the listing and it will be sent for review again.";
+        return {
+            subject: approved ? `Approved: ${listing.title}` : `Not approved: ${listing.title}`,
+            text: `Hi ${user.username}, ${msg}${reason ? "\n\nReason: " + reason : ""}${fix ? "\n\n" + fix : ""}\n\n${link}`,
+            html: layout(head, p(`Hi ${esc(user.username)}, ${esc(msg)}`) + (reason ? p(`<strong>Reason:</strong> ${esc(reason)}`) : "") + (fix ? p(fix) : ""), { url: link, label: approved ? "View listing" : "Edit listing" })
+        };
     }
 };
 

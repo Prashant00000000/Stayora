@@ -12,7 +12,7 @@ module.exports = ({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash,
     router.post("/wishlist/:id", isLoggedIn, writeLimiter, wrapAsync(async (req, res) => {
         const { id } = req.params;
         if (!mongoose.isValidObjectId(id)) throw new Expresserror("Listing Not Found", 404);
-        if (!(await Listing.exists({ _id: id }))) throw new Expresserror("Listing Not Found", 404);
+        if (!(await Listing.exists({ _id: id, approval: { $nin: ["pending", "rejected"] } }))) throw new Expresserror("Listing Not Found", 404);
 
         const already = await User.exists({ _id: req.user._id, wishlist: id });
         let wished, full = false;

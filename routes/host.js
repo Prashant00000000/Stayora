@@ -31,7 +31,7 @@ module.exports = function ({ Listing, Booking, BookingNight, wrapAsync, Expresse
         const monthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1));
         const in30 = pricing.addDays(today, 30);
 
-        const listings = await Listing.find({ owner: uid }).select("title location country price images image category").sort({ createdAt: -1 }).lean();
+        const listings = await Listing.find({ owner: uid }).select("title location country price images image category approval rejectReason").sort({ createdAt: -1 }).lean();
         const ids = listings.map(l => l._id);
 
         const [bookings, totals, month, booked30, blocked] = await Promise.all([

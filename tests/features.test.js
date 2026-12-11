@@ -101,6 +101,8 @@ describe("host pricing options", () => {
     assert.equal(r.status, 302);
     const l = await Listing.findOne({ title: "Weekend Beach House" });
     lid = String(l._id);
+    assert.equal(l.approval, "pending");
+    assert.equal((await admin.post(`/admin/listings/${lid}/approve`, {})).status, 302);
     assert.equal(l.weekendPrice, 3000); assert.equal(l.weeklyDiscount, 10); assert.equal(l.minNights, 2);
   });
 
@@ -995,5 +997,87 @@ describe("forgot password: recovery codes and passkeys", () => {
     const c3 = client(); await c3.post("/login", { username: "rosa", password: "Night-Owl-3am!" });
     assert.equal(loc(await c3.post(`/account/passkeys/${pk._id}/remove`, {})), "/profile#passkeys");
     assert.equal(await Passkey.countDocuments({}), 0);
+  });
+});
+
+describe("new listings need admin approval", () => {
+  const h = client(), boss = client(), other = client(), nobody = client();
+  let id, rejId;
+  const make = async (title) => {
+    const f = new FormData();
+    Object.entries({ title, description: "A calm flat close to the lake", price: "2500", location: "Bhopal", country: "India" })
+      .forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    assert.equal((await h.post("/listings", f)).status, 302);
+    return String((await Listing.findOne({ title }))._id);
+  };
+
+  it("a host's new listing is pending: hidden from search and others, not bookable, owner sees 'Request pending'", async () => {
+    await signup(h, "aphost"); await signup(other, "apother");
+    const bossU = await signup(boss, "apboss"); await User.updateOne({ _id: bossU._id }, { role: "admin" });
+    // A guest with no listings sees no "Host dashboard" link; an admin does
+    assert.ok(!(await (await other.get("/listings")).text()).includes('href="/host"'));
+    assert.ok((await (await boss.get("/listings")).text()).includes('href="/host"'));
+    id = await make("Lake View Flat");
+    assert.equal((await Listing.findById(id)).approval, "pending");
+    assert.ok(!(await (await nobody.get("/listings?q=Lake+View")).text()).includes("Lake View Flat"), "not in search");
+    assert.equal((await nobody.get(`/listings/${id}`)).status, 404);
+    assert.equal((await other.get(`/listings/${id}`)).status, 404);
+    const mine = await (await h.get(`/listings/${id}`)).text();
+    assert.ok(mine.includes("Request pending") && !mine.includes("Approve this listing"));
+    assert.ok((await (await h.get("/host")).text()).includes("Request pending"));
+    assert.ok((await (await h.get("/listings")).text()).includes('href="/host"'), "a host sees the Host dashboard link");
+    const q = await (await h.get(`/listings/${id}/quote?checkIn=${day(30)}&checkOut=${day(32)}&guests=1`, FETCH)).json().catch(() => ({}));
+    assert.notEqual(q.ok, true, "can't be booked");
+    assert.equal((await other.post(`/wishlist/${id}`, {}, FETCH)).status, 404);
+  });
+
+  it("admins get a notice, see the request with photos and rent, and only admins can decide", async () => {
+    const page = await (await boss.get("/listings")).text();
+    assert.ok(/1 new listing is waiting for your approval/.test(page));
+    const dash = await (await boss.get("/admin")).text();
+    assert.ok(dash.includes("New listings to approve") && dash.includes("Lake View Flat") && dash.includes("₹2,500"));
+    const show = await (await boss.get(`/listings/${id}`)).text();
+    assert.ok(show.includes("Approve this listing?") && show.includes(`/admin/listings/${id}/reject`));
+    assert.equal((await h.post(`/admin/listings/${id}/approve`, {})).status, 403, "the host can't approve their own listing");
+  });
+
+  it("approve: goes live, host is emailed; a second decision is refused", async () => {
+    assert.equal(loc(await boss.post(`/admin/listings/${id}/approve`, {})), "/admin#approvals");
+    assert.equal((await Listing.findById(id)).approval, "approved");
+    assert.equal(mailsTo("aphost@example.com", /^Approved: Lake View Flat/).length, 1);
+    assert.equal((await nobody.get(`/listings/${id}`)).status, 200);
+    assert.ok((await (await nobody.get("/listings?q=Lake+View")).text()).includes("Lake View Flat"));
+    await boss.post(`/admin/listings/${id}/reject`, { reason: "late click" });
+    assert.equal((await Listing.findById(id)).approval, "approved", "already decided");
+  });
+
+  it("reject with a reason: host sees why, editing sends it back for review", async () => {
+    rejId = await make("Dark Basement Room");
+    await boss.post(`/admin/listings/${rejId}/reject`, { reason: "Photos are too dark" });
+    const l = await Listing.findById(rejId);
+    assert.equal(l.approval, "rejected"); assert.equal(l.rejectReason, "Photos are too dark");
+    assert.equal(mailsTo("aphost@example.com", /^Not approved: Dark Basement Room/).length, 1);
+    assert.equal((await nobody.get(`/listings/${rejId}`)).status, 404);
+    assert.ok((await (await h.get("/host")).text()).includes("Not approved: Photos are too dark"));
+    const f = new FormData();
+    Object.entries({ title: "Bright Basement Room", description: "Now with new bright photos", price: "1500", location: "Bhopal", country: "India" })
+      .forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    assert.equal((await h.post(`/listings/${rejId}?_method=PUT`, f)).status, 302);
+    const again = await Listing.findById(rejId);
+    assert.equal(again.approval, "pending"); assert.equal(again.rejectReason, undefined);
+    // An approved listing stays live when edited
+    await h.post(`/listings/${id}?_method=PUT`, (() => { const g = new FormData(); Object.entries({ title: "Lake View Flat", description: "A calm flat close to the lake", price: "2400", location: "Bhopal", country: "India" }).forEach(([k, v]) => g.append("listing[" + k + "]", v)); return g; })());
+    assert.equal((await Listing.findById(id)).approval, "approved");
+  });
+
+  it("an admin's own listing goes live straight away; old listings without a status stay visible", async () => {
+    const f = new FormData();
+    Object.entries({ title: "Team Guest House", description: "Run by the Stayora team", price: "3000", location: "Delhi", country: "India" })
+      .forEach(([k, v]) => f.append("listing[" + k + "]", v));
+    await boss.post("/listings", f);
+    assert.equal((await Listing.findOne({ title: "Team Guest House" })).approval, "approved");
+    const old = await Listing.create({ title: "Old Seed Cabin", description: "Listed before approvals", price: 900, location: "Ooty", country: "India" });
+    assert.equal(old.approval, undefined);
+    assert.equal((await nobody.get(`/listings/${old._id}`)).status, 200);
   });
 });

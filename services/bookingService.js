@@ -123,7 +123,7 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
     const ownerId = listing.owner && (listing.owner._id || listing.owner);
     // Bina owner ki (seed/demo) listing: koi host nahi jo booking dekhe, check-in karaye ya paisa le
     if (!ownerId) throw new Expresserror("This is a demo listing and can't be booked.", 409);
-    if (listing.ownerSuspended || listing.hidden || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
+    if (listing.ownerSuspended || listing.hidden || Listing.notApproved(listing) || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
         throw new Expresserror("This listing isn't taking bookings right now.", 409);
     }
 

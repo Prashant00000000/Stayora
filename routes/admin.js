@@ -12,6 +12,7 @@ const { sendCsv } = require("../utils/csv.js");
 const SupportTicket = require("../Models/supportTicket.js");
 const Announcement = require("../Models/announcement.js");
 const { sendMail, templates } = require("../utils/mailer.js");
+const { clearCache } = require("../utils/cache.js");
 
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
@@ -38,7 +39,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     const idOr404 = (id, what) => { if (!mongoose.isValidObjectId(id)) throw new Expresserror(what + " not found", 404); };
 
     router.get("/admin", wrapAsync(async (req, res) => {
-        const [users, listings, confirmed, gmv, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, supportOpen, supportUrgent, failedRefunds, annList] = await Promise.all([
+        const [users, listings, confirmed, gmv, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, supportOpen, supportUrgent, failedRefunds, annList] = await Promise.all([
             User.estimatedDocumentCount(), Listing.estimatedDocumentCount(),
             Booking.countDocuments({ status: "confirmed" }),
             // Platform ke paas jo paisa ruka: confirmed ka poora total, aur cancel hui paid bookings ka (total - refund).
@@ -54,6 +55,8 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             Coupon.find().sort({ createdAt: -1 }).limit(50).lean(),
             Report.find({ status: "open" }).sort({ createdAt: -1 }).limit(50).populate("reporter", "username").populate("targetOwner", "username").lean(),
             Listing.find({ hidden: true }).select("title location hiddenReason").limit(50).lean(),
+            // New listings waiting for approval, oldest first
+            Listing.find({ approval: "pending" }).sort({ createdAt: 1 }).limit(50).select("title location country price images image category guests createdAt owner").populate("owner", "username").lean(),
             SupportTicket.countDocuments({ status: "open" }),
             SupportTicket.countDocuments({ status: "open", urgent: true }),
             // Refund jo bank/Razorpay mein fail hua: admin ko khud dekhna hai
@@ -63,7 +66,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const now = new Date();
         recentBookings.forEach(b => { b.stage = pricing.stageOf(b, now); });
         res.render("admin/dashboard.ejs", {
-            pageTitle: "Admin", failedRefunds, annList, AUDIENCES: Announcement.AUDIENCES, LEVELS: Announcement.LEVELS, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, REASONS: Report.REASONS,
+            pageTitle: "Admin", failedRefunds, annList, AUDIENCES: Announcement.AUDIENCES, LEVELS: Announcement.LEVELS, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, REASONS: Report.REASONS,
             stats: { users, listings, confirmed, gmv: (gmv[0] && gmv[0].gmv) || 0, fees: (gmv[0] && gmv[0].fees) || 0, openReports: reports.length, supportOpen, supportUrgent }
         });
     }));
@@ -175,6 +178,27 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         setFlash(req, "success", msg);
         res.redirect("/admin#reports");
     }));
+
+    // ---------- New listings: approve or reject ----------
+    const decideSchema = Joi.object({ reason: Joi.string().trim().allow("").max(300).default("") });
+    async function decide(req, res, approved) {
+        idOr404(req.params.id, "Listing");
+        const { error, value } = parse(decideSchema, req.body);
+        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/admin#approvals"); }
+        // Only a listing that is still waiting (two admins clicking at once: the second sees "already decided")
+        const set = approved
+            ? { $set: { approval: "approved", reviewedAt: new Date() }, $unset: { rejectReason: 1 } }
+            : { $set: { approval: "rejected", reviewedAt: new Date(), ...(value.reason ? { rejectReason: value.reason } : {}) } };
+        const l = await Listing.findOneAndUpdate({ _id: req.params.id, approval: "pending" }, set, { returnDocument: "after" }).select("title owner").populate("owner", "username email");
+        if (!l) { setFlash(req, "error", "This listing was already approved or rejected."); return res.redirect("/admin#approvals"); }
+        clearCache();
+        const link = `${baseUrl(req)}/listings/${l._id}${approved ? "" : "/edit"}`;
+        if (l.owner && l.owner.email) sendMail({ to: l.owner.email, ...templates.listingDecision(l.owner, l, approved, value.reason, link) }).catch(e => console.error("[listing decision mail]", e.message));
+        setFlash(req, "success", approved ? `"${l.title}" is approved and now live.` : `"${l.title}" was rejected. The host has been told.`);
+        res.redirect("/admin#approvals");
+    }
+    router.post("/admin/listings/:id/approve", wrapAsync((req, res) => decide(req, res, true)));
+    router.post("/admin/listings/:id/reject", wrapAsync((req, res) => decide(req, res, false)));
 
     router.post("/admin/listings/:id/unhide", wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Listing");

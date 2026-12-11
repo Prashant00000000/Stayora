@@ -53,6 +53,14 @@
         </div>
     <% }) %>
 
+    <% if (typeof listingsWaiting !== 'undefined' && listingsWaiting && !(typeof currentPath !== 'undefined' && currentPath === '/admin')) { %>
+        <div class="sx-annbar warning" role="status">
+            <i class="fa-solid fa-house-circle-check" aria-hidden="true"></i>
+            <span><b><%= listingsWaiting %> new listing<%= listingsWaiting === 1 ? ' is' : 's are' %> waiting for your approval.</b></span>
+            <a href="/admin#approvals">Review now</a>
+        </div>
+    <% } %>
+
     <% if (typeof accountWarning !== 'undefined' && accountWarning) { %>
         <div class="sx-warnbar" role="alert">
             <i class="fa-solid fa-triangle-exclamation"></i>

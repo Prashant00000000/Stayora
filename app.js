@@ -308,9 +308,12 @@ app.use((req, res, next) => {
     Promise.all([
         Message.countDocuments({ to: req.user._id, readAt: null }),
         SupportTicket.countDocuments({ user: req.user._id, unreadUser: true }),
-        req.user.role === "admin" ? SupportTicket.countDocuments({ status: "open" }) : 0
+        req.user.role === "admin" ? SupportTicket.countDocuments({ status: "open" }) : 0,
+        // New listings waiting for approval (admins), and whether this user hosts anything (shows "Host dashboard")
+        req.user.role === "admin" ? Listing.countDocuments({ approval: "pending" }) : 0,
+        req.user.role === "admin" ? true : Listing.exists({ owner: req.user._id })
     ])
-        .then(([n, s, w]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; res.locals.supportWaiting = w; })
+        .then(([n, s, w, lw, host]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; res.locals.supportWaiting = w; res.locals.listingsWaiting = lw; res.locals.isHost = !!host; })
         .catch(() => { })
         .then(() => next());
 });
@@ -402,7 +405,8 @@ async function migratePhotos() {
 }
 
 // Public jagah (home, search, suggestions) sirf ye listings dikhti hain
-const VISIBLE = { ownerSuspended: { $ne: true }, hidden: { $ne: true } };
+// (approval: listings from before approvals have no value and count as approved)
+const VISIBLE = { ownerSuspended: { $ne: true }, hidden: { $ne: true }, approval: { $nin: ["pending", "rejected"] } };
 
 
 // ---------- LISTING CARD HELPERS ----------
@@ -900,6 +904,9 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
     if (!listing) {
         throw new Expresserror("Listing Not Found", 404);
     }
+    // Waiting for (or turned down in) admin review: only the owner and admins can open it
+    const unapproved = Listing.notApproved(listing);
+    if (unapproved && !(req.user && (req.user.role === "admin" || ownsListing(listing, req.user)))) throw new Expresserror("Listing Not Found", 404);
 
     const reviewIds = listing.toObject().reviews || [];
     const uid = req.user ? req.user._id : null;
@@ -909,7 +916,7 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
     if (limit > REVIEWS_MAX_VISIBLE) limit = REVIEWS_MAX_VISIBLE;
 
     // Jagah full ho (ya guest ki chuni dates kisi ne le li) to "sorry" + milti-julti khaali jagahein
-    const bookable = !!listing.owner && !listing.ownerSuspended && !listing.hidden;
+    const bookable = !!listing.owner && !listing.ownerSuspended && !listing.hidden && !unapproved;
     let wanted = null;
     if (typeof req.query.checkIn === "string" && typeof req.query.checkOut === "string") {
         const st = pricing.validateStay(req.query.checkIn, req.query.checkOut);
@@ -968,7 +975,8 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
         maxGuests: listing.guests || 2,
         isOwner,
         allowUnowned: ALLOW_UNOWNED,
-        sold, wanted: wantedTaken ? wanted : null, similarStays
+        sold, wanted: wantedTaken ? wanted : null, similarStays,
+        isAdmin: !!(req.user && req.user.role === "admin")
     });
 }));
 
@@ -987,6 +995,9 @@ app.post("/listings", isLoggedIn, requireVerified, writeLimiter, uploadPhotos, v
 
     const newListing = new Listing(data);
     newListing.owner = req.user._id;
+    // Hosts' listings wait for an admin; an admin's own listing goes live straight away
+    const isAdmin = req.user.role === "admin";
+    newListing.approval = isAdmin ? "approved" : "pending";
 
     try {
         await newListing.save();
@@ -996,7 +1007,7 @@ app.post("/listings", isLoggedIn, requireVerified, writeLimiter, uploadPhotos, v
     }
 
     clearCache();
-    setFlash(req, "success", "Your listing is live!");
+    setFlash(req, "success", isAdmin ? "Your listing is live!" : "Thanks! Your listing was sent for review. It will appear on Stayora after an admin approves it.");
     res.redirect(`/listings/${newListing._id}`);
 }));
 
@@ -1019,7 +1030,7 @@ app.get("/listings/:id/edit", isLoggedIn, isListingOwner, wrapAsync(async (req, 
 app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos, validateListing, wrapAsync(async (req, res) => {
     let { id } = req.params;
 
-    const existing = await Listing.findById(id).select("images image location country lat lng price");
+    const existing = await Listing.findById(id).select("images image location country lat lng price approval");
     if (!existing) {
         removeFiles(req.files);
         throw new Expresserror("Listing Not Found", 404);
@@ -1052,6 +1063,10 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
     const data = { ...req.body.listing };
     delete data.owner;
     delete data.reviews;
+    delete data.approval; delete data.rejectReason; delete data.reviewedAt;
+    // A turned-down listing that the host fixed goes back to the admin
+    const resubmit = existing.approval === "rejected";
+    if (resubmit) { data.approval = "pending"; data.$unset = { rejectReason: 1 }; }
     data.images = kept.concat(added.map(url => ({ url, category: "other" })), linkPhoto ? [linkPhoto] : []);
     data.image = data.images[0] ? data.images[0].url : "";
     if (!data.category) data.category = inferCategory(data);
@@ -1074,7 +1089,7 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
     clearCache();
     // Daam ghata to jinhone wishlist mein rakha unhe email (background mein, page dheema nahi)
     if (Number(updatedListing.price) < Number(existing.price)) alerts.priceDropped(updatedListing, existing.price).catch(e => console.error("[price alert]", e.message));
-    setFlash(req, "success", "Listing updated");
+    setFlash(req, "success", resubmit ? "Listing updated and sent for review again." : "Listing updated");
     res.redirect(`/listings/${updatedListing._id}`);
 }));
 

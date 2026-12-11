@@ -37,6 +37,7 @@
       <div class="hd-listing">
         <div class="hd-ltop">
           <a href="/listings/<%= l._id %>"><b><%= l.title %></b></a>
+          <% if (l.approval === 'pending') { %><span class="hd-appr hd-appr-wait"><i class="fa-solid fa-hourglass-half"></i> Request pending</span><% } else if (l.approval === 'rejected') { %><span class="hd-appr hd-appr-no"><i class="fa-solid fa-circle-xmark"></i> Not approved<% if (l.rejectReason) { %>: <%= l.rejectReason %><% } %></span><% } %>
           <span class="ap-mute"><%= l.location %> · <%= inr(l.price) %>/night</span>
           <a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>/edit">Edit</a>
         </div>
