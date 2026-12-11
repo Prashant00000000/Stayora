@@ -135,7 +135,7 @@
   </div>
 </div>
 
-<% if (chat.show) { %><script src="/js/chat.js" defer></script><% } %>
+<% if (chat.show) { %><script src="<%= asset('/js/chat.js') %>" defer></script><% } %>
 <% if (cancellable) { %>
 <dialog class="sy-dialog" id="bdDialog">
   <h4>Cancel this booking?</h4>

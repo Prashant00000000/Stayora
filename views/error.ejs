@@ -1,5 +1,5 @@
 <% layout('layouts/boilerplate') %>
-<link rel="stylesheet" href="/css/pages.css">
+<link rel="stylesheet" href="<%= asset('/css/pages.css') %>">
 <%
   const _e = (typeof err !== 'undefined' && err) ? err : {};
   const code = Number(_e.statusCode) || 500;

@@ -144,6 +144,7 @@ app.locals.lang = "en";
 app.locals.LANGS = i18n.LANGS;
 app.locals.unreadMessages = 0;
 app.locals.supportUnread = 0;
+app.locals.asset = require("./utils/assets.js").assetHelper(path.join(__dirname, "public"));   // /css/x.css?v=<hash>
 app.locals.HOST_DUTIES = require("./utils/duties.js").HOST_DUTIES;
 app.locals.announcements = [];
 app.locals.currentPath = "/";

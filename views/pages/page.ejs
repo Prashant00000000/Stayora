@@ -1,5 +1,5 @@
 <% layout('layouts/boilerplate') %>
-<link rel="stylesheet" href="/css/pages.css">
+<link rel="stylesheet" href="<%= asset('/css/pages.css') %>">
 <%
   const p = (typeof page !== 'undefined' && page) ? page : { title: 'Page', blocks: [] };
   const blocks = Array.isArray(p.blocks) ? p.blocks : [];
