@@ -144,6 +144,8 @@ app.locals.lang = "en";
 app.locals.LANGS = i18n.LANGS;
 app.locals.unreadMessages = 0;
 app.locals.supportUnread = 0;
+// WhatsApp support button: sirf tab dikhe jab SUPPORT_WHATSAPP (sirf digits, jaise 919876543210) set ho
+app.locals.SUPPORT_WHATSAPP = String(process.env.SUPPORT_WHATSAPP || "").replace(/\D/g, "").slice(0, 15) || null;
 app.locals.asset = require("./utils/assets.js").assetHelper(path.join(__dirname, "public"));   // /css/x.css?v=<hash>
 app.locals.HOST_DUTIES = require("./utils/duties.js").HOST_DUTIES;
 app.locals.announcements = [];

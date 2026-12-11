@@ -12,8 +12,12 @@ const announcements = require("../services/announcements.js");
 const { clearCache } = require("../utils/cache.js");
 const { escRx } = require("../utils/search.js");
 const { sendMail, templates } = require("../utils/mailer.js");
+const helpbot = require("../services/helpbot.js");
+const { normalizePhone } = require("../utils/sms.js");
+const { encrypt, decrypt } = require("../utils/crypto.js");
 
-const { CATEGORIES, URGENT, STATUSES, MAX_MESSAGES } = SupportTicket;
+const { CATEGORIES, URGENT, STATUSES, MAX_MESSAGES, LANGS } = SupportTicket;
+const FORM_CATEGORIES = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== "callback"));   // "Call me" ka apna form hai
 const MAX_OPEN_PER_USER = 5;
 const BULK_MAX_IDS = 500;
 const BULK_EMAIL_CAP = 25;      // Gmail din mein ~500 email hi bhejta hai; baaki ko site par badge + banner dikhta hai
@@ -27,12 +31,19 @@ const bodyRule = Joi.string().trim().min(2).max(2000).required().messages({
 });
 
 const newSchema = Joi.object({
-    category: Joi.string().valid(...Object.keys(CATEGORIES)).required().messages({ "any.only": "Choose what the problem is about", "any.required": "Choose what the problem is about" }),
+    category: Joi.string().valid(...Object.keys(FORM_CATEGORIES)).required().messages({ "any.only": "Choose what the problem is about", "any.required": "Choose what the problem is about" }),
     subject: Joi.string().trim().min(5).max(120).required().messages({ "string.min": "Subject: at least 5 characters", "string.empty": "Write a short subject", "string.max": "Subject: at most 120 characters", "any.required": "Write a short subject" }),
     booking: Joi.string().allow("").default(""),
     body: bodyRule
 });
 const replySchema = Joi.object({ body: bodyRule });
+const askSchema = Joi.object({ q: Joi.string().trim().allow("").max(500).default(""), intent: Joi.string().valid(...Object.keys(helpbot.INTENTS)).allow("").default("") });
+const callbackSchema = Joi.object({
+    lang: Joi.string().valid(...Object.keys(LANGS)).required().messages({ "any.only": "Choose English or Hindi", "any.required": "Choose English or Hindi" }),
+    phone: Joi.string().trim().allow("").max(20).default(""),
+    booking: Joi.string().allow("").default(""),
+    note: Joi.string().trim().allow("").max(300).default("")
+});
 const adminReplySchema = Joi.object({ body: Joi.string().trim().allow("").max(2000).default(""), status: Joi.string().valid(...Object.keys(STATUSES)).default("answered") });
 const bulkSchema = Joi.object({
     ids: Joi.alternatives().try(Joi.array().items(Joi.string()), Joi.string()).default([]),
@@ -105,7 +116,10 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     router.get("/support", isLoggedIn, wrapAsync(async (req, res) => {
         const tickets = await SupportTicket.find({ user: req.user._id }).sort({ lastMessageAt: -1 }).limit(100)
             .select("ref category subject status unreadUser lastMessageAt bookingCode urgent").lean();
-        res.render("support/list.ejs", { pageTitle: "Help & support", tickets, CATEGORIES, STATUSES });
+        res.render("support/list.ejs", {
+            pageTitle: "Help & support", tickets, CATEGORIES, STATUSES, CALL_LANGS: LANGS, INTENTS: helpbot.INTENTS,
+            phoneLast4: req.user.phoneVerified ? (req.user.phoneLast4 || "") : ""
+        });
     }));
 
     router.get("/support/new", isLoggedIn, wrapAsync(async (req, res) => {
@@ -114,8 +128,8 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             Booking.find({ $or: [{ guest: req.user._id }, { host: req.user._id }], status: { $in: ["pending", "confirmed", "cancelled"] } })
                 .sort({ createdAt: -1 }).limit(20).select("code snapshot checkIn").lean()
         ]);
-        const category = CATEGORIES[req.query.category] ? req.query.category : "";
-        res.render("support/new.ejs", { pageTitle: "Contact Stayora support", booking, recent, category, CATEGORIES, URGENT, values: {} });
+        const category = FORM_CATEGORIES[req.query.category] ? req.query.category : "";
+        res.render("support/new.ejs", { pageTitle: "Contact Stayora support", booking, recent, category, CATEGORIES: FORM_CATEGORIES, URGENT, values: {} });
     }));
 
     router.post("/support", isLoggedIn, createLimiter, wrapAsync(async (req, res) => {
@@ -186,6 +200,57 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         res.redirect(`/support/${t._id}`);
     }));
 
+    // ---------- Smart Help bot (free, bina AI) ----------
+    const askLimiter = makeLimiter(60, 10 * 60 * 1000);
+    router.post("/help/ask", askLimiter, wrapAsync(async (req, res) => {
+        res.set("Cache-Control", "no-store");
+        const { error, value } = parse(askSchema, req.body || {});
+        if (error) return res.status(400).json({ ok: false, message: "Please type your question again." });
+        const intent = value.intent || helpbot.detectIntent(value.q);
+        const bookings = (req.user && intent) ? await Booking.find({ guest: req.user._id }).sort({ createdAt: -1 }).limit(10)
+            .select("code status paymentStatus checkIn checkOut checkedInAt holdExpiresAt total subtotal tax cancel snapshot").lean() : [];
+        const out = helpbot.answer(intent, { user: req.user || null, bookings });
+        res.json({ ok: true, intent: intent || null, topic: intent ? helpbot.INTENTS[intent] : null, lines: out.lines, actions: out.actions });
+    }));
+
+    // ---------- "Call me" (Hindi / English): admin ke paas urgent ticket, number encrypted ----------
+    const callbackLimiter = makeLimiter(5, 60 * 60 * 1000);   // ek ghante mein 5 call requests / IP
+    router.post("/support/callback", isLoggedIn, callbackLimiter, wrapAsync(async (req, res) => {
+        const back = "/support#callback";
+        const fail = (m) => { setFlash(req, "error", m); res.redirect(back); };
+        const { error, value } = parse(callbackSchema, req.body);
+        if (error) return fail(error.details[0].message);
+        let phone = value.phone ? normalizePhone(value.phone) : null;
+        if (value.phone && !phone) return fail("Enter a valid 10 digit mobile number.");
+        if (!phone) {
+            const u = await User.findById(req.user._id).select("+phoneEnc phoneVerified").lean();
+            phone = (u && u.phoneVerified && u.phoneEnc) ? decrypt(u.phoneEnc) : null;
+        }
+        if (!phone) return fail("Enter the mobile number we should call.");
+        const booking = value.booking ? await myBooking(req, value.booking) : null;
+        const lang = LANGS[value.lang];
+        const body = clean(value.note) || `Please call me back in ${lang}.`;
+        const fields = { callbackPhoneEnc: encrypt(phone), callbackLast4: phone.slice(-4), callbackLang: value.lang };
+
+        const same = await SupportTicket.findOne({ user: req.user._id, category: "callback", status: { $ne: "resolved" } }).select("_id").lean();
+        if (same) {
+            await SupportTicket.updateOne({ _id: same._id }, {
+                $set: { ...fields, status: "open", unreadAdmin: true, lastMessageAt: new Date() },
+                $push: { messages: { $each: [msg(req, "user", body)], $slice: -MAX_MESSAGES } }
+            });
+            setFlash(req, "success", `We already have your call request. We updated it: we will call you in ${lang} on the number ending ${fields.callbackLast4}.`);
+            return res.redirect(`/support/${same._id}`);
+        }
+        const t = await SupportTicket.create({
+            user: req.user._id, userName: req.user.username, userEmail: req.user.email, category: "callback", urgent: true,
+            subject: `Please call me (${lang})`, booking: booking ? booking._id : undefined, bookingCode: booking ? booking.code : undefined,
+            messages: [msg(req, "user", body)], ...fields
+        });
+        notifyAdmin(req, t);
+        setFlash(req, "success", `Call request ${t.ref} sent. Our team will call you in ${lang} on the number ending ${fields.callbackLast4}, usually within a few working hours.`);
+        res.redirect(`/support/${t._id}`);
+    }));
+
     // Banner band karna (sirf is session ke liye)
     router.post("/announcements/:id/dismiss", (req, res) => {
         if (mongoose.isValidObjectId(req.params.id)) announcements.dismiss(req, String(req.params.id));
@@ -202,7 +267,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const filter = adminFilter(q);
         const [tickets, total, byStatus, byCat] = await Promise.all([
             SupportTicket.find(filter).sort({ urgent: -1, lastMessageAt: 1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
-                .select("ref userName userEmail category urgent subject bookingCode status unreadAdmin lastMessageAt createdAt").lean(),
+                .select("ref userName userEmail category urgent subject bookingCode status unreadAdmin lastMessageAt createdAt callbackLang").lean(),
             SupportTicket.countDocuments(filter),
             SupportTicket.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }]),
             SupportTicket.aggregate([{ $match: { status: { $ne: "resolved" } } }, { $group: { _id: "$category", n: { $sum: 1 } } }])
@@ -217,15 +282,17 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
 
     router.get("/admin/support/:id", ...admin, wrapAsync(async (req, res) => {
         idOr404(req.params.id);
-        const t = await SupportTicket.findById(req.params.id);
+        const t = await SupportTicket.findById(req.params.id).select("+callbackPhoneEnc");
         if (!t) throw new Expresserror("Support request not found", 404);
         if (t.unreadAdmin) { t.unreadAdmin = false; await t.save(); }
+        let callPhone = null;
+        try { callPhone = t.callbackPhoneEnc ? decrypt(t.callbackPhoneEnc) : null; } catch { callPhone = null; }
         const [booking, user, others] = await Promise.all([
             t.booking ? Booking.findById(t.booking).select("code status paymentStatus total checkIn checkOut snapshot cancel guestName").lean() : null,
             User.findById(t.user).select("username email disabled warnings createdAt").lean(),
             SupportTicket.find({ user: t.user, _id: { $ne: t._id } }).sort({ lastMessageAt: -1 }).limit(10).select("ref subject status").lean()
         ]);
-        res.render("admin/ticket.ejs", { pageTitle: `${t.ref} · Support`, tk: t, booking, user, others, CATEGORIES, STATUSES, CANNED, admin: true });
+        res.render("admin/ticket.ejs", { pageTitle: `${t.ref} · Support`, tk: t, booking, user, others, CATEGORIES, STATUSES, CANNED, CALL_LANGS: LANGS, callPhone, admin: true });
     }));
 
     router.post("/admin/support/:id/reply", ...admin, wrapAsync(async (req, res) => {

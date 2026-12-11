@@ -11,10 +11,12 @@ const CATEGORIES = {
     account: "Account or login",
     listing: "Problem with a listing or host",
     safety: "Safety concern",
+    callback: "Call me back",
     other: "Something else"
 };
 // Inme paisa ya suraksha juda hai: admin ki list mein sabse upar
-const URGENT = ["payment", "refund", "safety"];
+const URGENT = ["payment", "refund", "safety", "callback"];
+const LANGS = { en: "English", hi: "Hindi" };
 const STATUSES = {
     open: "Waiting for Stayora",
     answered: "Stayora replied",
@@ -42,6 +44,9 @@ const ticketSchema = new Schema({
     urgent: { type: Boolean, default: false },
     subject: { type: String, required: true, trim: true, minlength: 5, maxlength: 120 },
     booking: { type: Schema.Types.ObjectId, ref: "Booking" },
+    callbackPhoneEnc: { type: String, select: false },  // "Call me": number encrypted (DATA_KEY), sirf admin dekhta hai
+    callbackLast4: { type: String, maxlength: 4 },
+    callbackLang: { type: String, enum: Object.keys(LANGS) },
     bookingCode: { type: String, maxlength: 20 },
     status: { type: String, enum: Object.keys(STATUSES), default: "open" },
     messages: { type: [messageSchema], default: [] },
@@ -64,6 +69,7 @@ ticketSchema.pre("validate", function () { if (!this.ref) this.ref = refOf(this)
 module.exports = mongoose.models.SupportTicket || mongoose.model("SupportTicket", ticketSchema);
 module.exports.CATEGORIES = CATEGORIES;
 module.exports.URGENT = URGENT;
+module.exports.LANGS = LANGS;
 module.exports.STATUSES = STATUSES;
 module.exports.MAX_MESSAGES = MAX_MESSAGES;
 module.exports.refOf = refOf;

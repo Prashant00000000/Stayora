@@ -1,0 +1,143 @@
+// Smart Help bot: bina AI ke, bilkul free. User ka sawaal (English / Hinglish / Hindi) pehchano, phir uski ASLI
+// bookings dekh kar jawab do (refund kab aayega, payment ka kya hua, ticket kahan hai ...).
+// detectIntent() aur answer() pure functions hain (database nahi chhoote), isliye unit test aasaan.
+const pricing = require("../utils/pricing.js");
+
+const INTENTS = {
+    refund: "Refund status",
+    payment: "Money taken, no booking",
+    booking: "Booking not working",
+    cancel: "Cancel a booking",
+    ticket: "My e-ticket / check-in",
+    host: "Talk to my host",
+    account: "Login or password",
+    safety: "Safety problem"
+};
+
+// Har intent ke shabd. Pehla match jeetta hai, isliye zyada khaas wale (refund, payment) upar.
+const WORDS = [
+    ["safety", ["unsafe", "danger", "emergency", "harass", "police", "fire", "theft", "chori", "khatra", "suraksha", "असुरक्षित", "खतरा", "पुलिस", "सुरक्षा"]],
+    ["refund", ["refund", "money back", "paisa wapas", "paise wapas", "paisa nahi aaya", "paise nahi aaye", "rifund", "रिफंड", "पैसा वापस", "पैसे वापस"]],
+    ["payment", ["payment", "paid", "deduct", "debited", "kat gaya", "kat gaye", "cut", "charged", "upi", "card", "transaction", "भुगतान", "पेमेंट", "कट गया", "कट गए"]],
+    ["cancel", ["cancel", "radd", "रद्द", "कैंसल"]],
+    ["ticket", ["ticket", "e-ticket", "qr", "check in", "check-in", "checkin", "booking code", "slip", "invoice", "टिकट", "चेक इन"]],
+    ["host", ["host", "owner", "contact", "message", "call host", "malik", "होस्ट", "मालिक"]],
+    ["account", ["login", "log in", "password", "sign in", "otp", "email verify", "verify", "account", "लॉगिन", "पासवर्ड", "अकाउंट"]],
+    ["booking", ["book", "booking", "reserve", "dates", "not working", "error", "nahi ho rahi", "nahi ho raha", "available", "बुकिंग", "बुक"]]
+];
+
+function detectIntent(text) {
+    const t = String(text || "").toLowerCase().slice(0, 500);
+    if (!t.trim()) return null;
+    for (const [intent, words] of WORDS) if (words.some(w => t.includes(w))) return intent;
+    return null;
+}
+
+const inr = (n) => "₹" + (Number(n) || 0).toLocaleString("en-IN");
+const day = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+const when = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "";
+const link = (label, href) => ({ label, href });
+const title = (b) => (b.snapshot && b.snapshot.title) || "your stay";
+const addWorkingDays = (d, n) => { const x = new Date(d); let k = 0; while (k < n) { x.setDate(x.getDate() + 1); const w = x.getDay(); if (w !== 0 && w !== 6) k++; } return x; };
+
+// bookings: is user ki (guest wali) bookings, nayi pehle. user null = login nahi kiya.
+function answer(intent, { user, bookings = [], now = new Date() } = {}) {
+    const lines = [], actions = [];
+    const need = (m) => ({ lines: [m], actions: [link("Log in", "/login?next=/support")] });
+    const mine = bookings.map(b => ({ ...b, stage: pricing.stageOf(b, now) }));
+
+    switch (intent) {
+        case "refund": {
+            if (!user) return need("Log in and I will check the refund for your booking right here.");
+            const c = mine.find(b => b.status === "cancelled" && b.paymentStatus !== "unpaid");
+            if (!c) { lines.push("You have no cancelled paid bookings, so there is no refund pending."); break; }
+            const r = c.cancel || {};
+            if (r.refundStatus === "failed") {
+                lines.push(`The automatic refund of ${inr(r.refundAmount)} for ${c.code} (${title(c)}) did not go through. Our team has been alerted.`);
+                lines.push("Please open a support request so we can send it to you manually.");
+                actions.push(link("Report refund problem", `/support/new?category=refund&booking=${c._id}`));
+            } else if (!r.refundAmount) {
+                lines.push(`Booking ${c.code} (${title(c)}) was cancelled on ${when(r.at)}. Under the cancellation policy no refund was due for it.`);
+                lines.push(pricing.cancellationPolicyText());
+            } else {
+                const by = addWorkingDays(r.at || now, 7);
+                lines.push(`Your refund of ${inr(r.refundAmount)} for ${c.code} (${title(c)}) was started on ${when(r.at)}.`);
+                lines.push(now > by
+                    ? "It is now more than 7 working days. Please check your bank statement; if it is still not there, open a support request with the statement."
+                    : `Banks usually take 5 to 7 working days. You should see it by ${when(by)}.`);
+                if (now > by) actions.push(link("Report refund problem", `/support/new?category=refund&booking=${c._id}`));
+            }
+            actions.push(link("Open booking", `/bookings/${c._id}`));
+            break;
+        }
+        case "payment": {
+            if (!user) return need("Log in and I will check what happened to your payment.");
+            const b = mine[0];
+            if (!b) { lines.push("I can't find any booking on your account. If money was taken from your bank without a booking, it comes back automatically in 5 to 7 working days."); break; }
+            if (b.paymentStatus === "paid" && b.status === "confirmed") {
+                lines.push(`Good news: your payment for ${b.code} (${title(b)}) went through and the booking is confirmed.`);
+                actions.push(link("Open e-ticket", `/bookings/${b._id}`));
+            } else if (b.stage === "pending_payment") {
+                lines.push(`Your booking ${b.code} is waiting for payment. Nothing is confirmed yet. You can finish paying now.`);
+                actions.push(link("Continue to pay", `/bookings/${b._id}/checkout`));
+            } else {
+                lines.push(`Your last booking ${b.code} (${title(b)}) was not paid in time, so it was not confirmed.`);
+                lines.push("If money was taken from your bank for it, the bank returns it automatically in 5 to 7 working days. You don't need to do anything.");
+                actions.push(link("Report payment problem", `/support/new?category=payment&booking=${b._id}`));
+            }
+            break;
+        }
+        case "booking": {
+            lines.push("Common reasons a booking does not go through:");
+            if (user && user.emailVerified === false) lines.push("• Your email is not verified yet. Verify it first (link below).");
+            lines.push("• Someone else booked those dates. Booked dates are crossed out in the calendar; pick other dates or see similar places.");
+            lines.push("• The place has a minimum number of nights or a guest limit.");
+            lines.push("• After you press Reserve you have 15 minutes to pay; after that the dates are released.");
+            if (user && user.emailVerified === false) actions.push(link("Verify email", "/profile#verify"));
+            actions.push(link("Browse stays", "/listings"));
+            break;
+        }
+        case "cancel": {
+            if (!user) return need("Log in and I will show you how much you would get back.");
+            const up = mine.find(b => b.stage === "confirmed");
+            if (!up) { lines.push("You have no upcoming confirmed booking to cancel."); break; }
+            const r = pricing.refundFor(up, "guest", now);
+            lines.push(`Your next booking is ${up.code} (${title(up)}), check-in ${day(up.checkIn)}.`);
+            lines.push(`If you cancel now: ${r.label}${r.amount ? " (" + inr(r.amount) + ")" : ""}.`);
+            lines.push("To cancel, open the booking and press Cancel booking.");
+            actions.push(link("Open booking", `/bookings/${up._id}`));
+            break;
+        }
+        case "ticket": {
+            if (!user) return need("Log in to see your e-ticket.");
+            const up = mine.find(b => b.stage === "confirmed" || b.stage === "checked_in");
+            if (!up) { lines.push("You have no upcoming confirmed booking, so there is no e-ticket right now."); actions.push(link("My trips", "/trips")); break; }
+            lines.push(`Your booking code is ${up.code} for ${title(up)}, check-in ${day(up.checkIn)}.`);
+            lines.push("Show the QR code or this code to your host at check-in, with a photo ID.");
+            actions.push(link("Download e-ticket (PDF)", `/bookings/${up._id}/slip.pdf`), link("Open booking", `/bookings/${up._id}`));
+            break;
+        }
+        case "host": {
+            if (!user) return need("Log in to message your host.");
+            const b = mine.find(x => x.status === "confirmed") || mine[0];
+            if (!b) { lines.push("You can message a host after you book their place."); break; }
+            lines.push(`You can message the host of ${title(b)} directly from the booking page. They usually reply within 24 hours.`);
+            actions.push(link("Message host", `/bookings/${b._id}#chat`));
+            break;
+        }
+        case "account":
+            lines.push("Forgot your password? Reset it with your email. Not getting the verification email? Check spam, or send it again from your profile.");
+            actions.push(link("Reset password", "/forgot"), link("Profile and security", "/profile"));
+            break;
+        case "safety":
+            lines.push("If you are in danger right now, call 112 (India emergency) first.");
+            lines.push("Then tell us what happened. Safety requests are answered first.");
+            actions.push(link("Report safety problem", "/support/new?category=safety"));
+            break;
+        default:
+            lines.push("Sorry, I didn't understand that. Pick one of the topics below, or talk to our team.");
+    }
+    return { lines, actions };
+}
+
+module.exports = { INTENTS, detectIntent, answer };

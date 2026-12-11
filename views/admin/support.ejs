@@ -54,7 +54,7 @@
       <% tickets.forEach(t => { %>
         <div class="sp-row<%= t.unreadAdmin ? ' unread' : '' %>">
           <input type="checkbox" name="ids" value="<%= t._id %>" aria-label="Tick <%= t.ref %>">
-          <span><a href="/admin/support/<%= t._id %>"><b><%= t.subject %></b></a><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small><% if (t.urgent) { %> <span class="chip bad">urgent</span><% } %></span>
+          <span><a href="/admin/support/<%= t._id %>"><b><%= t.subject %></b></a><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small><% if (t.urgent) { %> <span class="chip bad">urgent</span><% } %><% if (t.callbackLang) { %> <span class="chip warn"><i class="fa-solid fa-phone"></i> <%= t.callbackLang === "hi" ? "Hindi" : "English" %></span><% } %></span>
           <span><%= t.userName %><small><%= t.userEmail %></small></span>
           <span><span class="chip <%= t.status === 'resolved' ? 'ok' : t.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[t.status] %></span></span>
           <span><small><%= fmtDateTime(t.lastMessageAt) %></small></span>

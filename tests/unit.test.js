@@ -349,3 +349,40 @@ describe("pdf invoice", () => {
     assert.equal(Buffer.from(buf).slice(0, 4).toString(), "%PDF");
   });
 });
+
+describe("smart help bot", () => {
+  const bot = require("../services/helpbot.js");
+  const now = new Date("2026-12-11T10:00:00Z");
+  it("understands English, Hinglish and Hindi", () => {
+    assert.equal(bot.detectIntent("When will I get my refund?"), "refund");
+    assert.equal(bot.detectIntent("mera paisa wapas kab aayega"), "refund");
+    assert.equal(bot.detectIntent("payment kat gaya par booking nahi hui"), "payment");
+    assert.equal(bot.detectIntent("booking nahi ho rahi"), "booking");
+    assert.equal(bot.detectIntent("I want to cancel my booking"), "cancel");
+    assert.equal(bot.detectIntent("मेरा रिफंड नहीं आया"), "refund");
+    assert.equal(bot.detectIntent("forgot password"), "account");
+    assert.equal(bot.detectIntent("there is a fire, I feel unsafe"), "safety");
+    assert.equal(bot.detectIntent("hello"), null);
+    assert.equal(bot.detectIntent(""), null);
+  });
+  it("answers the refund question from the real booking", () => {
+    const b = { _id: "b1", code: "STY-AB12CD", status: "cancelled", paymentStatus: "refunded", total: 5000, checkIn: new Date("2026-12-20"), checkOut: new Date("2026-12-22"),
+      snapshot: { title: "Goa Villa" }, cancel: { at: new Date("2026-12-10T06:00:00Z"), refundAmount: 2400, refundStatus: "processed" } };
+    const a = bot.answer("refund", { user: { _id: "u" }, bookings: [b], now });
+    assert.match(a.lines.join(" "), /₹2,400/);
+    assert.match(a.lines.join(" "), /STY-AB12CD/);
+    assert.match(a.lines.join(" "), /5 to 7 working days/);
+    const failed = bot.answer("refund", { user: { _id: "u" }, bookings: [{ ...b, cancel: { ...b.cancel, refundStatus: "failed" } }], now });
+    assert.ok(failed.actions.some(x => x.href.startsWith("/support/new?category=refund")));
+    const late = bot.answer("refund", { user: { _id: "u" }, bookings: [b], now: new Date("2027-01-10") });
+    assert.match(late.lines.join(" "), /more than 7 working days/);
+  });
+  it("asks to log in when it needs bookings; every link stays on the site", () => {
+    assert.ok(bot.answer("refund", { user: null }).actions[0].href.startsWith("/login"));
+    for (const k of [...Object.keys(bot.INTENTS), null]) {
+      const a = bot.answer(k, { user: { _id: "u", emailVerified: false }, bookings: [], now });
+      assert.ok(a.lines.length > 0, String(k));
+      a.actions.forEach(x => assert.match(x.href, /^\/[^/]/));
+    }
+  });
+});
