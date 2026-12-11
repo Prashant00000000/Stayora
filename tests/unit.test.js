@@ -386,3 +386,18 @@ describe("smart help bot", () => {
     }
   });
 });
+
+describe("call queue estimate", () => {
+  const q = require("../services/callQueue.js");
+  const ist = (s) => new Date(s + "+05:30");
+  it("counts only call hours (10 AM to 7 PM IST, 10 calls an hour)", () => {
+    delete process.env.SUPPORT_HOURS; delete process.env.CALLS_PER_HOUR;
+    assert.equal(q.estimate(1, ist("2026-12-11T10:00:00")).toISOString(), ist("2026-12-11T10:06:00").toISOString());
+    assert.equal(q.estimate(10, ist("2026-12-11T18:55:00")).toISOString(), ist("2026-12-12T10:55:00").toISOString(), "rolls to next morning");
+    assert.equal(q.estimate(1, ist("2026-12-11T02:00:00")).toISOString(), ist("2026-12-11T10:06:00").toISOString(), "night requests wait for 10 AM");
+    assert.equal(q.estimate(180, ist("2026-12-11T10:00:00")).toISOString(), ist("2026-12-12T19:00:00").toISOString(), "two full days");
+    assert.equal(q.whenText(ist("2026-12-12T10:55:00"), ist("2026-12-11T18:55:00")), "tomorrow around 10:55 AM");
+    assert.equal(q.whenText(ist("2026-12-11T16:00:00"), ist("2026-12-11T10:00:00")), "today around 4 PM");
+    assert.equal(q.hoursText(), "10 AM to 7 PM (IST), every day");
+  });
+});

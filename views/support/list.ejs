@@ -24,7 +24,13 @@
 
   <section class="ap-card" id="callback" aria-labelledby="cbTitle">
     <h3 id="cbTitle"><i class="fa-solid fa-phone"></i> Talk to a person</h3>
-    <p class="ap-mute">Still stuck? Leave a call request. Our team calls you back, usually within a few working hours.</p>
+    <% if (callInfo.busy) { %>
+      <div class="so-box" role="status"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>
+        <div><b>We are getting a lot of calls right now (<%= callInfo.waiting %> <%= callInfo.waiting === 1 ? "person" : "people" %> waiting).</b>
+        <span>Try <a href="#assistant">Smart Help</a> first: most refund and payment questions are answered instantly. You can still join the call queue below.</span></div>
+      </div>
+    <% } %>
+    <p class="ap-mute">Still stuck? Leave a call request and our team will call you back. Call hours: <%= callInfo.hours %>.<% if (callInfo.waiting) { %> <%= callInfo.waiting %> <%= callInfo.waiting === 1 ? "person is" : "people are" %> in line; if you join now we expect to call you <%= callInfo.when %>.<% } %></p>
     <form method="POST" action="/support/callback" class="ap-form cb-form">
       <fieldset class="cb-lang"><legend>Which language would you like on the call?</legend>
         <% Object.entries(CALL_LANGS).forEach(([k, v], i) => { %><label><input type="radio" name="lang" value="<%= k %>"<%= i === 0 ? " checked" : "" %>> <%= v %><%= k === "hi" ? " (हिंदी)" : "" %></label><% }) %>
