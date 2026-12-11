@@ -9,10 +9,39 @@
     <div class="hd-stat"><span>Listings</span><b><%= stats.listings %></b></div>
     <div class="hd-stat"><span>Confirmed bookings</span><b><%= stats.confirmed %></b></div>
     <div class="hd-stat"><span>GMV / fees</span><b><%= inr(stats.gmv) %></b><small>fees <%= inr(stats.fees) %></small></div>
+    <a class="hd-stat" href="#approvals"><span>Listings to approve</span><b><%= pendingListings.length %></b></a>
     <a class="hd-stat" href="#reports"><span>Open reports</span><b><%= stats.openReports %></b></a>
     <a class="hd-stat" href="/admin/support?status=open"><span>Support waiting</span><b><%= stats.supportOpen %></b><small><%= stats.supportUrgent %> urgent</small></a>
     <a class="hd-stat" href="#refunds"><span>Failed refunds</span><b><%= failedRefunds.length %></b></a>
   </div>
+
+  <section class="ap-card" id="approvals">
+    <h3>New listings to approve<% if (pendingListings.length) { %> (<%= pendingListings.length %>)<% } %></h3>
+    <% if (!pendingListings.length) { %>
+      <p class="ap-mute">No new listings are waiting. When a host lists a property, it shows up here.</p>
+    <% } else { %>
+      <p class="ap-mute">These are not public yet. Open one to see every photo and detail, then approve or reject it.</p>
+      <div class="ad-pend-list">
+      <% pendingListings.forEach(l => { const _c = imgOf(l); const _n = photosOf(l).length; %>
+        <div class="ad-pend">
+          <a class="ad-pend-img" href="/listings/<%= l._id %>#decide"><% if (_c) { %><img src="<%= sized(_c, 320) %>" alt="" loading="lazy"><% } else { %><i class="fa-solid fa-house"></i><% } %></a>
+          <div class="ad-pend-body">
+            <a href="/listings/<%= l._id %>#decide"><b><%= l.title %></b></a>
+            <small><%= l.location %><%= l.country ? ', ' + l.country : '' %> · <b><%= inr(l.price) %></b> a night · <%= _n %> photo<%= _n === 1 ? '' : 's' %> · Host: <%= l.owner ? l.owner.username : '-' %> · Sent <%= new Date(l.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) %></small>
+            <div class="ad-pend-act">
+              <a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>#decide">See photos and details</a>
+              <form method="POST" action="/admin/listings/<%= l._id %>/approve"><button class="sx-btn sy-approve" type="submit"><i class="fa-solid fa-check"></i> Approve</button></form>
+              <form method="POST" action="/admin/listings/<%= l._id %>/reject" class="sy-reject">
+                <input type="text" name="reason" maxlength="300" placeholder="Reason (optional)" aria-label="Reason for rejecting <%= l.title %>">
+                <button class="sx-btn sx-btn-ghost sy-rejectbtn" type="submit"><i class="fa-solid fa-xmark"></i> Reject</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      <% }) %>
+      </div>
+    <% } %>
+  </section>
 
   <section class="ap-card" id="duties">
     <h3>Admin duties</h3>

@@ -69,6 +69,14 @@
   <% if (listing.hidden && (_canManage || (_user && _user.role === 'admin'))) { %>
     <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-eye-slash"></i><div><strong>Hidden by Stayora</strong><p>This listing doesn't show in search and can't be booked.<% if (listing.hiddenReason) { %> Reason: <%= listing.hiddenReason %>.<% } %> Contact us if you think this is a mistake.</p></div></div>
   <% } %>
+  <% const _appr = listing.approval; const _adminView = typeof isAdmin !== 'undefined' && isAdmin; %>
+  <% if (_appr === 'pending' && _adminView) { %>
+    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-hourglass-half"></i><div><strong>New listing waiting for your approval</strong><p>Check the photos, rent and details below. Approve or reject it at the bottom of the page.</p></div></div>
+  <% } else if (_appr === 'pending') { %>
+    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-hourglass-half"></i><div><strong>Request pending</strong><p>Your listing is waiting for approval from the Stayora team. Only you can see it for now. It will appear in search and can be booked after it is approved.</p></div></div>
+  <% } else if (_appr === 'rejected') { %>
+    <div class="ap-note ap-note-bad sy-hiddennote"><i class="fa-solid fa-circle-xmark"></i><div><strong>Not approved</strong><p>The Stayora team did not approve this listing.<% if (listing.rejectReason) { %> Reason: <%= listing.rejectReason %><% } %><% if (_canManage) { %> <a href="/listings/<%= listing._id %>/edit">Edit the listing</a> to send it for review again.<% } %></p></div></div>
+  <% } %>
   <%# Desktop: ek badi photo + 4 chhoti (grid). Phone: ungli se swipe. Kisi bhi photo par click = poori screen gallery. %>
   <div class="sy-hero sy-hero-n<%= Math.min(_photos.length, 5) %>" <% if (_photos.length) { %>data-photos="<%= JSON.stringify(_galleryData) %>"<% } %>>
     <div class="sy-hero-track" id="syHeroTrack">
@@ -297,6 +305,20 @@
       <p class="so-sub"><%= listing.location %><%= listing.country ? ", " + listing.country : "" %> and nearby, at a similar price.</p>
       <div class="lc-grid">
         <% _sim.forEach(l => { %><%- include("../includes/listing-card", { l, wished: _wl.has(String(l._id)), nextPath: "/listings/" + listing._id }) %><% }) %>
+      </div>
+    </section>
+  <% } %>
+
+  <% if (_appr === 'pending' && _adminView) { %>
+    <section class="ap-card sy-decide" id="decide">
+      <h3>Approve this listing?</h3>
+      <p class="ap-mute">Host: <b><%= listing.owner ? listing.owner.username : '-' %></b> · Rent <b><%= inr(listing.price) %></b> a night · <%= listing.location %><%= listing.country ? ', ' + listing.country : '' %></p>
+      <div class="sy-decide-row">
+        <form method="POST" action="/admin/listings/<%= listing._id %>/approve"><button class="sx-btn sy-approve" type="submit"><i class="fa-solid fa-check"></i> Approve</button></form>
+        <form method="POST" action="/admin/listings/<%= listing._id %>/reject" class="sy-reject">
+          <input type="text" name="reason" maxlength="300" placeholder="Reason for the host (optional)" aria-label="Reason for rejecting">
+          <button class="sx-btn sx-btn-ghost sy-rejectbtn" type="submit"><i class="fa-solid fa-xmark"></i> Reject</button>
+        </form>
       </div>
     </section>
   <% } %>

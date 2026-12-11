@@ -45,8 +45,16 @@ const listingSchema = new Schema({
     ownerSuspended: { type: Boolean, default: false },
     // Admin ne report ke baad chhupaya: search mein nahi dikhti, book nahi hoti (owner ko dikhti hai)
     hidden:       { type: Boolean, default: false },
-    hiddenReason: { type: String, maxlength: 300 }
+    hiddenReason: { type: String, maxlength: 300 },
+    // A new listing from a host waits for an admin: "pending" until approved, "rejected" if turned down.
+    // Listings from before this field (no value) count as approved.
+    approval:     { type: String, enum: ["pending", "approved", "rejected"] },
+    rejectReason: { type: String, maxlength: 300 },
+    reviewedAt:   Date
 }, { timestamps: true });
+
+// Waiting for or turned down by an admin: not in search, can't be booked, only the owner and admins can open it
+listingSchema.statics.notApproved = (l) => !!l && (l.approval === "pending" || l.approval === "rejected");
 
 // Purani listings mein images ["url", ...] the: padhte waqt object bana do, warna Mongoose unhe chupchap chhod deta
 // aur agle save par wo photos mit jaatin. (app start par ek baar DB mein bhi badal diya jaata hai.)
@@ -57,6 +65,7 @@ listingSchema.pre("init", function (raw) {
 // Search / sort ke liye
 listingSchema.index({ price: 1 });
 listingSchema.index({ createdAt: -1 });
+listingSchema.index({ approval: 1, createdAt: 1 });
 listingSchema.index({ category: 1, price: 1 });
 
 module.exports = mongoose.models.Listing || mongoose.model("Listing", listingSchema);

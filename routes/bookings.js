@@ -50,10 +50,10 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         if (error) return res.json({ ok: false, message: "Choose your check-in and checkout dates." });
         const stay = pricing.validateStay(value.checkIn, value.checkOut);
         if (stay.error) return res.json({ ok: false, message: stay.error });
-        const listing = await Listing.findById(req.params.id).select("price weekendPrice weeklyDiscount minNights guests ownerSuspended hidden owner");
+        const listing = await Listing.findById(req.params.id).select("price weekendPrice weeklyDiscount minNights guests ownerSuspended hidden owner approval");
         if (!listing) throw new Expresserror("Listing Not Found", 404);
         if (!listing.owner) return res.json({ ok: false, message: "This is a demo listing and can't be booked." });
-        if (listing.ownerSuspended || listing.hidden) return res.json({ ok: false, message: "This listing isn't taking bookings right now." });
+        if (listing.ownerSuspended || listing.hidden || Listing.notApproved(listing)) return res.json({ ok: false, message: "This listing isn't taking bookings right now." });
         if (value.guests > (listing.guests || 2)) return res.json({ ok: false, message: `This place hosts up to ${listing.guests || 2} guests.` });
         const minN = Number(listing.minNights) || 1;
         if (stay.nights < minN) return res.json({ ok: false, message: `This place needs a stay of at least ${minN} nights.` });
