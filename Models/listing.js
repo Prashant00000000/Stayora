@@ -1,14 +1,24 @@
 const mongoose = require("mongoose");
 const { Schema } = mongoose;
-const { CATEGORY_KEYS, AMENITY_KEYS } = require("../utils/constants.js");
+const { CATEGORY_KEYS, AMENITY_KEYS, PHOTO_CATEGORY_KEYS, MAX_PHOTOS } = require("../utils/constants.js");
+const { okUrl, normalizeImages } = require("../utils/photos.js");
+
+// Ek photo: link, kis cheez ki hai (bedroom, pool...), aur zarurat ho to kisne li / kahan se (credit)
+const photoSchema = new Schema({
+    url:       { type: String, required: true, maxlength: 500, validate: [okUrl, "Invalid photo link"] },
+    category:  { type: String, enum: PHOTO_CATEGORY_KEYS, default: "other" },
+    credit:    { type: String, trim: true, maxlength: 120 },
+    creditUrl: { type: String, maxlength: 500, validate: [v => !v || /^https?:\/\//i.test(v), "Invalid credit link"] }
+}, { _id: false });
 
 const listingSchema = new Schema({
     title:       { type: String, required: [true, "Title is required"], trim: true, minlength: 3, maxlength: 100 },
     description: { type: String, required: [true, "Description is required"], trim: true, minlength: 10, maxlength: 2000 },
     // Purani listings mein image string ya {url, filename} ho sakti hai, isliye Mixed (Joi naye data ko check karta hai)
     image:       { type: Schema.Types.Mixed },
-    // Upload ki hui photos (/uploads/xxxx.jpg), max 5
-    images:      { type: [String], default: [], validate: [v => v.length <= 5, "A listing can have at most 5 photos"] },
+    // Saari photos (pehli = cover). Uploads (/uploads/... ya Cloudinary) aur bahar ke links dono.
+    // `image` sirf purane code / data ke liye cover ki copy rakhta hai.
+    images:      { type: [photoSchema], default: [], validate: [v => v.length <= MAX_PHOTOS, `A listing can have at most ${MAX_PHOTOS} photos`] },
     price:       { type: Number, required: [true, "Price is required"], min: 0, max: 1000000 },
     // Host ke pricing options: Fri/Sat raat ka alag daam, 7+ raat par % discount, kam se kam raatein
     weekendPrice:   { type: Number, min: 1, max: 1000000 },
@@ -37,6 +47,12 @@ const listingSchema = new Schema({
     hidden:       { type: Boolean, default: false },
     hiddenReason: { type: String, maxlength: 300 }
 }, { timestamps: true });
+
+// Purani listings mein images ["url", ...] the: padhte waqt object bana do, warna Mongoose unhe chupchap chhod deta
+// aur agle save par wo photos mit jaatin. (app start par ek baar DB mein bhi badal diya jaata hai.)
+listingSchema.pre("init", function (raw) {
+    if (raw && Array.isArray(raw.images)) raw.images = normalizeImages(raw.images);
+});
 
 // Search / sort ke liye
 listingSchema.index({ price: 1 });

@@ -58,11 +58,36 @@ function inferCategory(l) {
   return "villa";
 }
 
+// Har photo kis cheez ki hai (gallery mein label ki tarah dikhta hai)
+const PHOTO_CATEGORIES = [
+  { key: "exterior", label: "Exterior" },
+  { key: "view",     label: "View" },
+  { key: "living",   label: "Living room" },
+  { key: "bedroom",  label: "Bedroom" },
+  { key: "kitchen",  label: "Kitchen" },
+  { key: "dining",   label: "Dining area" },
+  { key: "bathroom", label: "Bathroom" },
+  { key: "pool",     label: "Pool" },
+  { key: "terrace",  label: "Balcony / terrace" },
+  { key: "garden",   label: "Garden" },
+  { key: "outdoor",  label: "Outdoor space" },
+  { key: "lounge",   label: "Lounge" },
+  { key: "beach",    label: "Beach" },
+  { key: "sunset",   label: "Sunset" },
+  { key: "area",     label: "Around the area" },
+  { key: "activity", label: "Things to do" },
+  { key: "other",    label: "Photo" }
+];
+
 module.exports = {
   inferCategory,
   CATEGORIES,
   AMENITIES,
   CATEGORY_KEYS: CATEGORIES.map(c => c.key),
   AMENITY_KEYS: AMENITIES.map(a => a.key),
-  MAX_PHOTOS: 5
+  PHOTO_CATEGORIES,
+  PHOTO_CATEGORY_KEYS: PHOTO_CATEGORIES.map(c => c.key),
+  // Ek listing mein kul photos, aur ek baar save karne par kitni upload (Vercel par request 4.5 MB tak hi ho sakti hai)
+  MAX_PHOTOS: 20,
+  MAX_UPLOAD: 5
 };

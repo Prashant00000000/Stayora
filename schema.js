@@ -1,6 +1,6 @@
 // Listing validation (Joi). Project root mein rakho.
 const Joi = require("joi");
-const { CATEGORY_KEYS, AMENITY_KEYS } = require("./utils/constants.js");
+const { CATEGORY_KEYS, AMENITY_KEYS, PHOTO_CATEGORY_KEYS, MAX_PHOTOS } = require("./utils/constants.js");
 
 module.exports.listingSchema = Joi.object({
     listing: Joi.object({
@@ -24,8 +24,10 @@ module.exports.listingSchema = Joi.object({
         beds:        Joi.number().integer().min(0).max(40).default(1),
         bathrooms:   Joi.number().integer().min(0).max(20).default(1)
     }).required(),
-    // Edit form: jin purani uploaded photos ko hatana hai
-    removeImages: Joi.array().items(Joi.string().max(200)).single().default([]),
+    // Edit form: jin purani photos ko hatana hai
+    removeImages: Joi.array().items(Joi.string().max(500)).max(MAX_PHOTOS).single().default([]),
     // Edit form: purani photos ka naya order (sirf wahi photos jo listing mein pehle se hain maani jaati hain)
-    imageOrder: Joi.array().items(Joi.string().max(500)).max(20).single().default([])
+    imageOrder: Joi.array().items(Joi.string().max(500)).max(MAX_PHOTOS).single().default([]),
+    // Edit form: har purani photo ki category, imageOrder ke kram mein (bedroom, pool, ...)
+    imageCategory: Joi.array().items(Joi.string().valid(...PHOTO_CATEGORY_KEYS)).max(MAX_PHOTOS).single().default([])
 });

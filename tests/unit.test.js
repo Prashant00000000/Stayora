@@ -475,3 +475,43 @@ describe("passwords: Argon2id, pepper, old PBKDF2 accounts, strength rules", () 
     } finally { global.fetch = realFetch; delete process.env.HIBP_OFF; }
   });
 });
+
+describe("listing photos", () => {
+  const PH = require("../utils/photos.js");
+  const { GALLERIES } = require("../init/galleries.js");
+  const { PHOTO_CATEGORY_KEYS } = require("../utils/constants.js");
+
+  it("reads new, old (plain link) and very old (single image) listings the same way", () => {
+    assert.deepEqual(PH.photosOf({ images: [{ url: "https://a.test/1.jpg", category: "pool", credit: "Unsplash" }, "/uploads/x.jpg"] }),
+      [{ url: "https://a.test/1.jpg", category: "pool", credit: "Unsplash" }, { url: "/uploads/x.jpg", category: "other" }]);
+    assert.deepEqual(PH.photosOf({ images: [], image: { url: "https://a.test/old.jpg" } }), [{ url: "https://a.test/old.jpg", category: "other" }]);
+    assert.equal(PH.coverOf({ image: "https://a.test/c.jpg" }), "https://a.test/c.jpg");
+    assert.equal(PH.coverOf(null), "");
+    // duplicates, unsafe links and unknown categories
+    const p = PH.photosOf({ images: ["https://a.test/1.jpg", "https://a.test/1.jpg", "javascript:alert(1)", { url: "data:text/html,x" }, { url: "https://a.test/2.jpg", category: "spaceship" }] });
+    assert.deepEqual(p.map(x => [x.url, x.category]), [["https://a.test/1.jpg", "other"], ["https://a.test/2.jpg", "other"]]);
+  });
+
+  it("asks Unsplash and Cloudinary for the right size, leaves other links alone", () => {
+    const u = PH.sized("https://images.unsplash.com/photo-1?auto=format&fit=crop&w=1200&q=70", 400);
+    assert.match(u, /w=400/); assert.ok(!/w=1200/.test(u));
+    assert.equal(PH.sized("https://res.cloudinary.com/demo/image/upload/v12/stayora/a.jpg", 640),
+      "https://res.cloudinary.com/demo/image/upload/c_limit,w_640,f_auto,q_auto/v12/stayora/a.jpg");
+    assert.equal(PH.sized("/uploads/a.jpg", 640), "/uploads/a.jpg");
+    assert.equal(PH.srcsetOf("/uploads/a.jpg"), "");
+    assert.equal(PH.srcsetOf("https://images.unsplash.com/photo-1", [400, 800]).split(", ").length, 2);
+  });
+
+  it("demo galleries: no photo twice in a listing, known categories, pools only where the listing has one", () => {
+    const seed = require("../init/data.js").data;
+    const descOf = (key) => { const l = seed.find(s => (typeof s.image === "string" ? s.image : s.image.url).includes(key)); return l ? l.description : ""; };
+    for (const [key, photos] of GALLERIES) {
+      const ids = photos.map(([id]) => id);
+      assert.equal(new Set(ids).size, ids.length, "duplicate photo in " + key);
+      assert.ok(photos.length >= 5, "at least 5 photos for " + key);
+      photos.forEach(([id, c]) => { assert.match(id, /^photo-\d+-[0-9a-f]+$/); assert.ok(PHOTO_CATEGORY_KEYS.includes(c), c); });
+      if (photos.some(([, c]) => c === "pool")) assert.match(descOf(key), /pool/i, "pool photo but no pool in " + key);
+      assert.ok(descOf(key), "gallery matches a seed listing: " + key);
+    }
+  });
+});

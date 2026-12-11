@@ -13,6 +13,7 @@ const User = require("../Models/user.js");
 const Listing = require("../Models/listing.js");
 const Expresserror = require("../utils/ExpressError.js");
 const pricing = require("../utils/pricing.js");
+const { coverOf } = require("../utils/photos.js");
 const cryptoUtil = require("../utils/crypto.js");   // cryptoUtil.bookingCode() module se bulate hain (tests stub kar sakein)
 const { decrypt } = cryptoUtil;
 const payments = require("./payments.js");
@@ -145,7 +146,7 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
         try { await coupons.reserve(coupon); } catch (e) { await BookingNight.deleteMany({ booking: _id }); throw e; }
     }
 
-    const img = (Array.isArray(listing.images) && listing.images[0]) || (typeof listing.image === "string" ? listing.image : (listing.image && listing.image.url) || "");
+    const img = coverOf(listing);
     const doc = {
         _id,
         listing: listing._id, guest: user._id, host: listing.owner && (listing.owner._id || listing.owner),

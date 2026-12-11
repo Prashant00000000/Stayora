@@ -1,11 +1,14 @@
 <%
   const _L = (typeof L !== 'undefined' && L) ? L : null;
   const v = (k, d) => (_L && _L[k] !== undefined && _L[k] !== null) ? _L[k] : d;
-  const _imgs = (_L && Array.isArray(_L.images)) ? _L.images : [];
-  const _url = (_L && typeof _L.image === 'string' && /^https?:\/\//.test(_L.image) && !_imgs.length) ? _L.image : '';
+  // Saari purani photos (bahut purani listing ki sirf `image` wali photo bhi)
+  const _imgs = (_L && _L._id && typeof photosOf === 'function') ? photosOf(_L) : [];
+  const _cats = (typeof PHOTO_CATEGORIES !== 'undefined') ? PHOTO_CATEGORIES : [];
+  const _sz = (u) => (typeof sized === 'function') ? sized(u, 400) : u;
   const _am = (_L && Array.isArray(_L.amenities)) ? _L.amenities : [];
   const _edit = (typeof isEdit !== 'undefined') && !!isEdit;
-  const _max = (typeof MAX_PHOTOS !== 'undefined') ? MAX_PHOTOS : 5;
+  const _max = (typeof MAX_PHOTOS !== 'undefined') ? MAX_PHOTOS : 20;
+  const _batch = (typeof MAX_UPLOAD !== 'undefined') ? MAX_UPLOAD : 5;
 %>
 <div class="lf">
   <div class="sx-pagehead">
@@ -13,7 +16,7 @@
     <p><%= _edit ? 'Update the details, add photos or remove old ones.' : 'Tell guests about your place. You can edit everything later.' %></p>
   </div>
 
-  <form id="lfForm" method="POST" action="<%= action %>" enctype="multipart/form-data" data-max="<%= _max %>" data-existing="<%= _imgs.length %>">
+  <form id="lfForm" method="POST" action="<%= action %>" enctype="multipart/form-data" data-max="<%= _max %>" data-batch="<%= _batch %>" data-existing="<%= _imgs.length %>">
 
     <section class="lf-card">
       <h2>The basics</h2>
@@ -31,17 +34,23 @@
 
     <section class="lf-card">
       <h2>Photos</h2>
-      <p class="lf-hint">Up to <%= _max %> photos. JPG, PNG or WEBP. Big photos are made smaller before upload. The first photo is the cover<%= _imgs.length > 1 ? '; use the arrow to change the order' : '' %>.</p>
+      <p class="lf-hint">Up to <%= _max %> photos in total, <%= _batch %> at a time. JPG, PNG or WEBP. Big photos are made smaller before upload. The first photo is the cover<%= _imgs.length > 1 ? '; use the arrow to change the order' : '' %>. Only add photos of this place: what guests see must be what they get.</p>
 
       <% if (_imgs.length) { %>
         <div class="lf-existing" id="lfExisting">
-          <% _imgs.forEach((src, i) => { %>
+          <% _imgs.forEach((p, i) => { %>
             <div class="lf-ex<%= i === 0 ? ' cover' : '' %>">
-              <input type="hidden" name="imageOrder[]" value="<%= src %>">
-              <img src="<%= src %>" alt="Photo <%= i + 1 %>" loading="lazy">
-              <span class="lf-ex-cover">Cover</span>
-              <label class="lf-ex-x"><input type="checkbox" name="removeImages[]" value="<%= src %>"> <i class="fa-solid fa-trash-can"></i> Remove</label>
-              <button type="button" class="lf-move" aria-label="Move photo <%= i + 1 %> left"><i class="fa-solid fa-arrow-left"></i></button>
+              <input type="hidden" name="imageOrder[]" value="<%= p.url %>">
+              <div class="lf-ex-media">
+                <img src="<%= _sz(p.url) %>" alt="Photo <%= i + 1 %>" loading="lazy" onerror="this.style.visibility='hidden'">
+                <span class="lf-ex-cover">Cover</span>
+                <label class="lf-ex-x"><input type="checkbox" name="removeImages[]" value="<%= p.url %>"> <i class="fa-solid fa-trash-can"></i> Remove</label>
+                <button type="button" class="lf-move" aria-label="Move photo <%= i + 1 %> left"><i class="fa-solid fa-arrow-left"></i></button>
+              </div>
+              <select class="lf-ex-cat" name="imageCategory[]" aria-label="What is in photo <%= i + 1 %>?">
+                <% _cats.forEach(c => { %><option value="<%= c.key %>"<%= c.key === p.category ? ' selected' : '' %>><%= c.key === 'other' ? 'Other' : c.label %></option><% }) %>
+              </select>
+              <% if (p.credit) { %><small class="lf-ex-credit">Photo: <%= p.credit %></small><% } %>
             </div>
           <% }) %>
         </div>
@@ -57,8 +66,8 @@
       <p class="lf-err" id="lfPhotoErr" hidden></p>
 
       <div class="lf-field" style="margin-top:14px">
-        <label for="lfUrl">Or paste a photo link <small>(optional)</small></label>
-        <input id="lfUrl" name="listing[image]" type="url" maxlength="500" value="<%= _url %>" placeholder="https://...">
+        <label for="lfUrl">Or add a photo by link <small>(optional)</small></label>
+        <input id="lfUrl" name="listing[image]" type="url" maxlength="500" value="" placeholder="https://...">
       </div>
     </section>
 

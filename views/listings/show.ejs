@@ -1,8 +1,12 @@
 <% layout('layouts/boilerplate') %>
 <%
-  const img = (typeof imgOf === 'function') ? imgOf(listing) : (typeof listing.image === 'string' ? listing.image : ((listing.image && listing.image.url) || ''));
-  const gallery = (Array.isArray(listing.images) && listing.images.length > 1) ? listing.images : [];
-  const _allPhotos = (Array.isArray(listing.images) && listing.images.length) ? listing.images : (img ? [img] : []);
+  // Saari photos (purani listings ki bhi), cover pehle. Badi photo lightbox ke liye, chhoti grid ke liye.
+  const _photos = (typeof photosOf === 'function') ? photosOf(listing) : [];
+  const _sz = (u, w) => (typeof sized === 'function') ? sized(u, w) : u;
+  const _ss = (u, ws) => (typeof srcsetOf === 'function') ? srcsetOf(u, ws) : '';
+  const _lbl = (c) => (typeof photoLabel === 'function') ? photoLabel(c) : 'Photo';
+  const _galleryData = _photos.map(p => ({ u: _sz(p.url, 1600), t: _sz(p.url, 200), c: _lbl(p.category), k: p.category, cr: p.credit || '', cu: p.creditUrl || '' }));
+  const _credits = [...new Set(_photos.map(p => p.credit).filter(Boolean))];
   const _wished = (typeof isWished !== 'undefined') && !!isWished;
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === listing.category) : null;
   const _am = (typeof AMENITIES !== 'undefined' && Array.isArray(listing.amenities)) ? AMENITIES.filter(a => listing.amenities.includes(a.key)) : [];
@@ -65,22 +69,23 @@
   <% if (listing.hidden && (_canManage || (_user && _user.role === 'admin'))) { %>
     <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-eye-slash"></i><div><strong>Hidden by Stayora</strong><p>This listing doesn't show in search and can't be booked.<% if (listing.hiddenReason) { %> Reason: <%= listing.hiddenReason %>.<% } %> Contact us if you think this is a mistake.</p></div></div>
   <% } %>
-  <div class="sy-hero" <% if (_allPhotos.length) { %>data-photos="<%= JSON.stringify(_allPhotos) %>"<% } %>>
-    <img
-      src="<%= img || 'https://placehold.co/1200x520?text=No+Image+Available' %>"
-      alt="<%= listing.title %>"
-      loading="eager" decoding="async" fetchpriority="high"
-      onerror="this.onerror=null;this.src='https://placehold.co/1200x520?text=Image+Unavailable';">
-    <span class="sy-badge"><i class="fa-solid fa-gem" style="color:var(--sy-accent)"></i> Stayora pick</span>
-    <% if (_allPhotos.length) { %><button type="button" class="sy-allphotos" id="syAllPhotos"><i class="fa-solid fa-images"></i> <%= _allPhotos.length > 1 ? 'Show all ' + _allPhotos.length + ' photos' : 'View photo' %></button><% } %>
-  </div>
-  <% if (gallery.length) { %>
-    <div class="sx-thumbs" id="sxThumbs" role="list" aria-label="Photos">
-      <% gallery.forEach((src, i) => { %>
-        <button type="button" role="listitem" class="sx-thumb<%= i === 0 ? ' on' : '' %>" data-src="<%= src %>" aria-label="Show photo <%= i + 1 %>"><img src="<%= src %>" alt="" loading="lazy"></button>
+  <%# Desktop: ek badi photo + 4 chhoti (grid). Phone: ungli se swipe. Kisi bhi photo par click = poori screen gallery. %>
+  <div class="sy-hero sy-hero-n<%= Math.min(_photos.length, 5) %>" <% if (_photos.length) { %>data-photos="<%= JSON.stringify(_galleryData) %>"<% } %>>
+    <div class="sy-hero-track" id="syHeroTrack">
+      <% if (!_photos.length) { %><div class="sy-hero-cell sy-hero-none"><i class="fa-solid fa-house"></i><span>No photos yet</span></div><% } %>
+      <% _photos.forEach((p, i) => { const _w = i === 0 ? [640, 960, 1400, 1800] : [400, 640, 960]; const _set = _ss(p.url, _w); %>
+        <button type="button" class="sy-hero-cell" data-i="<%= i %>" aria-label="Open photo <%= i + 1 %> of <%= _photos.length %>: <%= _lbl(p.category) %>">
+          <img src="<%= _sz(p.url, i === 0 ? 1400 : 640) %>"<% if (_set) { %> srcset="<%= _set %>" sizes="<%= i === 0 ? '(max-width: 760px) 100vw, 60vw' : '(max-width: 760px) 100vw, 22vw' %>"<% } %>
+            alt="<%= listing.title %>: <%= _lbl(p.category) %>" decoding="async" draggable="false"
+            <%- i === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"' %> onerror="this.classList.add('sy-broken')">
+        </button>
       <% }) %>
     </div>
-  <% } %>
+    <span class="sy-badge"><i class="fa-solid fa-gem" style="color:var(--sy-accent)"></i> Stayora pick</span>
+    <% if (_photos.length > 1) { %><span class="sy-hero-count" aria-hidden="true"><b id="syHeroAt">1</b> / <%= _photos.length %></span><% } %>
+    <% if (_photos.length) { %><button type="button" class="sy-allphotos" id="syAllPhotos"><i class="fa-solid fa-images"></i> <%= _photos.length > 1 ? 'Show all ' + _photos.length + ' photos' : 'View photo' %></button><% } %>
+  </div>
+  <% if (_credits.length) { %><p class="sy-credit">Photos: <%= _credits.join(', ') %></p><% } %>
 
   <div class="sy-grid">
 
@@ -323,10 +328,15 @@
 
 <div class="sy-toast" id="syToast" role="status"></div>
 
-<% if (_allPhotos.length) { %>
-<dialog class="gl" id="glDialog" aria-label="Photos">
-  <div class="gl-top"><span id="glCount"></span><button type="button" class="gl-x" id="glClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+<% if (_photos.length) { %>
+<dialog class="gl" id="glDialog" aria-label="Photos of <%= listing.title %>">
+  <div class="gl-top">
+    <span id="glCount" aria-live="polite"></span>
+    <nav class="gl-tour" id="glTour" aria-label="Jump to"></nav>
+    <button type="button" class="gl-x" id="glClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+  </div>
   <div class="gl-stage" id="glStage"><img id="glImg" alt="" draggable="false"></div>
+  <p class="gl-cap" id="glCap"></p>
   <button type="button" class="gl-nav gl-prev" id="glPrev" aria-label="Previous photo"><i class="fa-solid fa-chevron-left"></i></button>
   <button type="button" class="gl-nav gl-next" id="glNext" aria-label="Next photo"><i class="fa-solid fa-chevron-right"></i></button>
   <div class="gl-strip" id="glStrip"></div>
@@ -412,17 +422,6 @@
       .then(function () { delete wb.dataset.busy; });
   });
 
-  // Photo gallery: thumbnail dabane par badi photo badlo
-  var thumbs = $("sxThumbs");
-  if (thumbs) {
-    var heroImg = document.querySelector(".sy-hero img");
-    thumbs.addEventListener("click", function (e) {
-      var b = e.target.closest ? e.target.closest(".sx-thumb") : null;
-      if (!b || !heroImg) return;
-      heroImg.src = b.dataset.src;
-      thumbs.querySelectorAll(".sx-thumb").forEach(function (t) { t.classList.toggle("on", t === b); });
-    });
-  }
 
   // Review form
   var form = $("syReviewForm");

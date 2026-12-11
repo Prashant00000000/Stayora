@@ -10,6 +10,7 @@ const search = require("../utils/search.js");
 const alerts = require("../services/alerts.js");
 const bookingService = require("../services/bookingService.js");
 const { safeEqual } = require("../utils/crypto.js");
+const { coverOf, sized } = require("../utils/photos.js");
 
 const MAX_SAVED = 20;
 const reportSchema = Joi.object({
@@ -115,7 +116,7 @@ module.exports = function ({ Listing, User, wrapAsync, Expresserror, isLoggedIn,
         if (!s.bbox) return res.json({ ok: false, message: "Move the map to search." });
         const rows = await Listing.find({ ...search.toFilter(s), ...VISIBLE, lat: { ...(search.toFilter(s).lat || {}), $type: "number" } })
             .select("title price lat lng location images image").limit(300).lean();
-        const img = (l) => (Array.isArray(l.images) && l.images[0]) || (typeof l.image === "string" ? l.image : (l.image && l.image.url) || "");
+        const img = (l) => sized(coverOf(l), 400);
         res.json({ ok: true, items: rows.map(l => ({ id: String(l._id), t: l.title, p: l.price, lat: l.lat, lng: l.lng, loc: l.location, img: img(l) })), capped: rows.length === 300 });
     }));
 

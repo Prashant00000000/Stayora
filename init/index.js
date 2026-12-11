@@ -5,6 +5,7 @@ try { require("dotenv").config(); } catch (e) { /* dotenv optional */ }
 const mongoose = require('mongoose');
 const initdata = require('./data.js');
 const Listing = require('../Models/listing.js');
+const { applyDemoGalleries } = require('./galleries.js');
 
 const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/Stayora";
 
@@ -22,6 +23,7 @@ async function initDB() {
         await Listing.insertMany(formattedData);
 
         console.log(`Data was initialized successfully (${formattedData.length} listings).`);
+        console.log(`Photo galleries added to ${await applyDemoGalleries(Listing)} listings.`);
     } else {
         console.log('Listings already exist. Seed data was not inserted again.');
     }

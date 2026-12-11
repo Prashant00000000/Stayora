@@ -132,6 +132,54 @@
       .then(function () { delete btn.dataset.busy; });
   });
 
+  // ---------- listing card photo carousel ----------
+  // Har card apna alag: arrows / swipe sirf usi card ki photos badalte hain. Card ka link na khule, isliye arrows
+  // link ke bahar hain. Photo tabhi load hoti hai jab user uske paas pahunche (aur ek aage wali).
+  var lcLoad = function (media, i) {
+    var slides = media.querySelectorAll(".lc-slide");
+    [i, i + 1].forEach(function (k) {
+      var im = slides[k] && slides[k].querySelector("img[data-src]");
+      if (!im) return;
+      if (im.dataset.srcset) { im.srcset = im.dataset.srcset; im.removeAttribute("data-srcset"); }
+      im.src = im.dataset.src; im.removeAttribute("data-src");
+    });
+  };
+  var lcIndex = function (track) { return track.clientWidth ? Math.round(track.scrollLeft / track.clientWidth) : 0; };
+  var lcUpdate = function (media) {
+    var track = media.querySelector(".lc-track"), n = media.querySelectorAll(".lc-slide").length;
+    var i = Math.max(0, Math.min(n - 1, lcIndex(track)));
+    media.querySelectorAll(".lc-dots i").forEach(function (d, k) { d.classList.toggle("on", k === i); });
+    var c = media.querySelector(".lc-count b"); if (c) c.textContent = i + 1;
+    var p = media.querySelector(".lc-prev"), nx = media.querySelector(".lc-next");
+    if (p) p.hidden = i === 0;
+    if (nx) nx.hidden = i >= n - 1;
+    if (i > 0) media.classList.add("lc-moved");
+    lcLoad(media, i);
+  };
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest(".lc-nav") : null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var media = b.closest(".lc-media"), track = media.querySelector(".lc-track");
+    var i = lcIndex(track) + (b.classList.contains("lc-next") ? 1 : -1);
+    lcLoad(media, i);
+    track.scrollTo({ left: i * track.clientWidth, behavior: "smooth" });
+  });
+  // scroll bubble nahi karta, isliye capture se sab cards ke liye ek listener
+  var lcPending = null;
+  document.addEventListener("scroll", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("lc-track")) return;
+    if (lcPending === t) return;
+    lcPending = t;
+    requestAnimationFrame(function () { lcPending = null; lcUpdate(t.parentNode); });
+  }, true);
+  // Mouse card par aaye to agli photo pehle se mangwa lo (arrow dabate hi turant dikhe)
+  document.addEventListener("mouseover", function (e) {
+    var m = e.target.closest ? e.target.closest(".lc-multi") : null;
+    if (m && !m.dataset.warm) { m.dataset.warm = "1"; lcLoad(m, 0); }
+  });
+
   // ---------- listing form: counters, photo preview, validation ----------
   var lf = $("lfForm");
   if (lf) {
@@ -144,7 +192,7 @@
     });
 
     var input = $("lfPhotos"), prev = $("lfPreviews"), err = $("lfPhotoErr"), drop2 = $("lfDrop");
-    var MAX = Number(lf.dataset.max) || 5, existing = Number(lf.dataset.existing) || 0;
+    var MAX = Number(lf.dataset.max) || 20, BATCH = Number(lf.dataset.batch) || 5, existing = Number(lf.dataset.existing) || 0;
     var OK = ["image/jpeg", "image/png", "image/webp"], LIMIT = 3 * 1024 * 1024;
     var urls = [];
     var showErr = function (m) { err.textContent = m; err.hidden = !m; };
@@ -165,6 +213,7 @@
     var check = function () {
       var files = Array.prototype.slice.call(input.files), msg = "";
       if (existing + files.length > MAX) msg = "You can have at most " + MAX + " photos in total.";
+      else if (files.length > BATCH) msg = "You can upload " + BATCH + " photos at a time. Save, then add more.";
       else if (files.some(function (f) { return OK.indexOf(f.type) === -1; })) msg = "Only JPG, PNG or WEBP photos are allowed.";
       else if (files.some(function (f) { return f.size > LIMIT; })) msg = "Each photo must be 3 MB or smaller.";
       showErr(msg);
