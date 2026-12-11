@@ -539,6 +539,8 @@ describe("help & support, bulk reply, announcements", () => {
     const ad = await (await admin.get("/admin")).text();
     assert.ok(ad.includes("Admin duties") && ad.includes('id="announcements"') && ad.includes("Refunds needing attention"));
     assert.ok(ad.includes((await Booking.findById(bid)).code), "failed refund listed");
+    assert.ok(ad.includes('href="/admin/support"><i class="fa-solid fa-headset"></i> Support requests'), "admin navbar has support link");
+    assert.ok(!(await (await guest.get("/support")).text()).includes("Support requests</a>"), "guest navbar has no admin support link");
     await Booking.updateOne({ _id: bid }, { $set: { "cancel.refundStatus": "none" } });
     for (const [c, p] of [[guest, "/support"], [guest, "/support/new"], [admin, "/admin/support"], [admin, "/admin/support?status=resolved&q=SR-"], [anon, "/hosting"], [anon, "/help"]]) {
       assert.equal((await c.get(p)).status, 200, p);
