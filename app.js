@@ -110,6 +110,20 @@ if (compression) app.use(compression());   // responses chhote (gzip)
 const TRUST_PROXY = process.env.TRUST_PROXY ? (Number(process.env.TRUST_PROXY) || 1) : (process.env.VERCEL ? 1 : 0);
 if (TRUST_PROXY) app.set("trust proxy", TRUST_PROXY);
 
+// Ek hi pakka address. Vercel par production ki har deployment ka apna alag link bhi hota hai
+// (stayora-xxxx.vercel.app). Passkey, Google login aur login cookie sab BASE_URL wale address se bandhe hain:
+// doosre address par browser passkey mana kar deta hai. Isliye production mein page kisi aur address par khule
+// to main site par bhej do. Sirf GET/HEAD (form/webhook POST nahi), aur Vercel cron (/internal/) nahi.
+// Path hamesha "/" se shuru hota hai aur address BASE_URL se aata hai, isliye ye kisi bahar ki site par nahi bhej sakta.
+app.use((req, res, next) => {
+    if (process.env.VERCEL_ENV !== "production" || !process.env.BASE_URL) return next();
+    if ((req.method !== "GET" && req.method !== "HEAD") || req.path.startsWith("/internal/")) return next();
+    let main;
+    try { main = new URL(process.env.BASE_URL); } catch (e) { return next(); }
+    if (req.hostname === main.hostname) return next();
+    res.redirect(302, main.origin + req.originalUrl);
+});
+
 // Security headers + Content Security Policy.
 // The CSP lists exactly where scripts, styles, frames and form posts may come from / go to: a script injected from
 // another site, a <base> tag, plugins, or framing our pages (clickjacking) are all blocked.

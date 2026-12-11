@@ -242,6 +242,24 @@ describe("listings, ownership, reviews, cascade delete", () => {
   });
 });
 
+describe("one site address on Vercel production", () => {
+  it("pages on another address go to BASE_URL; forms, cron and previews are left alone", async () => {
+    const c = client();
+    process.env.VERCEL_ENV = "production"; process.env.BASE_URL = "https://stayora-two.vercel.app";
+    try {
+      // the test server's address (127.0.0.1) is "another address" here
+      let r = await c.get("/login?next=%2Fprofile");
+      assert.equal(r.status, 302);
+      assert.equal(loc(r), "https://stayora-two.vercel.app/login?next=%2Fprofile");
+      assert.equal(loc(await c.get("//evil.example/x")).startsWith("https://stayora-two.vercel.app/"), true, "never leaves the site");
+      assert.notEqual((await c.post("/contact", { name: "", email: "bad", topic: "x", message: "hi" })).status, 302, "POST is not redirected");
+      assert.notEqual(loc(await c.get("/internal/cron")) || "", "https://stayora-two.vercel.app/internal/cron");
+      process.env.VERCEL_ENV = "preview";
+      assert.equal((await c.get("/login")).status, 200, "preview deployments keep their own address");
+    } finally { delete process.env.VERCEL_ENV; delete process.env.BASE_URL; }
+  });
+});
+
 describe("contact form", () => {
   it("rejects invalid input, saves valid input, ignores bots", async () => {
     const c = client();
