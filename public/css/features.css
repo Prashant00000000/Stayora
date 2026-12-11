@@ -284,7 +284,7 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .oa-btn:hover { background:#f6f6f6; }
 .oa-btn:focus-visible { outline:0; box-shadow:0 0 0 3px rgba(34,34,34,.15); }
 .oa-btn i { font-size:1.15rem; }
-.oa-google i { color:#ea4335; }
+.oa-g { flex-shrink:0; }
 .oa-github { background:#24292f; border-color:#24292f; color:#fff; }
 .oa-github:hover { background:#32383f; }
 .oa-or { display:flex; align-items:center; gap:12px; margin:16px 0; color:#777; font-size:.85rem; }
