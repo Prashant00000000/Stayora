@@ -186,6 +186,9 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .sp-check { display:flex !important; gap:6px; align-items:center; font-weight:500 !important; }
 .sp-check input { width:auto !important; min-width:0 !important; margin:0 !important; }
 .sp-filter { margin-top:0; }
+.ap-inline label select { display:block; margin-top:6px; min-width:180px; padding:10px 34px 10px 12px; border:1px solid #c9c9c9; border-radius:10px; font:inherit; font-size:.95rem; font-weight:400; color:var(--sx-ink, #222); background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23555' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center; -webkit-appearance:none; appearance:none; cursor:pointer; }
+.ap-inline label select:focus { outline:0; border-color:var(--sx-ink); box-shadow:0 0 0 3px rgba(34,34,34,.1); }
+.ap-inline label input[type=search] { font-weight:400; }
 .sp-table { margin-top:18px; border-top:1px solid var(--sx-line); }
 .sp-row { display:grid; grid-template-columns:28px 2.2fr 1.3fr 1fr 1fr; gap:10px; align-items:center; padding:10px 4px; border-bottom:1px solid var(--sx-line); font-size:.92rem; }
 .sp-row small { display:block; color:var(--sx-mute); font-size:.8rem; }
