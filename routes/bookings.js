@@ -88,6 +88,11 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             const booking = await svc.createBooking({ listing, user: req.user, stay, guests: value.guests, note: value.note, couponCode: value.coupon });
             return res.redirect(`/bookings/${booking._id}/checkout`);
         } catch (e) {
+            // Dates kisi aur ne le li: wapas listing par, unhi dates ke liye milti-julti khaali jagahein dikhao
+            if (e.statusCode === 409 && /just taken/.test(e.message)) {
+                setFlash(req, "error", "Sorry, those dates were just booked by someone else. Here are similar places that are free on your dates.");
+                return res.redirect(`${back}?checkIn=${value.checkIn}&checkOut=${value.checkOut}#similar`);
+            }
             if (e.statusCode && e.statusCode < 500) { setFlash(req, "error", e.message); return res.redirect(back); }
             throw e;
         }

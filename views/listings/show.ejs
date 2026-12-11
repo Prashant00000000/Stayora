@@ -251,6 +251,20 @@
 
     <!-- RIGHT -->
     <aside class="sy-card" aria-label="Booking">
+      <% const _sold = (typeof sold !== "undefined" && sold) ? sold : { soldOut: false }; const _wanted = (typeof wanted !== "undefined") ? wanted : null; %>
+      <% if (_wanted) { %>
+        <div class="so-box" role="alert">
+          <i class="fa-solid fa-calendar-xmark" aria-hidden="true"></i>
+          <div><b>Sorry, <%= fmtDate(_wanted.checkIn) %> to <%= fmtDate(_wanted.checkOut) %> is already booked here.</b>
+          <span>Pick other dates below, or <a href="#similar">see similar places free on these dates</a>.</span></div>
+        </div>
+      <% } else if (_sold.soldOut) { %>
+        <div class="so-box" role="alert">
+          <i class="fa-solid fa-calendar-xmark" aria-hidden="true"></i>
+          <div><b>Sorry, all dates in the next <%= _sold.days %> days are booked.</b>
+          <span><% if (_sold.nextFree) { %>The next free night is <b><%= fmtDate(_sold.nextFree) %></b>. <% } else { %>There are no free nights in the coming year. <% } %><a href="#similar">See similar places you can book now</a>.</span></div>
+        </div>
+      <% } %>
       <%- include('../bookings/widget', { listing, price, maxGuests: (typeof maxGuests !== 'undefined' ? maxGuests : listing.guests), isOwner: (typeof isOwner !== 'undefined') && !!isOwner, user: _user }) %>
 
       <hr style="margin:20px 0">
@@ -270,6 +284,17 @@
     </aside>
 
   </div>
+
+  <% const _sim = (typeof similarStays !== "undefined" && Array.isArray(similarStays)) ? similarStays : []; %>
+  <% if (_sim.length) { const _wl = new Set((_user && Array.isArray(_user.wishlist)) ? _user.wishlist.map(String) : []); %>
+    <section class="so-similar" id="similar" aria-labelledby="soSimTitle">
+      <h2 id="soSimTitle"><%= _wanted ? "Similar places free on your dates" : _sold.soldOut ? "Similar places you can book now" : "Similar places you may like" %></h2>
+      <p class="so-sub"><%= listing.location %><%= listing.country ? ", " + listing.country : "" %> and nearby, at a similar price.</p>
+      <div class="lc-grid">
+        <% _sim.forEach(l => { %><%- include("../includes/listing-card", { l, wished: _wl.has(String(l._id)), nextPath: "/listings/" + listing._id }) %><% }) %>
+      </div>
+    </section>
+  <% } %>
 </div>
 
 <!-- Delete dialog (sirf owner ko) -->

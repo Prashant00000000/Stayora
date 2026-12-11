@@ -22,6 +22,14 @@
   var couponBad = false;   // galat coupon ke saath Reserve nahi (server bhi mana karta)
 
   function say(text, ok) { msg.hidden = !text; msg.textContent = text || ""; msg.className = "bw-msg" + (ok ? " ok" : ""); }
+  // Dates booked: sorry + unhi dates ke liye milti-julti khaali jagahon ka link
+  function sayTaken(text) {
+    say(text, false);
+    var a = document.createElement("a");
+    a.href = "/listings/" + encodeURIComponent(LID) + "?checkIn=" + inEl.value + "&checkOut=" + outEl.value + "#similar";
+    a.textContent = " See similar places free on these dates";
+    msg.appendChild(a);
+  }
   function setBtn(enabled, text) { go.disabled = !enabled; goTxt.textContent = text; }
   function reset() { valid = false; brk.hidden = true; setBtn(false, "Select dates"); }
 
@@ -46,7 +54,7 @@
     var y = inst.currentYear, m = inst.currentMonth, left = freeNightsIn(y, m, today);
     var upto = new Date(y, m + 1, 0).getDate();
     slots.innerHTML = left === 0
-      ? '<i class="fa-solid fa-circle-xmark"></i> Fully booked in ' + MONTHS[m]
+      ? '<i class="fa-solid fa-circle-xmark"></i> Fully booked in ' + MONTHS[m] + (document.getElementById("similar") ? ' · <a href="#similar">see similar places</a>' : "")
       : '<i class="fa-solid fa-circle-check"></i> ' + left + ' of ' + upto + ' nights open in ' + MONTHS[m];
     slots.className = "bw-slots " + (left === 0 ? "bad" : left <= 5 ? "low" : "ok");
   }
@@ -61,7 +69,7 @@
       .then(function (q) {
         if (my !== quoteSeq) return;
         if (!q.ok) { say(q.message, false); reset(); return; }
-        if (!q.available) { say("Those dates just got booked. Please pick other dates.", false); reset(); return; }
+        if (!q.available) { sayTaken("Sorry, those dates just got booked. Pick other dates, or:"); reset(); return; }
         say("");
         var nn = function (k) { return k + " night" + (k > 1 ? "s" : ""); };
         var wd = q.weekdayNights, wk = q.weekendNights || 0;
@@ -96,7 +104,7 @@
     inEl.value = ISO(a); inTxt.textContent = a.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
     if (!b) { outEl.value = ""; outTxt.textContent = "Add date"; return; }
     outEl.value = ISO(b); outTxt.textContent = b.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-    if (!rangeFree(a, b)) { say("Some nights in this range are already booked. Please pick other dates.", false); return; }
+    if (!rangeFree(a, b)) { sayTaken("Sorry, some nights in this range are already booked. Pick other dates, or:"); return; }
     quote();
   }
 

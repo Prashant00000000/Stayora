@@ -70,7 +70,7 @@ const payBooking = async (c, id) => c.post(`/bookings/${id}/pay/sandbox`, { meth
 before(async () => {
   await main();
   await mongoose.connection.dropDatabase();
-  await Promise.all([User.init(), Listing.init(), Booking.init(), Coupon.init(), Report.init(), Review.init()]);
+  await Promise.all([User.init(), Listing.init(), Booking.init(), Coupon.init(), Report.init(), Review.init(), require("../Models/bookingNight.js").init()]);
   await new Promise((resolve) => { server = app.listen(0, resolve); });
   base = "http://127.0.0.1:" + server.address().port;
 });
@@ -547,5 +547,51 @@ describe("help & support, bulk reply, announcements", () => {
     assert.ok((await (await anon.get("/hosting")).text()).includes("Honour every booking"));
     assert.ok((await (await guest.get(`/bookings/${bid}`)).text()).includes(`/support/new?booking=${bid}`));
     assert.equal(loc(await anon.get("/support")).startsWith("/login"), true);
+  });
+});
+
+describe("sold out: sorry message and similar places", () => {
+  const BookingNight = require("../Models/bookingNight.js");
+  let twin, far, full;
+  const fill = async (listing, from, n) => {
+    const rows = Array.from({ length: n }, (_, i) => ({ listing, night: pricing.addDays(pricing.todayIST(), from + i), blocked: true }));
+    await BookingNight.insertMany(rows, { ordered: false }).catch(() => {});   // pehle se booked raatein skip
+  };
+
+  it("shows 'all dates booked' with the next free night, and similar free places", async () => {
+    await BookingNight.deleteMany({ listing: lid, blocked: true });
+    twin = await Listing.create({ title: "Goa Twin Villa", description: "Another bright house in Goa", price: 2200, location: "Goa", country: "India", owner: hostU._id });
+    full = await Listing.create({ title: "Goa Packed Cottage", description: "Always busy cottage in Goa", price: 2100, location: "Goa", country: "India", owner: hostU._id });
+    far = await Listing.create({ title: "Shimla Hill Cabin", description: "Cabin in the hills of Shimla", price: 1900, location: "Shimla", country: "India", owner: hostU._id });
+    await fill(lid, 0, 31);
+    await fill(full._id, 0, 30);
+    const page = await (await guest2.get(`/listings/${lid}`)).text();
+    assert.match(page, /Sorry, all dates in the next 30 days are booked/);
+    assert.ok(page.includes(app.locals.fmtDate(pricing.addDays(pricing.todayIST(), 31))), "next free night shown");
+    assert.ok(page.includes('id="similar"') && page.includes("Similar places you can book now"));
+    assert.ok(page.includes("Goa Twin Villa"), "same city first");
+    assert.ok(!page.includes("Goa Packed Cottage"), "fully booked place is not suggested");
+    assert.ok(page.indexOf("Goa Twin Villa") < page.indexOf("Shimla Hill Cabin") || !page.includes("Shimla Hill Cabin"));
+  });
+
+  it("dates taken while reserving: sorry + places free on those exact dates", async () => {
+    // twin is free on day 5-8, far is busy on those days
+    await fill(far._id, 5, 3);
+    const r = await guest2.post(`/listings/${lid}/book`, { checkIn: day(5), checkOut: day(8), guests: "1" });
+    assert.equal(loc(r), `/listings/${lid}?checkIn=${day(5)}&checkOut=${day(8)}#similar`);
+    const page = await (await guest2.get(`/listings/${lid}?checkIn=${day(5)}&checkOut=${day(8)}`)).text();
+    assert.match(page, /Sorry, .* is already booked here/);
+    assert.match(page, /just booked by someone else/, "flash");
+    assert.ok(page.includes("Similar places free on your dates") && page.includes("Goa Twin Villa"));
+    assert.ok(!page.includes("Shimla Hill Cabin"), "busy on those dates");
+  });
+
+  it("free listing shows no sorry message, only 'you may like'", async () => {
+    await BookingNight.deleteMany({ listing: { $in: [lid, full._id, far._id] }, blocked: true });
+    const page = await (await anon.get(`/listings/${lid}`)).text();
+    assert.ok(!/Sorry, all dates/.test(page));
+    assert.ok(page.includes("Similar places you may like"));
+    assert.equal((await anon.get(`/listings/${lid}?checkIn=bad&checkOut=2020-01-01`)).status, 200, "bad dates ignored");
+    await Listing.deleteMany({ _id: { $in: [twin._id, full._id, far._id] } });
   });
 });

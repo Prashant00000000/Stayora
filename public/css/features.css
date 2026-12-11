@@ -216,3 +216,13 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .sn-dot { position:absolute; top:2px; left:30px; width:10px; height:10px; border-radius:50%; background:var(--sx-accent); border:2px solid #fff; }
 .duty-sum { cursor:pointer; }
 .duty-sum h3 { display:inline; }
+
+/* ---------- Sold out + similar stays ---------- */
+.so-box { display:flex; gap:12px; align-items:flex-start; background:#fff4e5; color:#7a4300; border:1px solid #f5d29a; border-radius:14px; padding:12px 14px; margin-bottom:16px; font-size:.92rem; }
+.so-box i { font-size:1.2rem; margin-top:2px; }
+.so-box b { display:block; margin-bottom:2px; }
+.so-box a { color:inherit; font-weight:700; text-decoration:underline; }
+.so-similar { margin:40px 0 10px; padding-top:28px; border-top:1px solid var(--sx-line); }
+.so-similar h2 { font-size:1.4rem; margin:0 0 4px; }
+.so-sub { color:var(--sx-mute); margin:0 0 14px; }
+.bw-msg a { font-weight:700; color:inherit; text-decoration:underline; }
