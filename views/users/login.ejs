@@ -7,11 +7,13 @@
 
     <p class="sa-err" id="saErr" role="alert" <%- (typeof error !== 'undefined' && error) ? '' : 'hidden' %>><%= (typeof error !== 'undefined' && error) ? error : '' %></p>
 
+    <%- include('../includes/oauth-buttons', { oaVerb: 'log in with your username or email' }) %>
+
     <form method="POST" action="/login" id="saForm" novalidate>
       <div class="sa-field">
-        <input type="text" id="saUser" name="username" placeholder=" " maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" required
+        <input type="text" id="saUser" name="username" placeholder=" " maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" required
                value="<%= (typeof values !== 'undefined' && values && values.username) || '' %>">
-        <label for="saUser">Username</label>
+        <label for="saUser">Username or email</label>
       </div>
 
       <div class="sa-field">
@@ -40,7 +42,7 @@
   });
   f.addEventListener("submit", function (e) {
     var msg = "";
-    if (!f.username.value.trim()) msg = "Enter your username";
+    if (!f.username.value.trim()) msg = "Enter your username or email";
     else if (!pass.value) msg = "Enter your password";
     if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
     btn.disabled = true; btn.textContent = "Logging in…";

@@ -3,15 +3,15 @@
   <div class="sa-card">
     <div class="sa-logo"><i class="fa-solid fa-house-chimney"></i> Stayora</div>
     <h1 class="sa-title">Choose a new password</h1>
-    <p class="sa-sub">At least 8 characters, with a letter and a number.</p>
+    <p class="sa-sub">Choose a strong password you don't use on any other site.</p>
     <p class="sa-err" role="alert" <%- error ? '' : 'hidden' %>><%= error || '' %></p>
     <form method="POST" action="/reset/<%= token %>" novalidate id="rsForm">
       <div class="sa-field">
-        <input type="password" id="rsPass" name="password" placeholder=" " maxlength="128" autocomplete="new-password" required>
+        <input type="password" id="rsPass" name="password" placeholder=" " maxlength="64" autocomplete="new-password" required data-pw-rules data-pw-confirm="#rsConf">
         <label for="rsPass">New password</label>
       </div>
       <div class="sa-field">
-        <input type="password" id="rsConf" name="confirm" placeholder=" " maxlength="128" autocomplete="new-password" required>
+        <input type="password" id="rsConf" name="confirm" placeholder=" " maxlength="64" autocomplete="new-password" required>
         <label for="rsConf">Confirm password</label>
       </div>
       <button type="submit" class="sa-btn" id="rsBtn">Update password</button>
@@ -20,8 +20,14 @@
 </div>
 <script>
 (function () {
-  var f = document.getElementById("rsForm"), b = document.getElementById("rsBtn");
-  f.addEventListener("submit", function () { b.disabled = true; b.textContent = "Updating…"; });
+  var f = document.getElementById("rsForm"), b = document.getElementById("rsBtn"), p = document.getElementById("rsPass"), c = document.getElementById("rsConf");
+  var err = f.parentNode.querySelector(".sa-err");
+  f.addEventListener("submit", function (e) {
+    var msg = p.pwCheck && !p.pwCheck() ? "Please meet all the password requirements below." : (p.value !== c.value ? "Passwords do not match" : "");
+    if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
+    b.disabled = true; b.textContent = "Updating…";
+  });
   window.addEventListener("pageshow", function () { b.disabled = false; b.textContent = "Update password"; });
 })();
 </script>
+<script src="<%= asset('/js/password.js') %>"></script>

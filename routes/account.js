@@ -7,6 +7,8 @@ const { sendMail, templates, smtpOn } = require("../utils/mailer.js");
 const { sendSms, normalizePhone, smsDevMode } = require("../utils/sms.js");
 const QRCode = require("qrcode");
 const totp = require("../utils/totp.js");
+const passwords = require("../utils/password.js");
+const authService = require("../services/auth.js");
 
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -95,11 +97,11 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const { error, value } = bodyOf(V.reset, req);
         if (error) return res.status(400).render("users/reset.ejs", { pageTitle: "Choose a new password", error: error.details[0].message, token: req.params.token });
 
-        await u.setPassword(value.password);          // naya salt + hash (pbkdf2)
-        u.resetHash = undefined; u.resetExpires = undefined;
-        u.passwordChangedAt = new Date();
-        u.attempts = 0;                               // lock khul gaya
-        await u.save();
+        const weak = await passwords.newPasswordError(value.password, { username: u.username, email: u.email });
+        if (weak) return res.status(400).render("users/reset.ejs", { pageTitle: "Choose a new password", error: weak, token: req.params.token });
+
+        await authService.setPassword(u._id, value.password);      // Argon2id, lock bhi khul gaya
+        await User.updateOne({ _id: u._id }, { $unset: { resetHash: 1, resetExpires: 1 } });   // link sirf ek baar
         setFlash(req, "success", "Password updated. Please log in with your new password.");
         res.redirect("/login");
     }));
@@ -128,14 +130,15 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
     router.post("/profile/password", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
         const { error, value } = bodyOf(V.changePassword, req);
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/profile#security"); }
-        const u = await User.findByUsername(req.user.username, true);   // true = hash/salt bhi load karo
-        try {
-            await u.changePassword(value.current, value.password);
-        } catch (e) {
-            setFlash(req, "error", e.name === "IncorrectPasswordError" ? "Your current password is not correct." : "Could not change the password. Please try again.");
+        // Google/GitHub account jiska abhi password nahi: pehli baar set karne ke liye purana password nahi chahiye
+        if (authService.hasPassword(req.user) && !value.current) { setFlash(req, "error", "Enter your current password"); return res.redirect("/profile#security"); }
+        if (authService.hasPassword(req.user) && !(await authService.checkPassword(req.user._id, value.current))) {
+            setFlash(req, "error", "Your current password is not correct.");
             return res.redirect("/profile#security");
         }
-        await User.updateOne({ _id: u._id }, { $set: { passwordChangedAt: new Date() } });
+        const weak = await passwords.newPasswordError(value.password, { username: req.user.username, email: req.user.email });
+        if (weak) { setFlash(req, "error", weak); return res.redirect("/profile#security"); }
+        await authService.setPassword(req.user._id, value.password);
         req.session.authAt = Date.now();   // ye session chalta rahe; baaki devices ke purane logins band ho jayenge
         setFlash(req, "success", "Password changed.");
         res.redirect("/profile#security");
@@ -240,14 +243,11 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const back = () => res.redirect("/profile#twofa");
         if (!req.user.totpEnabled) return back();
         const pw = req.body.password;
-        if (typeof pw !== "string" || !pw || pw.length > 128) { setFlash(req, "error", "Enter your password."); return back(); }
-        const u = await User.findByUsername(req.user.username, true);
-        const { user: okUser, error: pwErr } = await u.authenticate(pw);
-        if (!okUser) {
-            const name = pwErr && pwErr.name;
-            setFlash(req, "error", name === "AttemptTooSoonError" ? "Too many tries. Please wait a few seconds and try again."
-                : name === "TooManyAttemptsError" ? "Your account is locked after too many wrong passwords. Use \"Forgot password\" to unlock it." : "Your password is not correct.");
-            return back();
+        const u = req.user;
+        // Password wala account: password bhi chahiye. (Sirf Google/GitHub wala account: sirf code.)
+        if (authService.hasPassword(u)) {
+            if (typeof pw !== "string" || !pw || pw.length > 128) { setFlash(req, "error", "Enter your password."); return back(); }
+            if (!(await authService.checkPassword(u._id, pw))) { setFlash(req, "error", "Your password is not correct."); return back(); }
         }
         const r = await checkSecondFactor(u._id, req.body.code);
         if (!r) { setFlash(req, "error", "That code didn't work."); return back(); }

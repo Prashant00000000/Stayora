@@ -17,23 +17,20 @@ module.exports.signupSchema = Joi.object({
             "string.max": "Email is too long",
             "any.required": "Please enter your email"
         }),
-    password: Joi.string().min(8).max(128)
-        .pattern(/[A-Za-z]/, { name: "letter" })
-        .pattern(/[0-9]/, { name: "number" })
-        .required()
+    // Only the type and size here. The strength rules (utils/password.js) are checked in the route, with the username and email.
+    password: Joi.string().max(128).required()
         .messages({
             "string.base": "Password must be text",
             "string.empty": "Please choose a password",
-            "string.min": "Password must be at least 8 characters",
             "string.max": "Password can be at most 128 characters",
-            "string.pattern.name": "Password must include at least one letter and one number",
             "any.required": "Please choose a password"
         })
 }).required();
 
 module.exports.loginSchema = Joi.object({
-    username: Joi.string().trim().min(1).max(30).required()
-        .messages({ "string.base": "Enter your username", "string.empty": "Enter your username", "any.required": "Enter your username" }),
+    // Username or email
+    username: Joi.string().trim().min(1).max(254).required()
+        .messages({ "string.base": "Enter your username or email", "string.empty": "Enter your username or email", "any.required": "Enter your username or email" }),
     password: Joi.string().min(1).max(128).required()
         .messages({ "string.base": "Enter your password", "string.empty": "Enter your password", "any.required": "Enter your password" })
 }).required();

@@ -38,7 +38,7 @@ it("on Vercel without TRUST_PROXY, signup sets a secure session cookie and the l
   const r = await fetch(base + "/signup", {
     method: "POST", redirect: "manual",
     headers: { ...proxied, "content-type": "application/x-www-form-urlencoded" },
-    body: "username=vercelusr&email=vercel@example.com&password=Passw0rd123"
+    body: "username=vercelusr&email=vercel@example.com&password=Blue-Train-7pm!"
   });
   assert.equal(r.status, 302);
   const cookie = r.headers.get("set-cookie");

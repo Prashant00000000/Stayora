@@ -1,9 +1,22 @@
 const mongoose = require("mongoose");
 const { Schema } = mongoose;
-const plm = require("passport-local-mongoose");
-const passportLocalMongoose = plm.default || plm;
 
 const userSchema = new Schema({
+    // Login name (always lowercase). Old accounts got it from passport-local-mongoose, same rules.
+    username: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 30 },
+
+    // ----- Password (utils/password.js): Argon2id + pepper. Never stored as plain text. -----
+    passwordHash: { type: String, select: false },
+    hash: { type: String, select: false },                    // old PBKDF2 hash (passport-local-mongoose), removed at next login
+    salt: { type: String, select: false },
+    passwordSet: { type: Boolean },                           // false = Google/GitHub account with no password yet (old accounts: unset = has one)
+    failedLogins: { type: Number, default: 0, select: false },
+    lockUntil: { type: Date, select: false },                 // wrong passwords: locked until this time (grows each time)
+
+    // ----- Sign in with Google / GitHub (only the provider's account id is kept) -----
+    googleId: { type: String, unique: true, sparse: true },
+    githubId: { type: String, unique: true, sparse: true },
+
     email: {
         type: String,
         required: [true, "Email is required"],
@@ -71,16 +84,5 @@ const userSchema = new Schema({
     priceAlerts: { type: Boolean, default: true }             // wishlist ki listing sasti ho to email
 });
 
-// username, password hash aur salt ye plugin khud handle karta hai (pbkdf2, salted).
-// limitAttempts: galat password bar bar daalne par login dheema hota hai aur 15 galtiyon ke baad account lock
-// (password reset karne se unlock ho jata hai).
-userSchema.plugin(passportLocalMongoose, {
-    usernameLowerCase: true,
-    limitAttempts: true,
-    maxAttempts: 15,
-    errorMessages: {
-        UserExistsError: "That username is already taken"
-    }
-});
 
 module.exports = mongoose.models.User || mongoose.model("User", userSchema);

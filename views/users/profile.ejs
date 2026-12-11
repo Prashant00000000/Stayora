@@ -78,15 +78,41 @@
         </form>
       </section>
 
+      <!-- Google / GitHub -->
+      <% if (typeof oauthProviders !== 'undefined' && oauthProviders.length) { %>
+      <section class="ap-card" id="connected">
+        <h3>Connected accounts</h3>
+        <p class="ap-mute">Log in with one click. We only receive your name and verified email, never your password.</p>
+        <ul class="oa-connected">
+          <% oauthProviders.forEach(p => { const on = !!u[p.key + 'Id']; %>
+            <li>
+              <span><i class="fa-brands fa-<%= p.key %>" aria-hidden="true"></i> <%= p.name %>
+                <% if (on) { %><span class="chip ok">Connected</span><% } %></span>
+              <% if (on) { %>
+                <form method="POST" action="/profile/connected/<%= p.key %>/remove"><button class="sx-btn sx-btn-ghost" type="submit">Remove</button></form>
+              <% } else { %>
+                <a class="sx-btn sx-btn-ghost" href="/auth/<%= p.key %>">Connect</a>
+              <% } %>
+            </li>
+          <% }) %>
+        </ul>
+      </section>
+      <% } %>
+
       <!-- Security -->
       <section class="ap-card" id="security">
-        <h3>Change password</h3>
+        <% const hasPw = u.passwordSet !== false; %>
+        <h3><%= hasPw ? 'Change password' : 'Set a password' %></h3>
+        <% if (!hasPw) { %><p class="ap-mute">You sign in with Google or GitHub. Set a password if you also want to log in with your username or email.</p><% } %>
         <form method="POST" action="/profile/password" class="ap-form">
-          <label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label>
-          <label>New password<input type="password" name="password" autocomplete="new-password" maxlength="128" required></label>
-          <label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" maxlength="128" required></label>
-          <button class="sx-btn" type="submit">Update password</button>
+          <% if (hasPw) { %><label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label><% } %>
+          <label>New password<input type="password" name="password" id="pfNewPw" autocomplete="new-password" maxlength="64" required
+                 data-pw-rules data-pw-confirm="#pfConfPw" data-pw-user="#pfUserName" data-pw-email="#pfUserEmail"></label>
+          <label>Confirm new password<input type="password" name="confirm" id="pfConfPw" autocomplete="new-password" maxlength="64" required></label>
+          <input type="hidden" id="pfUserName" value="<%= u.username %>"><input type="hidden" id="pfUserEmail" value="<%= u.email %>">
+          <button class="sx-btn" type="submit"><%= hasPw ? 'Update password' : 'Set password' %></button>
         </form>
+        <script src="<%= asset('/js/password.js') %>" defer></script>
       </section>
 
       <!-- 2-step verification -->
@@ -96,7 +122,7 @@
           <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> On. You need a code from your authenticator app when you log in.</p>
           <details class="pf-more"><summary class="sx-link-btn">Turn off</summary>
             <form method="POST" action="/account/2fa/disable" class="ap-form">
-              <label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+              <% if (u.passwordSet !== false) { %><label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
               <label>Code from the app (or a backup code)<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required></label>
               <button class="sx-btn sx-btn-ghost" type="submit">Turn off 2-step verification</button>
             </form>

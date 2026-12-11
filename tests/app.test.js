@@ -117,26 +117,24 @@ describe("authentication", () => {
   });
   it("signs up, logs out, logs in; rejects wrong password; blocks duplicates", async () => {
     const c = client();
-    let r = await c.post("/signup", { username: "alice", email: "alice@example.com", password: "Passw0rd123" });
+    let r = await c.post("/signup", { username: "alice", email: "alice@example.com", password: "Blue-Train-7pm!" });
     assert.equal(r.status, 302);
-    // hash/salt passport-local-mongoose mein select:false hain (normal query mein kabhi nahi aate), isliye maang ke padho
-    const u = await User.findOne({ username: "alice" }).select("+hash +salt");
-    assert.ok(u && u.hash && u.salt && u.hash !== "Passw0rd123", "password must be hashed");
+    // passwordHash select:false hai (normal query mein kabhi nahi aata), isliye maang ke padho
+    const u = await User.findOne({ username: "alice" }).select("+passwordHash +hash +salt");
+    assert.match(u.passwordHash, /^(argon2id|scrypt)\$\d\$/, "password must be stored as an Argon2id (or scrypt) hash");
+    assert.ok(!u.passwordHash.includes("Blue-Train-7pm!") && !u.hash && !u.salt);
     await markVerified("alice");
     r = await c.post("/logout", {});
     assert.equal(r.status, 302);
     r = await c.post("/login", { username: "alice", password: "wrong-password1" });
     assert.equal(r.status, 401);
-    // Galat password ke baad plugin (limitAttempts) agli koshish thodi der roakta hai (~25ms pehli galti par).
-    // Turant dobara login karne par sahi password bhi 401 deta hai, isliye thoda ruko.
-    await new Promise((res) => setTimeout(res, 100));
-    r = await c.post("/login", { username: "alice", password: "Passw0rd123" });
+    r = await c.post("/login", { username: "alice", password: "Blue-Train-7pm!" });
     assert.equal(r.status, 302);
-    r = await client().post("/signup", { username: "alice", email: "other@example.com", password: "Passw0rd123" });
+    r = await client().post("/signup", { username: "alice", email: "other@example.com", password: "Blue-Train-7pm!" });
     assert.equal(r.status, 409);
   });
   it("blocks cross-site POST requests", async () => {
-    const r = await client().post("/login", { username: "alice", password: "Passw0rd123" }, { origin: "https://evil.example" });
+    const r = await client().post("/login", { username: "alice", password: "Blue-Train-7pm!" }, { origin: "https://evil.example" });
     assert.equal(r.status, 403);
   });
   it("logged-out user is sent to login for protected pages", async () => {
@@ -146,18 +144,18 @@ describe("authentication", () => {
   });
   it("changing the password logs out the user's other sessions, but not the current one", async () => {
     const laptop = client(), phone = client();
-    await laptop.post("/signup", { username: "dave", email: "dave@example.com", password: "Passw0rd123" });
-    await phone.post("/login", { username: "dave", password: "Passw0rd123" });
+    await laptop.post("/signup", { username: "dave", email: "dave@example.com", password: "Blue-Train-7pm!" });
+    await phone.post("/login", { username: "dave", password: "Blue-Train-7pm!" });
     assert.equal((await phone.get("/profile")).status, 200);
 
-    const r = await laptop.post("/profile/password", { current: "Passw0rd123", password: "NewPassw0rd456", confirm: "NewPassw0rd456" });
+    const r = await laptop.post("/profile/password", { current: "Blue-Train-7pm!", password: "Green-Boat-9am!", confirm: "Green-Boat-9am!" });
     assert.equal(r.status, 302);
     assert.equal((await laptop.get("/profile")).status, 200, "the session that changed the password stays logged in");
 
     const old = await phone.get("/profile");
     assert.equal(old.status, 302, "the other session must be logged out");
     assert.equal(loc(old), "/login");
-    assert.equal((await phone.post("/login", { username: "dave", password: "NewPassw0rd456" })).status, 302);
+    assert.equal((await phone.post("/login", { username: "dave", password: "Green-Boat-9am!" })).status, 302);
     assert.equal((await phone.get("/profile")).status, 200, "logging in again with the new password works");
   });
 });
@@ -167,8 +165,8 @@ describe("listings, ownership, reviews, cascade delete", () => {
   let lid, bobReviewId;
 
   it("owner creates a listing", async () => {
-    await alice.post("/login", { username: "alice", password: "Passw0rd123" });
-    await bob.post("/signup", { username: "bob", email: "bob@example.com", password: "Passw0rd123" });
+    await alice.post("/login", { username: "alice", password: "Blue-Train-7pm!" });
+    await bob.post("/signup", { username: "bob", email: "bob@example.com", password: "Blue-Train-7pm!" });
     await markVerified("bob");
     const r = await alice.post("/listings", {
       "listing[title]": "Sea Villa", "listing[description]": "Nice view of the sea",
@@ -215,7 +213,7 @@ describe("listings, ownership, reviews, cascade delete", () => {
   it("review text is escaped (no XSS)", async () => {
     // Owner (alice) apni listing review nahi kar sakti, isliye teesra user. Review sach mein save hona chahiye,
     // warna script page par dikhega hi nahi aur test bina kuch check kiye pass ho jayega.
-    await carol.post("/signup", { username: "carol", email: "carol@example.com", password: "Passw0rd123" });
+    await carol.post("/signup", { username: "carol", email: "carol@example.com", password: "Blue-Train-7pm!" });
     await giveCompletedStay("carol", lid);
     const r = await carol.post(`/listings/${lid}/reviews`, { "review[rating]": "3", "review[comment]": "<script>alert(1)</script> hello there" });
     assert.equal(r.status, 302);
@@ -271,8 +269,8 @@ describe("search, photos and wishlist", () => {
   let lid, photo;
 
   it("creates a listing with a photo, category and amenities", async () => {
-    await owner.post("/signup", { username: "host1", email: "host1@example.com", password: "Passw0rd123" });
-    await guest.post("/signup", { username: "guest1", email: "guest1@example.com", password: "Passw0rd123" });
+    await owner.post("/signup", { username: "host1", email: "host1@example.com", password: "Blue-Train-7pm!" });
+    await guest.post("/signup", { username: "guest1", email: "guest1@example.com", password: "Blue-Train-7pm!" });
     await markVerified("host1", "guest1");
     const f = fields();
     f.append("listing[amenities][]", "wifi");
@@ -359,9 +357,9 @@ describe("suspended hosts, wishlist double-click, unowned listings", () => {
   const listingData = { title: "Quiet Pine Cabin", description: "A small cabin among the pines", price: 2500, location: "Shimla", country: "India", guests: 2 };
 
   it("a suspended host's listing is hidden and can't be booked; unsuspending brings it back", async () => {
-    await admin.post("/signup", { username: "admin1", email: "admin1@example.com", password: "Passw0rd123" });
-    await host.post("/signup", { username: "host2", email: "host2@example.com", password: "Passw0rd123" });
-    await guest.post("/signup", { username: "guest2", email: "guest2@example.com", password: "Passw0rd123" });
+    await admin.post("/signup", { username: "admin1", email: "admin1@example.com", password: "Blue-Train-7pm!" });
+    await host.post("/signup", { username: "host2", email: "host2@example.com", password: "Blue-Train-7pm!" });
+    await guest.post("/signup", { username: "guest2", email: "guest2@example.com", password: "Blue-Train-7pm!" });
     await markVerified("admin1", "host2", "guest2");
     await User.updateOne({ username: "admin1" }, { role: "admin" });
     hostId = (await User.findOne({ username: "host2" }))._id;
@@ -446,8 +444,8 @@ describe("earnings after cancellations", () => {
   const gmvOf = async () => { const h = await (await admin.get("/admin")).text(); return { gmv: money(h, /GMV \/ fees<\/span><b>₹([\d,]+)<\/b>/), fees: money(h, /<small>fees ₹([\d,]+)<\/small>/) }; };
 
   it("host earnings and admin GMV include money kept from late guest cancellations, and nothing refunded", async () => {
-    await host.post("/signup", { username: "host3", email: "host3@example.com", password: "Passw0rd123" });
-    await admin.post("/signup", { username: "admin3", email: "admin3@example.com", password: "Passw0rd123" });
+    await host.post("/signup", { username: "host3", email: "host3@example.com", password: "Blue-Train-7pm!" });
+    await admin.post("/signup", { username: "admin3", email: "admin3@example.com", password: "Blue-Train-7pm!" });
     await markVerified("host3", "admin3");
     await User.updateOne({ username: "admin3" }, { role: "admin" });
     const h = await User.findOne({ username: "host3" });
@@ -484,7 +482,7 @@ describe("booking widget, JSON errors, help pages", () => {
   const data = { description: "A bright flat near the beach", price: 3000, location: "Goa", country: "India", guests: 2 };
 
   before(async () => {
-    await guest.post("/signup", { username: "fresh1", email: "fresh1@example.com", password: "Passw0rd123" });
+    await guest.post("/signup", { username: "fresh1", email: "fresh1@example.com", password: "Blue-Train-7pm!" });
     await User.create({ username: "hostw", email: "hostw@example.com", emailVerified: true });
     const hostId = (await User.findOne({ username: "hostw" }))._id;
     lid = String((await Listing.create({ ...data, title: "Widget Beach Flat", owner: hostId }))._id);

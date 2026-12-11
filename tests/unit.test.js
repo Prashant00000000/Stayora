@@ -401,3 +401,77 @@ describe("call queue estimate", () => {
     assert.equal(q.hoursText(), "10 AM to 7 PM (IST), every day");
   });
 });
+
+describe("passwords: Argon2id, pepper, old PBKDF2 accounts, strength rules", () => {
+  const PW = require("../utils/password.js");
+  const crypto = require("crypto");
+
+  it("hashes with Argon2id and a random salt; the right password passes, a wrong one fails", async () => {
+    delete process.env.PASSWORD_PEPPER;
+    const h1 = await PW.hashPassword("Blue-Train-7pm!"), h2 = await PW.hashPassword("Blue-Train-7pm!");
+    assert.match(h1, PW.hasArgon2 ? /^argon2id\$0\$m=19456,t=2,p=1\$/ : /^scrypt\$0\$/);
+    assert.notEqual(h1, h2, "same password, different salt, different hash");
+    assert.ok(!h1.includes("Blue-Train"));
+    assert.deepEqual(await PW.verifyPassword("Blue-Train-7pm!", { passwordHash: h1 }), { ok: true, rehash: false });
+    assert.equal((await PW.verifyPassword("blue-train-7pm!", { passwordHash: h1 })).ok, false);
+    assert.equal((await PW.verifyPassword("", { passwordHash: h1 })).ok, false);
+    assert.equal((await PW.verifyPassword("x".repeat(129), { passwordHash: h1 })).ok, false);
+  });
+
+  it("with a pepper set: old unpeppered hashes still work and ask to be upgraded; the pepper is required to verify", async () => {
+    delete process.env.PASSWORD_PEPPER;
+    const plain = await PW.hashPassword("Blue-Train-7pm!");
+    process.env.PASSWORD_PEPPER = "a-long-test-pepper-value-123456";
+    try {
+      assert.deepEqual(await PW.verifyPassword("Blue-Train-7pm!", { passwordHash: plain }), { ok: true, rehash: true });
+      const peppered = await PW.hashPassword("Blue-Train-7pm!");
+      assert.match(peppered, /^\w+\$1\$/);
+      assert.deepEqual(await PW.verifyPassword("Blue-Train-7pm!", { passwordHash: peppered }), { ok: true, rehash: false });
+      process.env.PASSWORD_PEPPER = "a-different-pepper-value-9999999";
+      assert.equal((await PW.verifyPassword("Blue-Train-7pm!", { passwordHash: peppered })).ok, false, "a stolen hash is useless without the right pepper");
+    } finally { delete process.env.PASSWORD_PEPPER; }
+  });
+
+  it("an old passport-local-mongoose account (PBKDF2) is accepted once and flagged for an Argon2id upgrade", async () => {
+    const salt = crypto.randomBytes(32).toString("hex");
+    const hash = crypto.pbkdf2Sync("Old-Pass-1234!", salt, 25000, 512, "sha256").toString("hex");
+    assert.deepEqual(await PW.verifyPassword("Old-Pass-1234!", { hash, salt }), { ok: true, rehash: true });
+    assert.equal((await PW.verifyPassword("Old-Pass-1235!", { hash, salt })).ok, false);
+    assert.equal((await PW.verifyPassword("anything", {})).ok, false, "no password set (Google/GitHub account)");
+  });
+
+  it("strength rules: length, upper, lower, number, symbol, no edge spaces, nothing personal or common", () => {
+    const e = (p, who) => PW.policyError(p, who);
+    assert.equal(e("Blue-Train-7pm!"), null);
+    assert.match(e("Sh0rt!"), /10 to 64 characters/);
+    assert.match(e("A1!" + "a".repeat(62)), /10 to 64 characters/);
+    assert.match(e("blue-train-7pm!"), /uppercase/);
+    assert.match(e("BLUE-TRAIN-7PM!"), /lowercase/);
+    assert.match(e("Blue-Train-pm!"), /number/);
+    assert.match(e("BlueTrain7pmXY"), /symbol/);
+    assert.match(e(" Blue-Train-7pm!"), /spaces/);
+    assert.match(e("Rahul-Home-2026!", { username: "rahul" }), /username or email/);
+    assert.match(e("Xpriya.k-2026!", { email: "priya.k@gmail.com" }), /username or email/);
+    assert.match(e("Aaaaa-Train-7pm!"), /repeat/);
+    assert.match(e("Password123!"), /too easy/);
+    assert.equal(PW.RULES.length, 6);
+  });
+
+  it("breached-password check: sends only 5 hash characters, blocks a listed password, fails open when the service is down", async () => {
+    const realFetch = global.fetch, sent = [];
+    const sha1 = crypto.createHash("sha1").update("Blue-Train-7pm!").digest("hex").toUpperCase();
+    try {
+      global.fetch = async (url) => { sent.push(String(url)); return { ok: true, text: async () => "0000000000000000000000000000000000A:0\r\n" + sha1.slice(5) + ":42" }; };
+      assert.equal(await PW.isBreached("Blue-Train-7pm!"), true);
+      assert.equal(sent[0], "https://api.pwnedpasswords.com/range/" + sha1.slice(0, 5), "only the first 5 characters leave the server");
+      assert.match(await PW.newPasswordError("Blue-Train-7pm!", {}), /data breach/);
+      global.fetch = async () => ({ ok: true, text: async () => "0000000000000000000000000000000000A:3" });
+      assert.equal(await PW.isBreached("Blue-Train-7pm!"), false);
+      global.fetch = async () => { throw new Error("offline"); };
+      assert.equal(await PW.isBreached("Blue-Train-7pm!"), false, "service down: allow");
+      process.env.HIBP_OFF = "true";
+      global.fetch = async () => { throw new Error("must not be called"); };
+      assert.equal(await PW.isBreached("Blue-Train-7pm!"), false);
+    } finally { global.fetch = realFetch; delete process.env.HIBP_OFF; }
+  });
+});
