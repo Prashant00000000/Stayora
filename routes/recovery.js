@@ -18,20 +18,24 @@ function makeCode() {
     return s.slice(0, 4) + "-" + s.slice(4, 8) + "-" + s.slice(8);     // 12 chars, about 59 bits of randomness
 }
 
-module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, safePath }) {
+module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, makeLimiter, safePath }) {
     const router = express.Router();
+    // Own limits, so using these does not eat into the login form's 10 tries. Passkey answers are signed by the
+    // device and can't be guessed, so they can be a bit looser. (Recovery codes CAN be guessed: they keep authLimiter.)
+    const accountLimiter = makeLimiter(30, 15 * 60 * 1000);
+    const pkLoginLimiter = makeLimiter(40, 15 * 60 * 1000);
     const json = express.json({ limit: "64kb" });
     const strongRecently = (req) => req.session && req.session.strongAuthAt && Date.now() - req.session.strongAuthAt < STRONG_AUTH_MS;
 
     // ---------- Passkeys on the profile ----------
-    router.post("/account/passkeys/options", isLoggedIn, authLimiter, json, wrapAsync(async (req, res) => {
+    router.post("/account/passkeys/options", isLoggedIn, accountLimiter, json, wrapAsync(async (req, res) => {
         const { options, count } = await passkeys.registrationOptions(req, req.user);
         if (count >= passkeys.MAX_PER_USER) return res.status(400).json({ ok: false, message: `You can have up to ${passkeys.MAX_PER_USER} passkeys. Remove one first.` });
         req.session.pkReg = { challenge: options.challenge, at: Date.now() };
         res.json({ ok: true, options });
     }));
 
-    router.post("/account/passkeys", isLoggedIn, authLimiter, json, wrapAsync(async (req, res) => {
+    router.post("/account/passkeys", isLoggedIn, accountLimiter, json, wrapAsync(async (req, res) => {
         const c = req.session.pkReg;
         delete req.session.pkReg;
         if (!passkeys.fresh(c)) return res.status(400).json({ ok: false, message: "That took too long. Please try again." });
@@ -51,13 +55,13 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
     }));
 
     // ---------- Log in with a passkey (login page and "forgot password") ----------
-    router.post("/login/passkey/options", authLimiter, json, wrapAsync(async (req, res) => {
+    router.post("/login/passkey/options", pkLoginLimiter, json, wrapAsync(async (req, res) => {
         const options = await passkeys.authenticationOptions(req);
         req.session.pkAuth = { challenge: options.challenge, at: Date.now(), reset: !!(req.body && req.body.reset), returnTo: req.session.returnTo || null };
         res.json({ ok: true, options });
     }));
 
-    router.post("/login/passkey", authLimiter, json, wrapAsync(async (req, res, next) => {
+    router.post("/login/passkey", pkLoginLimiter, json, wrapAsync(async (req, res, next) => {
         const c = req.session.pkAuth;
         delete req.session.pkAuth;
         if (!passkeys.fresh(c)) return res.status(400).json({ ok: false, message: "That took too long. Please try again." });
@@ -83,7 +87,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
 
     // ---------- Recovery codes ----------
     // Make (or remake) 10 codes. Shown once; only their hashes are kept. Needs the password, or a passkey login just now.
-    router.post("/account/recovery-codes", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
+    router.post("/account/recovery-codes", isLoggedIn, accountLimiter, wrapAsync(async (req, res) => {
         if (authService.hasPassword(req.user) && !strongRecently(req)) {
             const pw = typeof req.body.password === "string" ? req.body.password : "";
             if (!pw || !(await authService.checkPassword(req.user._id, pw))) {
