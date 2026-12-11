@@ -40,10 +40,31 @@
   function showError(btn, msg) {
     var box = btn.closest("[data-pk-only]") || btn.parentNode;
     var err = box.querySelector("[data-pk-error]");
-    if (err) { err.textContent = msg; err.hidden = !msg; }
+    if (!err) return;
+    err.textContent = (msg && msg.text) || msg || "";
+    // Galat address par khuli site: sahi site ka link bhi do
+    if (msg && msg.link) {
+      var a = document.createElement("a");
+      a.href = msg.link; a.textContent = msg.linkText; a.style.fontWeight = "600";
+      err.appendChild(document.createTextNode(" ")); err.appendChild(a);
+    }
+    err.hidden = !err.textContent;
+  }
+  // Passkey sirf usi site par chalta hai jiske liye bana hai (jaise stayora-two.vercel.app).
+  // Site kisi aur address par khuli ho (Vercel ka deployment link, localhost) to browser ka angrezi technical error
+  // dikhane ke bajaye pehle hi saaf batao.
+  function checkSite(rpId) {
+    var h = location.hostname;
+    if (!rpId || h === rpId || h.slice(-(rpId.length + 1)) === "." + rpId) return;
+    var e = new Error("wrong site");
+    e.site = "https://" + rpId + location.pathname + location.search;
+    e.rpId = rpId;
+    throw e;
   }
   // The user closed the fingerprint/face prompt: not really an error
   function niceError(e) {
+    if (e && e.site) return { text: "Passkeys only work on the main Stayora site. You opened a different address (" + location.hostname + ").", link: e.site, linkText: "Open " + e.rpId };
+    if (e && e.name === "SecurityError") return "Passkeys don't work on this address. Open the main Stayora site and try again.";
     if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) return "Cancelled. Try again when you're ready.";
     if (e && e.name === "InvalidStateError") return "This device already has a passkey for your account.";
     return (e && e.message) || "That didn't work. Please try again.";
@@ -61,6 +82,7 @@
       post("/account/passkeys/options").then(function (r) {
         if (!r.ok) throw new Error(r.message);
         var o = r.options;
+        checkSite(o.rp && o.rp.id);
         o.challenge = toBuf(o.challenge);
         o.user.id = toBuf(o.user.id);
         (o.excludeCredentials || []).forEach(function (c) { c.id = toBuf(c.id); });
@@ -92,6 +114,7 @@
       post("/login/passkey/options", { reset: btn.getAttribute("data-pk-reset") === "1" }).then(function (r) {
         if (!r.ok) throw new Error(r.message);
         var o = r.options;
+        checkSite(o.rpId);
         o.challenge = toBuf(o.challenge);
         (o.allowCredentials || []).forEach(function (c) { c.id = toBuf(c.id); });
         return navigator.credentials.get({ publicKey: o });
