@@ -102,7 +102,7 @@
       <p class="ix-maphint" id="ixHint" hidden><%= t('Move the map to see stays here.') %></p>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="/js/mapsearch.js" defer></script>
+    <script src="<%= asset('/js/mapsearch.js') %>" defer></script>
   <% } %>
 
   <% if (_list.length) { %>

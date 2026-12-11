@@ -595,3 +595,15 @@ describe("sold out: sorry message and similar places", () => {
     await Listing.deleteMany({ _id: { $in: [twin._id, full._id, far._id] } });
   });
 });
+
+describe("versioned CSS / JS links", () => {
+  it("pages link CSS and JS with a content version that loads", async () => {
+    const page = await (await anon.get(`/listings/${lid}`)).text();
+    const links = [...page.matchAll(/(?:href|src)="(\/(?:css|js)\/[^"]+)"/g)].map(m => m[1]);
+    assert.ok(links.length >= 5);
+    for (const l of links) {
+      assert.match(l, /\?v=[0-9a-f]{10}$/, l);
+      assert.equal((await anon.get(l)).status, 200, l);
+    }
+  });
+});
