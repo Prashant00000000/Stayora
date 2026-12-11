@@ -691,18 +691,26 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
         const st = pricing.validateStay(req.query.checkIn, req.query.checkOut);
         if (!st.error) wanted = { checkIn: req.query.checkIn, checkOut: req.query.checkOut, nights: pricing.enumerateNights(st.checkIn, st.nights) };
     }
-    const sold = bookable ? await alternatives.soldOutInfo(listing._id) : { soldOut: false };
-    const wantedTaken = !!(bookable && wanted && !(await bookingService.nightsFree(listing._id, wanted.nights)));
-    const similarStays = await alternatives.similar({ listing, fetchCards, nights: wantedTaken ? wanted.nights : null, limit: 4 }).catch(() => []);
+    // Reviews ke saath hi chalta hai (alag se intezaar nahi)
+    const altWork = (async () => {
+        const [sold, wantedFree] = await Promise.all([
+            bookable ? alternatives.soldOutInfo(listing._id) : { soldOut: false },
+            (bookable && wanted) ? bookingService.nightsFree(listing._id, wanted.nights) : true
+        ]);
+        const wantedTaken = !wantedFree;
+        const similarStays = await alternatives.similar({ listing, fetchCards, nights: wantedTaken ? wanted.nights : null, limit: 4 }).catch(() => []);
+        return { sold, wantedTaken, similarStays };
+    })();
 
-    const [reviews, grouped, alreadyReviewed, hasStay] = await Promise.all([
+    const [reviews, grouped, alreadyReviewed, hasStay, { sold, wantedTaken, similarStays }] = await Promise.all([
         Review.find({ _id: { $in: reviewIds } }).sort({ createdAt: -1 }).limit(limit).lean(),
         Review.aggregate([
             { $match: { _id: { $in: reviewIds } } },
             { $group: { _id: "$rating", count: { $sum: 1 } } }
         ]),
         uid ? Review.exists({ _id: { $in: reviewIds }, author: uid }) : Promise.resolve(null),
-        uid ? hasCompletedStay(uid, listing._id) : Promise.resolve(false)
+        uid ? hasCompletedStay(uid, listing._id) : Promise.resolve(false),
+        altWork
     ]);
     const isOwner = !!(uid && listing.owner && String(listing.owner._id || listing.owner) === String(uid));
     // Review control: apni listing par review nahi, aur (REVIEW_POLICY=stay) sirf wahi jo wahan ruka ho
