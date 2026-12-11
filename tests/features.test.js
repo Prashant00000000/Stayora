@@ -657,3 +657,70 @@ describe("smart help bot, call request, WhatsApp", () => {
     finally { app.locals.SUPPORT_WHATSAPP = null; }
   });
 });
+
+describe("call alerts, queue, busy mode, call outcomes", () => {
+  const SupportTicket = require("../Models/supportTicket.js");
+  const NotifyState = require("../Models/notifyState.js");
+  const alerts = require("../services/adminAlerts.js");
+
+  it("a call request alerts the admin with name, number, language and place in line", async () => {
+    await SupportTicket.deleteMany({ category: "callback" });
+    await NotifyState.deleteMany({});
+    alerts.outbox.length = 0;
+    const r = await guest.post("/support/callback", { lang: "hi", phone: "9876500011", note: "refund nahi aaya" });
+    const t = await SupportTicket.findOne({ user: guestU._id, category: "callback" });
+    assert.equal(loc(r), `/support/${t._id}`);
+    const a = alerts.outbox[0];
+    assert.match(a, /Call request \(Hindi\)/); assert.match(a, /#1 in line/);
+    assert.match(a, /\+919876500011/); assert.match(a, /fguest/); assert.match(a, /refund nahi aaya/);
+    const page = await (await guest.get(`/support/${t._id}`)).text();
+    assert.match(page, /You are #1 in the call queue/);
+    assert.match(page, /We expect to call you (today|tomorrow|on )/);
+  });
+
+  it("a flood of requests sends 5 alerts, one 'many requests' alert, then stays quiet", async () => {
+    await NotifyState.deleteMany({});
+    const t0 = new Date("2026-12-11T06:00:00Z");
+    const modes = [];
+    for (let i = 0; i < 9; i++) modes.push((await alerts.gate("flood", new Date(t0.getTime() + i * 1000))).mode);
+    assert.deepEqual(modes, ["single", "single", "single", "single", "single", "surge", "quiet", "quiet", "quiet"]);
+    const next = await alerts.gate("flood", new Date(t0.getTime() + alerts.WINDOW_MS + 5000));
+    assert.equal(next.mode, "single"); assert.equal(next.missed, 4, "tells how many came in while paused");
+  });
+
+  it("busy mode warns users when many people are waiting", async () => {
+    process.env.CALL_BUSY_AT = "1";
+    try { assert.match(await (await guest2.get("/support")).text(), /We are getting a lot of calls right now \(1 person waiting\)/); }
+    finally { delete process.env.CALL_BUSY_AT; }
+    assert.ok(!(await (await guest2.get("/support")).text()).includes("a lot of calls"));
+  });
+
+  it("admin marks 'couldn't reach' and 'called'; the user sees it; next in line opens", async () => {
+    await guest2.post("/support/callback", { lang: "en", phone: "9876500022" });
+    const [first, second] = await SupportTicket.find({ category: "callback", status: "open" }).sort({ _id: 1 });
+    let r = await admin.post(`/admin/support/${first._id}/called`, { outcome: "no_answer" });
+    assert.equal(loc(r), `/admin/support/${second._id}`, "jumps to the next person in line");
+    let t = await SupportTicket.findById(first._id);
+    assert.equal(t.status, "answered"); assert.equal(t.unreadUser, true); assert.match(t.messages.at(-1).body, /couldn't reach you/);
+    r = await admin.post(`/admin/support/${second._id}/called`, { outcome: "reached", note: "Explained the refund timeline." });
+    t = await SupportTicket.findById(second._id);
+    assert.equal(t.status, "resolved"); assert.match(t.messages.at(-1).body, /We called you on .*Explained the refund timeline/s);
+    assert.equal((await guest.post(`/admin/support/${first._id}/called`, { outcome: "reached" })).status, 403);
+    assert.equal(loc(await admin.post("/admin/support/test-alert", {})), "/admin/support", "no Telegram set: explains instead of failing");
+  });
+
+  it("bulk reply can also close every waiting call request", async () => {
+    await guest.post("/support/callback", { lang: "hi", phone: "9876500011" });
+    assert.ok(await SupportTicket.countDocuments({ category: "callback", status: { $ne: "resolved" } }) >= 1);
+    await admin.post("/admin/support/bulk", { scope: "all", category: "booking", status: "", q: "", action: "reply", body: "Payments are working again.", closeCallbacks: "1" });
+    assert.equal(await SupportTicket.countDocuments({ category: "callback", status: { $ne: "resolved" } }), 0);
+    const t = await SupportTicket.findOne({ user: guestU._id, category: "callback" }).sort({ _id: -1 });
+    assert.match(t.messages.at(-1).body, /Payments are working again\.[\s\S]*closing your call request/);
+  });
+
+  it("a safety request alerts the admin straight away", async () => {
+    alerts.outbox.length = 0;
+    await guest2.post("/support", { category: "safety", subject: "Unsafe wiring in the room", body: "Sparks from the switch board" });
+    assert.match(alerts.outbox[0] || "", /Safety request[\s\S]*Unsafe wiring/);
+  });
+});

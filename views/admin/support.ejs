@@ -6,6 +6,15 @@
     <a class="sx-btn sx-btn-ghost" href="/admin#announcements"><i class="fa-solid fa-bullhorn"></i> Message everyone (banner)</a>
   </div>
 
+  <div class="ap-card sp-alerts">
+    <span><i class="fa-solid fa-bell"></i> Phone alerts:
+      <span class="chip <%= alertStatus.telegram ? "ok" : "done" %>">Telegram <%= alertStatus.telegram ? "on" : "off" %></span>
+      <span class="chip <%= alertStatus.email ? "ok" : "done" %>">Email <%= alertStatus.email ? "on" : "off" %></span>
+      <% if (callsWaiting) { %> · <a href="/admin/support?category=callback"><b><%= callsWaiting %></b> call request<%= callsWaiting === 1 ? "" : "s" %> waiting</a><% } %>
+    </span>
+    <form method="POST" action="/admin/support/test-alert"><button class="sx-link-btn" type="submit">Send a test alert</button></form>
+  </div>
+
   <div class="hd-stats">
     <a class="hd-stat" href="/admin/support?<%= qs({ status: 'open', page: 1 }) %>"><span>Waiting for us</span><b><%= counts.open || 0 %></b></a>
     <a class="hd-stat" href="/admin/support?<%= qs({ status: 'answered', page: 1 }) %>"><span>Replied</span><b><%= counts.answered || 0 %></b></a>
@@ -45,6 +54,7 @@
         <option value="resolve">Only mark solved (no reply)</option>
       </select></label>
       <label class="sp-check"><input type="checkbox" name="notifyEmail" value="1" checked> Also email (first <%= BULK_EMAIL_CAP %>)</label>
+      <label class="sp-check" title="Use when the problem is fixed, so people waiting for a call get the answer instead"><input type="checkbox" name="closeCallbacks" value="1"> Also close all waiting call requests with this reply</label>
       <button class="sx-btn" type="submit" data-confirm="Send this to all the chosen requests?"><i class="fa-solid fa-reply-all"></i> Send</button>
     </div>
 

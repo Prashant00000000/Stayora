@@ -6,6 +6,12 @@
     <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><%= tk.bookingCode ? ' · booking ' + tk.bookingCode : '' %> · <span class="chip <%= tk.status === 'resolved' ? 'ok' : tk.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[tk.status] %></span></p>
   </div>
   <section class="ap-card">
+    <% if (typeof queue !== "undefined" && queue) { %>
+      <div class="so-box cb-queue" role="status"><i class="fa-solid fa-phone" aria-hidden="true"></i>
+        <div><b>You are #<%= queue.pos %> in the call queue.</b>
+        <span>We expect to call you <%= queue.when %>. Call hours: <%= queue.hours %>. You don't need to request again.</span></div>
+      </div>
+    <% } %>
     <%- include('../includes/support-messages.ejs', { tk, admin: false }) %>
     <% if (tk.status === 'open') { %><p class="ap-mute sp-wait"><i class="fa-regular fa-clock"></i> We have your message. Support replies within 24 hours (money and safety problems first). You will see the reply here and get an email.</p><% } %>
     <form method="POST" action="/support/<%= tk._id %>/reply" class="ap-form sp-reply">

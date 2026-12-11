@@ -33,7 +33,16 @@
             <p><a class="sx-btn" href="tel:<%= callPhone %>"><i class="fa-solid fa-phone"></i> <%= callPhone %></a></p>
           <% } else { %><p class="ap-mute">Number not available.</p><% } %>
           <p>Language: <b><%= CALL_LANGS[tk.callbackLang] || "English" %></b></p>
-          <p class="ap-mute">After the call, write a short note below and mark it solved.</p>
+          <% if (tk.status !== "resolved") { %>
+            <form method="POST" action="/admin/support/<%= tk._id %>/called" class="cb-called">
+              <input type="text" name="note" maxlength="500" placeholder="Short note (optional, the user sees it)" aria-label="Note">
+              <div class="cb-actions">
+                <button class="sx-btn" name="outcome" value="reached" type="submit"><i class="fa-solid fa-check"></i> Called ✓</button>
+                <button class="sx-btn sx-btn-ghost" name="outcome" value="no_answer" type="submit">Couldn't reach</button>
+              </div>
+              <p class="ap-mute">Opens the next person in line after you save.</p>
+            </form>
+          <% } %>
         </section>
       <% } %>
       <section class="ap-card">

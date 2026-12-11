@@ -15,6 +15,8 @@ const { sendMail, templates } = require("../utils/mailer.js");
 const helpbot = require("../services/helpbot.js");
 const { normalizePhone } = require("../utils/sms.js");
 const { encrypt, decrypt } = require("../utils/crypto.js");
+const alerts = require("../services/adminAlerts.js");
+const callQueue = require("../services/callQueue.js");
 
 const { CATEGORIES, URGENT, STATUSES, MAX_MESSAGES, LANGS } = SupportTicket;
 const FORM_CATEGORIES = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== "callback"));   // "Call me" ka apna form hai
@@ -37,6 +39,7 @@ const newSchema = Joi.object({
     body: bodyRule
 });
 const replySchema = Joi.object({ body: bodyRule });
+const calledSchema = Joi.object({ outcome: Joi.string().valid("reached", "no_answer").required(), note: Joi.string().trim().allow("").max(500).default("") });
 const askSchema = Joi.object({ q: Joi.string().trim().allow("").max(500).default(""), intent: Joi.string().valid(...Object.keys(helpbot.INTENTS)).allow("").default("") });
 const callbackSchema = Joi.object({
     lang: Joi.string().valid(...Object.keys(LANGS)).required().messages({ "any.only": "Choose English or Hindi", "any.required": "Choose English or Hindi" }),
@@ -51,6 +54,7 @@ const bulkSchema = Joi.object({
     action: Joi.string().valid("reply", "reply_resolve", "resolve").required(),
     body: Joi.string().trim().allow("").max(2000).default(""),
     notifyEmail: Joi.any().optional(),
+    closeCallbacks: Joi.any().optional(),
     // filters (scope=all)
     status: Joi.string().allow("").default(""),
     category: Joi.string().allow("").default(""),
@@ -116,7 +120,9 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     router.get("/support", isLoggedIn, wrapAsync(async (req, res) => {
         const tickets = await SupportTicket.find({ user: req.user._id }).sort({ lastMessageAt: -1 }).limit(100)
             .select("ref category subject status unreadUser lastMessageAt bookingCode urgent").lean();
+        const waitingNow = await callQueue.waiting();
         res.render("support/list.ejs", {
+            callInfo: { waiting: waitingNow, busy: waitingNow >= callQueue.BUSY_AT(), hours: callQueue.hoursText(), when: callQueue.whenText(callQueue.estimate(waitingNow + 1)) },
             pageTitle: "Help & support", tickets, CATEGORIES, STATUSES, CALL_LANGS: LANGS, INTENTS: helpbot.INTENTS,
             phoneLast4: req.user.phoneVerified ? (req.user.phoneLast4 || "") : ""
         });
@@ -164,6 +170,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             messages: [msg(req, "user", body)]
         });
         notifyAdmin(req, t);
+        if (t.category === "safety") await alerts.safetyRequest({ t, link: `${baseUrl(req)}/admin/support/${t._id}` });
         setFlash(req, "success", `Request ${t.ref} sent. Stayora support will reply here${t.urgent ? " (money and safety problems are answered first)" : ""}.`);
         res.redirect(`/support/${t._id}`);
     }));
@@ -178,7 +185,9 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     router.get("/support/:id", isLoggedIn, wrapAsync(async (req, res) => {
         const t = await ownTicket(req);
         if (t.unreadUser) { t.unreadUser = false; await t.save(); }
-        res.render("support/thread.ejs", { pageTitle: `${t.ref} · Support`, tk: t, CATEGORIES, STATUSES, admin: false });
+        const pos = await callQueue.positionOf(t);
+        const queue = pos ? { pos, when: callQueue.whenText(callQueue.estimate(pos)), hours: callQueue.hoursText() } : null;
+        res.render("support/thread.ejs", { queue, pageTitle: `${t.ref} · Support`, tk: t, CATEGORIES, STATUSES, admin: false });
     }));
 
     router.post("/support/:id/reply", isLoggedIn, replyLimiter, wrapAsync(async (req, res) => {
@@ -238,7 +247,8 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
                 $set: { ...fields, status: "open", unreadAdmin: true, lastMessageAt: new Date() },
                 $push: { messages: { $each: [msg(req, "user", body)], $slice: -MAX_MESSAGES } }
             });
-            setFlash(req, "success", `We already have your call request. We updated it: we will call you in ${lang} on the number ending ${fields.callbackLast4}.`);
+            const pos = await callQueue.positionOf({ _id: same._id, category: "callback", status: "open" });
+            setFlash(req, "success", `You are already in the call queue (#${pos}). We updated your request: we will call you in ${lang} on the number ending ${fields.callbackLast4}, ${callQueue.whenText(callQueue.estimate(pos))}.`);
             return res.redirect(`/support/${same._id}`);
         }
         const t = await SupportTicket.create({
@@ -246,8 +256,10 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             subject: `Please call me (${lang})`, booking: booking ? booking._id : undefined, bookingCode: booking ? booking.code : undefined,
             messages: [msg(req, "user", body)], ...fields
         });
-        notifyAdmin(req, t);
-        setFlash(req, "success", `Call request ${t.ref} sent. Our team will call you in ${lang} on the number ending ${fields.callbackLast4}, usually within a few working hours.`);
+        const [pos, waitingNow] = await Promise.all([callQueue.positionOf(t), callQueue.waiting()]);
+        await alerts.callRequest({ t, phone, langLabel: lang, position: pos, waiting: waitingNow,
+            link: `${baseUrl(req)}/admin/support/${t._id}`, queueLink: `${baseUrl(req)}/admin/support?category=callback` });
+        setFlash(req, "success", `Call request ${t.ref} sent. You are #${pos} in the call queue. We expect to call you in ${lang} on the number ending ${fields.callbackLast4}, ${callQueue.whenText(callQueue.estimate(pos))}.`);
         res.redirect(`/support/${t._id}`);
     }));
 
@@ -274,7 +286,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         ]);
         const counts = Object.fromEntries(byStatus.map(x => [x._id, x.n]));
         const catCounts = Object.fromEntries(byCat.map(x => [x._id, x.n]));
-        res.render("admin/support.ejs", {
+        res.render("admin/support.ejs", { alertStatus: alerts.status(), callsWaiting: await callQueue.waiting(),
             pageTitle: "Support requests", tickets, total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), q,
             counts, catCounts, CATEGORIES, STATUSES, CANNED, BULK_EMAIL_CAP
         });
@@ -314,6 +326,35 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         res.redirect(back);
     }));
 
+    // Call ho gayi / nahi utha: ek click mein note + user ko site par khabar
+    router.post("/admin/support/:id/called", ...admin, wrapAsync(async (req, res) => {
+        idOr404(req.params.id);
+        const back = `/admin/support/${req.params.id}`;
+        const { error, value } = parse(calledSchema, req.body);
+        if (error) { setFlash(req, "error", "Choose what happened on the call."); return res.redirect(back); }
+        const now = new Date();
+        const at = now.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+        const reached = value.outcome === "reached";
+        const text = (reached ? `We called you on ${at}.` : `We tried to call you on ${at} but couldn't reach you. Reply here with a good time, or request a call again.`) + (value.note ? "\n\n" + clean(value.note) : "");
+        const t = await SupportTicket.findOneAndUpdate({ _id: req.params.id, category: "callback" }, {
+            $push: { messages: { $each: [msg(req, "admin", text)], $slice: -MAX_MESSAGES } },
+            $set: { status: reached ? "resolved" : "answered", unreadUser: true, unreadAdmin: false, lastMessageAt: now, ...(reached ? { resolvedAt: now } : {}) }
+        }, { returnDocument: "after" }).lean();
+        if (!t) throw new Expresserror("Call request not found", 404);
+        setFlash(req, "success", reached ? `${t.ref} marked as called and solved.` : `${t.ref}: noted that the user didn't answer.`);
+        // Agla call request seedha kholo (line ka sabse purana)
+        const next = await SupportTicket.findOne({ category: "callback", status: "open" }).sort({ _id: 1 }).select("_id").lean();
+        res.redirect(next ? `/admin/support/${next._id}` : "/admin/support?category=callback");
+    }));
+
+    router.post("/admin/support/test-alert", ...admin, wrapAsync(async (req, res) => {
+        const st = alerts.status();
+        if (!st.telegram) { setFlash(req, "error", "Telegram is not set up yet. Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel, then redeploy."); return res.redirect("/admin/support"); }
+        const r = await alerts.test(`${baseUrl(req)}/admin/support`);
+        setFlash(req, r.ok ? "success" : "error", r.ok ? "Test alert sent. Check Telegram on your phone." : "Telegram did not accept the message. Check the bot token and chat id.");
+        res.redirect("/admin/support");
+    }));
+
     // Ek saath bahut saare tickets: chune hue (ids) ya filter se match hone wale SAARE (scope=all)
     router.post("/admin/support/bulk", ...admin, wrapAsync(async (req, res) => {
         const { error, value } = parse(bulkSchema, req.body);
@@ -345,13 +386,23 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             ? await SupportTicket.find(filter).sort({ urgent: -1, lastMessageAt: 1 }).limit(BULK_EMAIL_CAP).select("ref subject userEmail").lean() : [];
 
         const r = await SupportTicket.updateMany(filter, update);
+        // Problem theek ho gayi: line mein lage call requests bhi band, user ko wahi jawab + note
+        let closedCalls = 0;
+        if (value.closeCallbacks && value.action !== "resolve") {
+            const note = body + "\n\nWe are closing your call request because this has been fixed. If you still need a call, request one again or reply here.";
+            const c = await SupportTicket.updateMany({ category: "callback", status: { $ne: "resolved" } }, {
+                $push: { messages: { $each: [msg(req, "admin", note, true)], $slice: -MAX_MESSAGES } },
+                $set: { status: "resolved", resolvedAt: now, unreadUser: true, unreadAdmin: false, lastMessageAt: now }
+            });
+            closedCalls = c.modifiedCount;
+        }
         const link = `${baseUrl(req)}/support`;
         emailTo.filter(t => t.userEmail).forEach(t => {
             sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${link}/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
         });
         const n = r.modifiedCount;
         const what = value.action === "resolve" ? "marked as solved" : value.action === "reply_resolve" ? "replied to and marked as solved" : "replied to";
-        setFlash(req, "success", `${n} request${n === 1 ? "" : "s"} ${what}.` + (emailTo.length ? ` Email sent to ${emailTo.length}; everyone sees the reply on Stayora.` : ""));
+        setFlash(req, "success", `${n} request${n === 1 ? "" : "s"} ${what}.` + (closedCalls ? ` ${closedCalls} call request${closedCalls === 1 ? "" : "s"} closed with the same message.` : "") + (emailTo.length ? ` Email sent to ${emailTo.length}; everyone sees the reply on Stayora.` : ""));
         res.redirect(back);
     }));
 

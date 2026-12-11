@@ -248,3 +248,9 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .cb-lang input { width:auto; margin:0; }
 .cb-form > label { margin-bottom:12px; }
 .cb-actions { display:flex; gap:10px; flex-wrap:wrap; margin:6px 0 10px; }
+
+/* ---------- Call queue + alerts ---------- */
+.sp-alerts { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 18px; }
+.sp-alerts form { margin:0; }
+.cb-called input[type=text] { width:100%; padding:9px 11px; border:1px solid #c9c9c9; border-radius:10px; font:inherit; margin-bottom:8px; }
+.cb-queue { background:#eef3ff; color:#1d3a78; border-color:#d6e0fb; }
