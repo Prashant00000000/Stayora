@@ -220,7 +220,15 @@ const sessionConfig = {
 
 if (MongoStore) {
     // Sessions MongoDB mein: server restart ya multiple servers par bhi login bana rehta hai
-    sessionConfig.store = MongoStore.create({ mongoUrl: MONGO_URL, touchAfter: 24 * 3600, ttl: 14 * 24 * 3600 });
+    // The session store uses mongoose's own database connection, not a second one of its own.
+    // (On Vercel a second connection could time out while the function was paused; its failed promise then had
+    // no handler, and Vercel stops the whole process on that, so the user got a 500 page.)
+    // This promise never fails: it simply waits until mongoose is connected (main() retries on the next request).
+    const clientPromise = new Promise((resolve) => {
+        if (mongoose.connection.readyState === 1) return resolve(mongoose.connection.getClient());
+        mongoose.connection.once("connected", () => resolve(mongoose.connection.getClient()));
+    });
+    sessionConfig.store = MongoStore.create({ clientPromise, touchAfter: 24 * 3600, ttl: 14 * 24 * 3600 });
 } else if (isProd) {
     console.error("Production mein connect-mongo zaroori hai: npm i connect-mongo");
     process.exit(1);
