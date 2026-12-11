@@ -204,8 +204,8 @@
           <ul class="sec-list sec-events">
             <% ev.forEach(e => { %>
               <li class="<%= e.ok ? '' : 'sec-bad' %>"><span><i class="fa-solid <%= e.ok ? 'fa-circle-check' : 'fa-triangle-exclamation' %>" aria-hidden="true"></i>
-                <b><%= EV[e.type] || e.type.replace(/_/g, ' ') %></b><% if (e.meta && e.meta.provider) { %> (<%= e.meta.provider === 'github' ? 'GitHub' : e.meta.provider === 'google' ? 'Google' : e.meta.provider %>)<% } %><% if (e.meta && e.meta.newDevice) { %> <span class="chip warn">New device</span><% } %>
-                <small class="ap-mute"><%= fmtDateTime(e.at) %><%= e.device ? ' · ' + e.device : '' %><%= e.ip ? ' · IP ' + e.ip : '' %></small></span></li>
+                <b><%= EV[e.type] || e.type.replace(/_/g, ' ') %></b><% if ((e.count || 1) > 1) { %> × <%= e.count %><% } %><% if (e.meta && e.meta.provider) { %> (<%= e.meta.provider === 'github' ? 'GitHub' : e.meta.provider === 'google' ? 'Google' : e.meta.provider %>)<% } %><% if (e.meta && e.meta.newDevice) { %> <span class="chip warn">New device</span><% } %>
+                <small class="ap-mute"><%= fmtDateTime(e.lastAt || e.at) %><%= e.device ? ' · ' + e.device : '' %><%= e.ip ? ' · IP ' + e.ip : '' %></small></span></li>
             <% }) %>
           </ul>
         <% } %>

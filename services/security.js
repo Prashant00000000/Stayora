@@ -61,10 +61,25 @@ const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("
 
 // ---------- security log ----------
 // Never throws: a log problem must not break a login.
+const MERGE_MS = 10 * MIN;                  // same failure, same IP, within 10 minutes: one row, count + 1
+const SHORT_KEEP_MS = 30 * DAY;            // failures with no account are kept 30 days (others 180)
+
 function log(req, type, { user, ok = true, meta } = {}) {
-    const doc = { type, ok, user: user ? (user._id || user) : undefined, ip: req ? maskIp(req.ip) : undefined, device: req ? deviceOf(req.get && req.get("user-agent")) : undefined, meta };
-    if (!ok) console.warn(`[security] ${type}${doc.user ? " user=" + doc.user : ""} ip=${doc.ip || "-"}`);
-    return SecurityEvent.create(doc).catch((e) => console.error("[security] log failed:", e.message));
+    const now = new Date();
+    const uid = user ? (user._id || user) : undefined;
+    const doc = { type, ok, user: uid, ip: req ? maskIp(req.ip) : undefined, device: req ? deviceOf(req.get && req.get("user-agent")) : undefined, meta, at: now, lastAt: now };
+    if (!ok && !uid) doc.expiresAt = new Date(now.getTime() + SHORT_KEEP_MS);
+    const save = async () => {
+        if (!ok) {
+            const merged = await SecurityEvent.updateOne(
+                { type, ok: false, ip: doc.ip || null, user: uid || null, "meta.reason": (meta && meta.reason) || null, lastAt: { $gt: new Date(now.getTime() - MERGE_MS) } },
+                { $inc: { count: 1 }, $set: { lastAt: now, ...(doc.expiresAt ? { expiresAt: doc.expiresAt } : {}) } });
+            if (merged.modifiedCount) return;
+            console.warn(`[security] ${type}${uid ? " user=" + uid : ""} ip=${doc.ip || "-"}`);   // first of a series only
+        }
+        await SecurityEvent.create(doc);
+    };
+    return save().catch((e) => console.error("[security] log failed:", e.message));
 }
 
 // Email the account owner about something that changed. Never throws.
@@ -174,7 +189,7 @@ function requireRecentAuth({ setFlash, wantsJson }) {
     };
 }
 
-const recentEvents = (userId, limit = 15) => SecurityEvent.find({ user: userId }).sort({ at: -1 }).limit(limit).lean();
+const recentEvents = (userId, limit = 15) => SecurityEvent.find({ user: userId }).sort({ lastAt: -1, at: -1 }).limit(limit).lean();
 
 module.exports = {
     log, notify, startSession, checkSession, endCurrent, revoke, revokeOthers, listSessions,

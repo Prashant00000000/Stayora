@@ -39,10 +39,11 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, requireA
         const failed = req.query.failed === "1";
         const q = { ...(type ? { type } : {}), ...(failed ? { ok: false } : {}) };
         const since = new Date(Date.now() - 24 * 3600 * 1000);
+        const sum = (match) => SecurityEvent.aggregate([{ $match: match }, { $group: { _id: null, n: { $sum: { $ifNull: ["$count", 1] } } } }]).then(r => (r[0] && r[0].n) || 0);
         const [events, failed24, locked24] = await Promise.all([
-            SecurityEvent.find(q).sort({ at: -1 }).limit(200).populate("user", "username").lean(),
-            SecurityEvent.countDocuments({ ok: false, at: { $gt: since } }),
-            SecurityEvent.countDocuments({ type: "account_locked", at: { $gt: since } })
+            SecurityEvent.find(q).sort({ lastAt: -1, at: -1 }).limit(200).populate("user", "username").lean(),
+            sum({ ok: false, $or: [{ lastAt: { $gt: since } }, { at: { $gt: since } }] }),         // counts every try, also the merged repeats
+            sum({ type: "account_locked", $or: [{ lastAt: { $gt: since } }, { at: { $gt: since } }] })
         ]);
         res.render("admin/security.ejs", { pageTitle: "Security log", events, TYPES, type, failed, failed24, locked24 });
     }));
