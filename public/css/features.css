@@ -293,3 +293,31 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .oa-connected li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--sx-line, #eee); }
 .oa-connected li > span { display:flex; align-items:center; gap:8px; font-weight:600; }
 .oa-connected form { margin:0; }
+/* Passkeys + recovery codes */
+.pk-btn { width:100%; margin:0 0 10px; font:inherit; font-weight:600; cursor:pointer; }
+.pk-btn i { color:#e31c5f; }
+.pk-list { list-style:none; padding:0; margin:10px 0 12px; }
+.pk-list li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--sx-line, #eee); }
+.pk-list li > span { display:block; }
+.pk-list li small { display:block; margin-top:2px; }
+.pk-list li > span i { color:#e31c5f; margin-right:4px; }
+.pk-list form { margin:0; }
+.pk-add { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }
+.pk-name { display:flex; flex-direction:column; gap:4px; font-size:.9rem; flex:1 1 200px; }
+.pk-name input { padding:10px 12px; border:1px solid #c9c9c9; border-radius:10px; font:inherit; }
+.sa-btn.sa-btn-ghost { background:#fff; color:var(--sx-ink, #222); border:1px solid #c9c9c9; }
+.sa-btn.sa-btn-ghost:hover { background:#f6f6f6; filter:none; }
+.sa-btn.sa-btn-ghost i { color:#e31c5f; margin-right:6px; }
+.rc-way { padding:16px 0; border-top:1px solid var(--sx-line, #eee); }
+.rc-way:first-of-type { border-top:0; padding-top:4px; }
+.rc-h { font-size:1rem; font-weight:700; margin:0 0 8px; display:flex; align-items:center; gap:8px; }
+.rc-h i { color:#e31c5f; }
+.rc-p { color:#666; font-size:.9rem; margin:0 0 10px; }
+.rc-note { font-size:.82rem; color:#6a6a6a; background:#f7f7f7; border-radius:10px; padding:10px 12px; margin:14px 0; }
+.rc-note i { margin-right:6px; }
+.rc-codes { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px 18px; padding:14px 14px 14px 36px; margin:14px 0; background:#f7f7f7; border-radius:12px; }
+.rc-codes code { font-size:1.02rem; letter-spacing:.04em; color:#222; background:none; }
+.rc-actions { display:flex; flex-wrap:wrap; gap:8px; }
+@media print {
+  .rc-actions, .sa-card > .sa-btn, nav, footer, .navbar { display:none !important; }
+}

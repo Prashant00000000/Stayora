@@ -1081,6 +1081,8 @@ app.delete("/listings/:id/reviews/:reviewId", isLoggedIn, reviewDeleteLimiter, w
 // 404 ERROR HANDLING MIDDLEWARE
 // Account (verify email, reset password, profile, OTP)
 app.use(accountRouter);
+// Passkeys and recovery codes (other ways in when the password is forgotten)
+app.use(require("./routes/recovery.js")({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, safePath }));
 
 // Bookings, payments, e-ticket, trips
 app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Payment, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter }));

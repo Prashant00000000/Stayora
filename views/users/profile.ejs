@@ -105,7 +105,7 @@
         <h3><%= hasPw ? 'Change password' : 'Set a password' %></h3>
         <% if (!hasPw) { %><p class="ap-mute">You sign in with Google or GitHub. Set a password if you also want to log in with your username or email.</p><% } %>
         <form method="POST" action="/profile/password" class="ap-form">
-          <% if (hasPw) { %><label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label><% } %>
+          <% if (hasPw && (typeof viaPasskey !== 'undefined' && viaPasskey)) { %><p class="ap-ok"><i class="fa-solid fa-fingerprint"></i> You just logged in with a passkey, so you can choose a new password without the old one (for the next 10 minutes).</p><% } else if (hasPw) { %><label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label><% } %>
           <label>New password<input type="password" name="password" id="pfNewPw" autocomplete="new-password" maxlength="64" required
                  data-pw-rules data-pw-confirm="#pfConfPw" data-pw-user="#pfUserName" data-pw-email="#pfUserEmail"></label>
           <label>Confirm new password<input type="password" name="confirm" id="pfConfPw" autocomplete="new-password" maxlength="64" required></label>
@@ -133,6 +133,46 @@
         <% } %>
       </section>
 
+      <!-- Passkeys -->
+      <section class="ap-card" id="passkeys">
+        <h3>Passkeys</h3>
+        <p class="ap-mute">Log in with your fingerprint, face or phone PIN instead of a password. A passkey can't be phished or guessed, and it also helps if you forget your password.</p>
+        <% const pks = (typeof myPasskeys !== 'undefined' && myPasskeys) || []; %>
+        <% if (pks.length) { %>
+          <ul class="pk-list">
+            <% pks.forEach(k => { %>
+              <li>
+                <span><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> <b><%= k.name %></b>
+                  <small class="ap-mute">Added <%= new Date(k.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) %><% if (k.lastUsedAt) { %> · last used <%= new Date(k.lastUsedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) %><% } %></small></span>
+                <form method="POST" action="/account/passkeys/<%= k._id %>/remove" data-confirm="Remove this passkey? You won't be able to log in with it any more."><button class="sx-btn sx-btn-ghost" type="submit">Remove</button></form>
+              </li>
+            <% }) %>
+          </ul>
+        <% } %>
+        <div data-pk-only hidden>
+          <p class="sa-err" role="alert" data-pk-error hidden></p>
+          <div class="pk-add">
+            <label class="pk-name">Name (optional)<input type="text" maxlength="40" placeholder="e.g. My phone" data-pk-name></label>
+            <button class="sx-btn sx-btn-ghost" type="button" data-pk-add><i class="fa-solid fa-plus"></i> Add a passkey</button>
+          </div>
+        </div>
+        <p class="ap-mute" data-pk-none hidden>This browser doesn't support passkeys. Try a recent Chrome, Edge, Safari or Firefox.</p>
+        <script src="<%= asset('/js/passkey.js') %>" defer></script>
+      </section>
+
+      <!-- Recovery codes -->
+      <section class="ap-card" id="recovery">
+        <h3>Recovery codes</h3>
+        <p class="ap-mute">10 one-time codes to get back in if you forget your password and can't open your email. Print them or keep them in a safe place.</p>
+        <% const rl = (typeof recoveryLeft !== 'undefined' && recoveryLeft) || 0; %>
+        <% if (rl) { %><p class="ap-ok"><i class="fa-solid fa-circle-check"></i> You have <b><%= rl %></b> unused code<%= rl === 1 ? '' : 's' %>.</p><% } %>
+        <details class="pf-more" <%- rl ? '' : 'open' %>><summary class="sx-link-btn"><%= rl ? 'Make new codes (the old ones stop working)' : 'Make my recovery codes' %></summary>
+          <form method="POST" action="/account/recovery-codes" class="ap-form">
+            <% if (u.passwordSet !== false && !(typeof viaPasskey !== 'undefined' && viaPasskey)) { %><label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
+            <button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-key"></i> <%= rl ? 'Make new codes' : 'Make codes' %></button>
+          </form>
+        </details>
+      </section>
       <!-- Email alerts -->
       <section class="ap-card" id="alerts">
         <h3>Email alerts</h3>
