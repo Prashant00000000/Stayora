@@ -244,9 +244,10 @@ app.use((req, res, next) => {
     if (!req.user || req.method !== "GET" || req.get("x-requested-with") === "fetch" || req.path.startsWith("/api/")) return next();
     Promise.all([
         Message.countDocuments({ to: req.user._id, readAt: null }),
-        SupportTicket.countDocuments({ user: req.user._id, unreadUser: true })
+        SupportTicket.countDocuments({ user: req.user._id, unreadUser: true }),
+        req.user.role === "admin" ? SupportTicket.countDocuments({ status: "open" }) : 0
     ])
-        .then(([n, s]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; })
+        .then(([n, s, w]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; res.locals.supportWaiting = w; })
         .catch(() => { })
         .then(() => next());
 });

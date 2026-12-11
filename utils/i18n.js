@@ -18,6 +18,7 @@ const HI = {
     "Admin": "एडमिन",
     "Help Center": "सहायता केंद्र",
     "Help & support": "मदद और सपोर्ट",
+    "Support requests": "सपोर्ट अनुरोध",
     "Log out": "लॉग आउट",
     "Dark mode": "डार्क मोड",
     "Light mode": "लाइट मोड",

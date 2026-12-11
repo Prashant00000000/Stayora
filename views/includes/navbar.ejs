@@ -40,7 +40,7 @@
             <a href="/saved-searches"><i class="fa-regular fa-bookmark"></i> <%= t('Saved searches') %></a>
             <a href="/host"><i class="fa-solid fa-chart-line"></i> <%= t('Host dashboard') %></a>
             <a href="/profile"><i class="fa-regular fa-user"></i> <%= t('Profile and security') %></a>
-            <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></a><% } %>
+            <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></a><a href="/admin/support"><i class="fa-solid fa-headset"></i> <%= t('Support requests') %><% if (typeof supportWaiting !== 'undefined' && supportWaiting) { %> <span class="sn-badge sn-badge-in"><%= supportWaiting %></span><% } %></a><% } %>
             <a href="/listings/new"><i class="fa-solid fa-plus"></i> <%= t('List your property') %></a>
             <a href="/support"><i class="fa-regular fa-life-ring"></i> <%= t('Help & support') %><% if (typeof supportUnread !== 'undefined' && supportUnread) { %> <span class="sn-badge sn-badge-in"><%= supportUnread %></span><% } %></a>
             <a href="/help"><i class="fa-regular fa-circle-question"></i> <%= t('Help Center') %></a>
