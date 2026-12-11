@@ -515,3 +515,32 @@ describe("listing photos", () => {
     }
   });
 });
+
+describe("passkey site (RP ID)", () => {
+  const { rp } = require("../services/passkeys.js");
+  const keys = ["BASE_URL", "WEBAUTHN_ORIGIN", "WEBAUTHN_RP_ID", "VERCEL"];
+  const req = (host, protocol = "http") => ({ protocol, hostname: host.split(":")[0], get: () => host });
+  const withEnv = (env, fn) => {
+    const old = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+    keys.forEach(k => delete process.env[k]); Object.assign(process.env, env);
+    try { fn(); } finally { keys.forEach(k => old[k] === undefined ? delete process.env[k] : (process.env[k] = old[k])); }
+  };
+  const LIVE = "https://stayora-two.vercel.app";
+
+  it("live site uses BASE_URL's host, with no protocol, port or path", () => withEnv({ BASE_URL: LIVE + "/", VERCEL: "1" }, () => {
+    assert.deepEqual(rp(req("stayora-two.vercel.app", "https")), { origin: LIVE, rpID: "stayora-two.vercel.app", rpName: "Stayora" });
+  }));
+  it("a local copy with the live BASE_URL uses localhost and its port", () => withEnv({ BASE_URL: LIVE }, () => {
+    const r = rp(req("localhost:8080"));
+    assert.equal(r.rpID, "localhost"); assert.equal(r.origin, "http://localhost:8080");
+  }));
+  it("never switches to localhost on Vercel", () => withEnv({ BASE_URL: LIVE, VERCEL: "1" }, () => {
+    assert.equal(rp(req("localhost")).rpID, "stayora-two.vercel.app");
+  }));
+  it("no BASE_URL: the request's own host", () => withEnv({}, () => {
+    assert.equal(rp(req("localhost:3000")).origin, "http://localhost:3000");
+  }));
+  it("WEBAUTHN_RP_ID / WEBAUTHN_ORIGIN still override", () => withEnv({ BASE_URL: LIVE, WEBAUTHN_RP_ID: "example.com", WEBAUTHN_ORIGIN: "https://app.example.com" }, () => {
+    assert.deepEqual(rp(req("app.example.com", "https")), { origin: "https://app.example.com", rpID: "example.com", rpName: "Stayora" });
+  }));
+});

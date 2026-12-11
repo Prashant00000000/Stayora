@@ -8,9 +8,14 @@ const CHALLENGE_TTL = 5 * 60 * 1000;
 
 // Which site the passkey belongs to. WEBAUTHN_RP_ID / WEBAUTHN_ORIGIN override; otherwise BASE_URL, otherwise the
 // request's own host (local development).
+// A local copy (npm start, docker compose) often reuses the live site's BASE_URL, but a browser on localhost can only
+// make or use passkeys for "localhost": there the passkey belongs to localhost. Never on Vercel. The browser still
+// checks the origin and the server still checks both origin and RP ID.
 function rp(req) {
-    const origin = (process.env.WEBAUTHN_ORIGIN || process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
-    const rpID = process.env.WEBAUTHN_RP_ID || new URL(origin).hostname;
+    const own = `${req.protocol}://${req.get("host")}`;
+    let origin = (process.env.WEBAUTHN_ORIGIN || process.env.BASE_URL || own).replace(/\/$/, "");
+    let rpID = process.env.WEBAUTHN_RP_ID || new URL(origin).hostname;
+    if (!process.env.VERCEL && req.hostname === "localhost" && rpID !== "localhost") { origin = own; rpID = "localhost"; }
     return { origin, rpID, rpName: "Stayora" };
 }
 
