@@ -53,19 +53,17 @@ async function similar({ listing, fetchCards, nights = null, limit = 4 }) {
     if (price) tiers.push({ ...base, price: { $gte: Math.round(price * 0.5), $lte: Math.round(price * 1.6) } });
     tiers.push(base);
 
-    const out = [], seen = new Set([String(listing._id)]);
-    for (const filter of tiers) {
-        if (out.length >= limit) break;
-        // Thode zyada lo, kyunki kuch booked nikal sakti hain. Keemat ke paas wali pehle.
-        const rows = (await fetchCards(filter, { _id: -1 }, 0, 24)).filter(r => !seen.has(String(r._id)));
-        rows.forEach(r => seen.add(String(r._id)));
-        if (!rows.length) continue;
-        const busy = await busyIds(rows.map(r => r._id), nights);
-        rows.filter(r => !busy.has(String(r._id)))
-            .sort((a, b) => (Math.abs((a.price || 0) - price) - Math.abs((b.price || 0) - price)) || ((b.ratingAvg || 0) - (a.ratingAvg || 0)))
-            .slice(0, limit - out.length)
-            .forEach(r => out.push(r));
-    }
+    // Saare tiers ek saath poochho (Vercel se Atlas tak har round trip mehnga hai), phir ek hi "kaun busy hai" query
+    const lists = await Promise.all(tiers.map(filter => fetchCards(filter, { _id: -1 }, 0, 12)));
+    const seen = new Set([String(listing._id)]), cands = [];
+    lists.forEach((rows, tier) => rows.forEach(r => {
+        if (seen.has(String(r._id))) return;
+        seen.add(String(r._id)); cands.push({ r, tier });
+    }));
+    const busy = await busyIds(cands.map(c => c.r._id), nights);
+    const out = cands.filter(c => !busy.has(String(c.r._id)))
+        .sort((a, b) => (a.tier - b.tier) || (Math.abs((a.r.price || 0) - price) - Math.abs((b.r.price || 0) - price)) || ((b.r.ratingAvg || 0) - (a.r.ratingAvg || 0)))
+        .slice(0, limit).map(c => c.r);
     return out;
 }
 
