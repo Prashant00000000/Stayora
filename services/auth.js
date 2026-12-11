@@ -26,20 +26,34 @@ async function login(id, password) {
     }
     const r = await pw.verifyPassword(password, user);
     if (!r.ok) {
-        const fails = (user.failedLogins || 0) + 1;
-        const set = { failedLogins: fails };
-        if (fails >= LOCK_AFTER) set.lockUntil = new Date(Date.now() + lockMinutes(fails) * 60000);
-        await User.updateOne({ _id: user._id }, { $set: set });
-        return fails >= LOCK_AFTER ? { error: "locked", minutes: lockMinutes(fails) } : { error: "bad" };
+        const f = await recordFailure(user._id);
+        return f.locked ? { error: "locked", minutes: f.minutes, justLocked: f.justLocked, user: null, uid: user._id } : { error: "bad", uid: user._id };
     }
-    const update = { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } };
+    // With 2-step on, the count is cleared only after the code is right too (wrong codes keep counting)
+    const update = user.totpEnabled ? { $set: {}, $unset: {} } : { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } };
     // Old PBKDF2 account, or pepper added later: quietly upgrade to the current Argon2id hash
     if (r.rehash) {
         update.$set.passwordHash = await pw.hashPassword(password);
         update.$unset.hash = 1; update.$unset.salt = 1;
     }
-    await User.updateOne({ _id: user._id }, update);
+    if (Object.keys(update.$set).length || Object.keys(update.$unset).length) await User.updateOne({ _id: user._id }, update);
     return { user };
+}
+
+// One more wrong password or wrong 2-step code. Atomic ($inc), so many tries sent at the same moment are all counted.
+async function recordFailure(userId) {
+    const u = await User.findOneAndUpdate({ _id: userId }, { $inc: { failedLogins: 1 } }, { returnDocument: "after", projection: { failedLogins: 1 } });
+    const fails = (u && u.failedLogins) || 0;
+    if (fails < LOCK_AFTER) return { locked: false };
+    const minutes = lockMinutes(fails);
+    await User.updateOne({ _id: userId }, { $set: { lockUntil: new Date(Date.now() + minutes * 60000) } });
+    return { locked: true, minutes, justLocked: fails === LOCK_AFTER };
+}
+
+// Is the account waiting after too many wrong tries? (Checked again before a 2-step code is accepted.)
+async function lockedMinutes(userId) {
+    const u = await User.findById(userId).select("+lockUntil");
+    return u && u.lockUntil && u.lockUntil > new Date() ? Math.ceil((u.lockUntil - Date.now()) / 60000) : 0;
 }
 
 // Checks the password of a logged-in user (for sensitive actions like turning 2-step off). Counts as a try.
@@ -59,4 +73,4 @@ async function setPassword(userId, password) {
 // Does this account have a password? (Google/GitHub accounts may not, until they set one.)
 const hasPassword = (u) => !!u && u.passwordSet !== false;
 
-module.exports = { login, checkPassword, setPassword, findByLogin, hasPassword, LOCK_AFTER, lockMinutes };
+module.exports = { login, checkPassword, setPassword, findByLogin, hasPassword, recordFailure, lockedMinutes, LOCK_AFTER, lockMinutes };

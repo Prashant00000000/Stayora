@@ -1,0 +1,45 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <div class="sx-pagehead ad-head">
+    <div><h1>Security log</h1><p>Logins, failed attempts, lockouts and account changes from the last 180 days. Passwords, codes and tokens are never saved here.</p></div>
+    <a class="sx-btn sx-btn-ghost" href="/admin"><i class="fa-solid fa-arrow-left"></i> Admin dashboard</a>
+  </div>
+
+  <div class="hd-stats">
+    <a class="hd-stat" href="/admin/security?failed=1"><span>Failed in 24 hours</span><b><%= failed24 %></b></a>
+    <a class="hd-stat" href="/admin/security?type=account_locked"><span>Accounts locked in 24 hours</span><b><%= locked24 %></b></a>
+  </div>
+
+  <form method="GET" action="/admin/security" class="ap-card ap-inline sp-filter">
+    <label>Type<select name="type">
+      <option value="">All types</option>
+      <% TYPES.forEach(t => { %><option value="<%= t %>"<%= type === t ? ' selected' : '' %>><%= t.replace(/_/g, ' ') %></option><% }) %>
+    </select></label>
+    <label class="sec-check"><input type="checkbox" name="failed" value="1"<%= failed ? ' checked' : '' %>> Only failures</label>
+    <button class="sx-btn" type="submit">Show</button>
+  </form>
+
+  <div class="ap-card sec-table-wrap">
+    <% if (!events.length) { %>
+      <p class="ap-mute">Nothing here yet.</p>
+    <% } else { %>
+      <table class="sec-table">
+        <thead><tr><th>When</th><th>What</th><th>Account</th><th>Device</th><th>IP</th></tr></thead>
+        <tbody>
+          <% events.forEach(e => { %>
+            <tr class="<%= e.ok ? '' : 'sec-bad' %>">
+              <td><%= fmtDateTime(e.at) %></td>
+              <td><span class="chip <%= e.ok ? 'done' : 'bad' %>"><%= e.type.replace(/_/g, ' ') %></span>
+                <% if (e.meta && e.meta.method) { %><small class="ap-mute"><%= e.meta.method %><%= e.meta.newDevice ? ', new device' : '' %></small><% } %>
+                <% if (e.meta && e.meta.action) { %><small class="ap-mute"><%= e.meta.action %></small><% } %>
+                <% if (e.meta && e.meta.provider) { %><small class="ap-mute"><%= e.meta.provider %><%= e.meta.reason ? ': ' + e.meta.reason : '' %></small><% } %></td>
+              <td><%= e.user && e.user.username ? e.user.username : '—' %></td>
+              <td><%= e.device || '' %></td>
+              <td><%= e.ip || '' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    <% } %>
+  </div>
+</div>

@@ -11,7 +11,7 @@
     "start": "node app.js",
     "start:cluster": "node cluster.js",
     "dev": "nodemon app.js",
-    "test:int": "node --test tests/app.test.js tests/booking-race.test.js tests/proxy.test.js tests/features.test.js"
+    "test:int": "node --test tests/app.test.js tests/booking-race.test.js tests/proxy.test.js tests/features.test.js tests/security.test.js"
   },
   "keywords": [],
   "author": "",

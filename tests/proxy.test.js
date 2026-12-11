@@ -41,7 +41,7 @@ it("on Vercel without TRUST_PROXY, signup sets a secure session cookie and the l
     body: "username=vercelusr&email=vercel@example.com&password=Blue-Train-7pm!"
   });
   assert.equal(r.status, 302);
-  const cookie = r.headers.get("set-cookie");
+  const cookie = (r.headers.getSetCookie ? r.headers.getSetCookie() : [r.headers.get("set-cookie")]).find(c => /^sid=/.test(c || ""));   // (a "did" device cookie is set too)
   assert.ok(cookie, "a session cookie must be set");
   assert.match(cookie, /;\s*Secure/i);
 

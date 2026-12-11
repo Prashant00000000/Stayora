@@ -3,6 +3,7 @@
 // Run: npm run test:int (MongoDB chalu ho; database "stayora_test_features", kabhi asli data nahi)
 process.env.NODE_ENV = "test";
 process.env.SESSION_STORE = "memory";
+process.env.ADMIN_MFA = "off";   // most admin tests log in with a password only; the admin 2-step tests turn it back on
 process.env.AUTH_RATE_LIMIT = "1000";
 process.env.SESSION_SECRET = "test-secret";
 process.env.MONGO_URL = process.env.MONGO_URL_TEST_FEATURES || "mongodb://127.0.0.1:27017/stayora_test_features";

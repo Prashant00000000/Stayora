@@ -10,6 +10,8 @@ const QRCode = require("qrcode");
 const totp = require("../utils/totp.js");
 const passwords = require("../utils/password.js");
 const authService = require("../services/auth.js");
+const security = require("../services/security.js");
+const LoginSession = require("../Models/loginSession.js");
 
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -73,6 +75,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         if (user && !user.disabled) {
             const token = randomToken(32);
             await User.updateOne({ _id: user._id }, { $set: { resetHash: sha256(token), resetExpires: new Date(Date.now() + RESET_TTL) } });
+            security.log(req, "reset_requested", { user });
             const link = `${baseUrl(req)}/reset/${token}`;
             await sendMail({ to: user.email, ...templates.resetPassword(user, link) });
             if (!isProd && !smtpOn()) devLink = link;
@@ -101,8 +104,13 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const weak = await passwords.newPasswordError(value.password, { username: u.username, email: u.email });
         if (weak) return res.status(400).render("users/reset.ejs", { pageTitle: "Choose a new password", error: weak, token: req.params.token });
 
+        // Atomic: the link works once, even if the form is sent twice at the same moment
+        const used = await User.updateOne({ _id: u._id, resetHash: u.resetHash }, { $unset: { resetHash: 1, resetExpires: 1 } });
+        if (!used.modifiedCount) throw new Expresserror("This reset link is invalid or has expired. Please ask for a new one.", 400);
         await authService.setPassword(u._id, value.password);      // Argon2id, lock bhi khul gaya
-        await User.updateOne({ _id: u._id }, { $unset: { resetHash: 1, resetExpires: 1 } });   // link sirf ek baar
+        await security.revokeOthers(u._id);                        // every login made with the old password ends
+        security.log(req, "password_reset", { user: u });
+        await security.notify(req, u, "your password was reset", ["All devices were logged out."]);
         setFlash(req, "success", "Password updated. Please log in with your new password.");
         res.redirect("/login");
     }));
@@ -113,13 +121,15 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const myPasskeys = await Passkey.find({ user: u._id }).sort({ createdAt: -1 }).select("name createdAt lastUsedAt backedUp").lean();
         const recoveryLeft = (u.recoveryCodes || []).length;
         const viaPasskey = !!(req.session.strongAuthAt && Date.now() - req.session.strongAuthAt < 10 * 60 * 1000);
+        const [sessions, events] = await Promise.all([security.listSessions(u), security.recentEvents(u._id, 12)]);
         const pendingPhone = u.phonePendingEnc && u.phoneOtpExpires && u.phoneOtpExpires > new Date() ? decrypt(u.phonePendingEnc) : "";
         const devVerifyLink = req.session.devVerifyLink || null;
         const devOtp = req.session.devOtp || null;
         res.render("users/profile.ejs", {
             pageTitle: "Your profile", me: u,
             pendingPhone: pendingPhone ? pendingPhone.replace(/\d(?=\d{4})/g, "•") : "",
-            devVerifyLink, devOtp: pendingPhone ? devOtp : null, myPasskeys, recoveryLeft, viaPasskey
+            devVerifyLink, devOtp: pendingPhone ? devOtp : null, myPasskeys, recoveryLeft, viaPasskey,
+            sessions, events, thisSession: req.session.lsid || null, methodLabel: security.METHOD_LABEL
         });
     }));
 
@@ -147,6 +157,9 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         if (weak) { setFlash(req, "error", weak); return res.redirect("/profile#security"); }
         await authService.setPassword(req.user._id, value.password);
         req.session.authAt = Date.now();   // ye session chalta rahe; baaki devices ke purane logins band ho jayenge
+        await security.revokeOthers(req.user._id, req.session.lsid);
+        security.log(req, "password_changed", { user: req.user });
+        await security.notify(req, req.user, "your password was changed", ["Your other devices were logged out."]);
         setFlash(req, "success", "Password changed.");
         res.redirect("/profile#security");
     }));
@@ -217,7 +230,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
     const twofaPage = (res, data) => res.render("users/twofa.ejs", { pageTitle: "2-step verification", qr: null, secret: null, backup: null, ...data });
     const codeOk = (v) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= 20;
 
-    router.post("/account/2fa/setup", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
+    router.post("/account/2fa/setup", isLoggedIn, authLimiter, security.requireRecentAuth({ setFlash, wantsJson: () => false }), wrapAsync(async (req, res) => {
         if (req.user.totpEnabled) { setFlash(req, "success", "2-step verification is already on."); return res.redirect("/profile#twofa"); }
         await User.updateOne({ _id: req.user._id }, { $set: { totpPendingEnc: encrypt(totp.newSecret()) } });
         res.redirect("/account/2fa");
@@ -238,10 +251,19 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const step = totp.verify(secret, req.body.code);
         if (step === null) { setFlash(req, "error", "That code didn't work. Check the time on your phone and try the newest code."); return res.redirect("/account/2fa"); }
         const codes = totp.backupCodes();
-        await User.updateOne({ _id: u._id, totpEnabled: { $ne: true } }, {
+        const on = await User.updateOne({ _id: u._id, totpEnabled: { $ne: true } }, {
             $set: { totpEnabled: true, totpSecretEnc: u.totpPendingEnc, totpLastStep: step, totpBackup: codes.map(c => sha256(totp.normBackup(c))) },
             $unset: { totpPendingEnc: 1 }
         });
+        if (!on.modifiedCount) return res.redirect("/profile#twofa");
+        // First second factor of this account, just proven with a code: this login now counts as a 2-step login
+        if (!(await Passkey.exists({ user: u._id }))) {
+            req.session.mfa = true;
+            if (req.session.lsid) await LoginSession.updateOne({ _id: req.session.lsid }, { $set: { mfa: true } });
+        }
+        security.log(req, "2fa_enabled", { user: u });
+        await security.notify(req, u, "2-step verification was turned on");
+        res.set("Cache-Control", "no-store");
         twofaPage(res, { backup: codes });
     }));
 
@@ -257,8 +279,10 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
             if (!(await authService.checkPassword(u._id, pw))) { setFlash(req, "error", "Your password is not correct."); return back(); }
         }
         const r = await checkSecondFactor(u._id, req.body.code);
-        if (!r) { setFlash(req, "error", "That code didn't work."); return back(); }
+        if (!r) { security.log(req, "2fa_disable_failed", { user: u, ok: false }); setFlash(req, "error", "That code didn't work."); return back(); }
         await User.updateOne({ _id: u._id }, { $set: { totpEnabled: false }, $unset: { totpSecretEnc: 1, totpPendingEnc: 1, totpLastStep: 1, totpBackup: 1 } });
+        security.log(req, "2fa_disabled", { user: u });
+        await security.notify(req, u, "2-step verification was turned off", ["If this wasn't you, change your password and turn it back on."]);
         setFlash(req, "success", "2-step verification is off.");
         back();
     }));
