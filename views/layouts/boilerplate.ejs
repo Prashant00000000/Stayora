@@ -45,6 +45,14 @@
 
     <%- include("../includes/verify-banner.ejs") %>
 
+    <% (typeof announcements !== 'undefined' ? announcements : []).forEach(a => { %>
+        <div class="sx-annbar <%= a.level %>" role="<%= a.level === 'warning' ? 'alert' : 'status' %>">
+            <i class="fa-solid <%= a.level === 'warning' ? 'fa-triangle-exclamation' : a.level === 'success' ? 'fa-circle-check' : 'fa-bullhorn' %>" aria-hidden="true"></i>
+            <span><b><%= a.title %></b><% if (a.body) { %> <%= a.body %><% } %></span>
+            <form method="POST" action="/announcements/<%= a._id %>/dismiss"><input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>"><button type="submit" aria-label="Close this message" title="Close"><i class="fa-solid fa-xmark"></i></button></form>
+        </div>
+    <% }) %>
+
     <% if (typeof accountWarning !== 'undefined' && accountWarning) { %>
         <div class="sx-warnbar" role="alert">
             <i class="fa-solid fa-triangle-exclamation"></i>

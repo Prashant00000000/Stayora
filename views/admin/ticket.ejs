@@ -1,0 +1,55 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <p><a href="/admin/support" class="sx-back"><i class="fa-solid fa-arrow-left"></i> Support requests</a></p>
+  <div class="sx-pagehead">
+    <h1><%= tk.subject %></h1>
+    <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><% if (tk.urgent) { %> <span class="chip bad">urgent</span><% } %> · <span class="chip <%= tk.status === 'resolved' ? 'ok' : tk.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[tk.status] %></span> · opened <%= fmtDateTime(tk.createdAt) %></p>
+  </div>
+  <div class="bd-grid">
+    <div>
+      <section class="ap-card">
+        <%- include('../includes/support-messages.ejs', { tk, admin: true }) %>
+        <form method="POST" action="/admin/support/<%= tk._id %>/reply" class="ap-form sp-reply">
+          <div class="sp-canned">
+            <% CANNED.forEach(c => { %><button type="button" class="chip done" data-canned="<%= c.text %>"><%= c.label %></button><% }) %>
+          </div>
+          <label>Reply to <%= tk.userName %><textarea name="body" maxlength="2000" rows="4" placeholder="The user sees this on Stayora and gets an email"></textarea></label>
+          <div class="ap-inline">
+            <label>Then<select name="status">
+              <option value="answered">Wait for the user</option>
+              <option value="resolved">Mark solved</option>
+              <option value="open">Keep it with us</option>
+            </select></label>
+            <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <aside class="bd-side">
+      <section class="ap-card">
+        <h3>User</h3>
+        <% if (user) { %>
+          <p><b><%= user.username %></b><% if (user.disabled) { %> <span class="chip bad">suspended</span><% } %><br><small><%= user.email %> · joined <%= fmtDate(user.createdAt) %></small></p>
+          <% if ((user.warnings || []).length) { %><p class="ap-mute"><%= user.warnings.length %> warning(s) before.</p><% } %>
+        <% } else { %><p class="ap-mute">This account was deleted.</p><% } %>
+        <% if (others.length) { %>
+          <h4 class="ad-sub">Other requests</h4>
+          <% others.forEach(o => { %><p><a href="/admin/support/<%= o._id %>"><%= o.ref %></a> <small><%= o.subject %> · <%= STATUSES[o.status] %></small></p><% }) %>
+        <% } %>
+      </section>
+      <% if (booking) { const c = booking.cancel || {}; %>
+        <section class="ap-card">
+          <h3>Booking <%= booking.code %></h3>
+          <p><small><%= booking.snapshot && booking.snapshot.title %><br><%= fmtDate(booking.checkIn) %> to <%= fmtDate(booking.checkOut) %></small></p>
+          <p>Status: <b><%= booking.status %></b><br>Payment: <b><%= booking.paymentStatus %></b><br>Total: <b><%= inr(booking.total) %></b></p>
+          <% if (booking.status === 'cancelled') { %>
+            <p>Refund: <b><%= inr(c.refundAmount || 0) %></b> · <span class="chip <%= c.refundStatus === 'failed' ? 'bad' : c.refundStatus === 'processed' ? 'ok' : 'done' %>"><%= c.refundStatus || 'none' %></span><br><small>cancelled by <%= c.byRole || '?' %> on <%= fmtDateTime(c.at) %></small></p>
+            <% if (c.refundStatus === 'failed') { %><p class="ap-mute">The automatic refund failed. Refund it from the Razorpay dashboard, then reply here.</p><% } %>
+          <% } %>
+          <a class="sx-btn sx-btn-ghost" href="/bookings/<%= booking._id %>">Open booking</a>
+        </section>
+      <% } %>
+    </aside>
+  </div>
+</div>
+<script src="/js/support.js" defer></script>

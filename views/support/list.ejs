@@ -1,0 +1,31 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <div class="sx-pagehead hd-top">
+    <div><h1>Help &amp; support</h1><p>Write to the Stayora team about a booking, payment, refund or anything else. We reply here.</p></div>
+    <div class="hd-actions"><a class="sx-btn" href="/support/new"><i class="fa-solid fa-plus"></i> New request</a></div>
+  </div>
+
+  <div class="sp-quick">
+    <a class="ap-card" href="/support/new?category=booking"><i class="fa-solid fa-calendar-xmark"></i><b>Booking not working</b><small>Payment page stuck, dates not available, error while booking</small></a>
+    <a class="ap-card" href="/support/new?category=refund"><i class="fa-solid fa-indian-rupee-sign"></i><b>Refund not received</b><small>Cancelled but the money is not back yet</small></a>
+    <a class="ap-card" href="/support/new?category=payment"><i class="fa-solid fa-credit-card"></i><b>Money taken, no booking</b><small>Payment cut from the bank but no e-ticket</small></a>
+    <a class="ap-card" href="/support/new?category=safety"><i class="fa-solid fa-shield-halved"></i><b>Safety concern</b><small>Something unsafe at a stay. In an emergency call 112 first.</small></a>
+  </div>
+
+  <section class="ap-card">
+    <h3>Your requests</h3>
+    <% if (!tickets.length) { %><p class="ap-mute">You have not contacted support yet. Most answers are also in the <a href="/help">Help Center</a>.</p><% } %>
+    <div class="ib-list">
+      <% tickets.forEach(t => { const st = t.status; %>
+        <a class="ib-row<%= t.unreadUser ? ' unread' : '' %>" href="/support/<%= t._id %>">
+          <span class="ib-ph"><i class="fa-regular fa-life-ring"></i></span>
+          <span class="ib-main">
+            <b><%= t.subject %> <small>· <%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small></b>
+            <span class="ib-last"><span class="chip <%= st === 'resolved' ? 'ok' : st === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[st] %></span></span>
+          </span>
+          <span class="ib-meta"><small><%= fmtDateTime(t.lastMessageAt) %></small><% if (t.unreadUser) { %><span class="sn-badge">new</span><% } %></span>
+        </a>
+      <% }) %>
+    </div>
+  </section>
+</div>

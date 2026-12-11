@@ -1,0 +1,23 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap ap-narrow">
+  <div class="sx-pagehead"><h1>Contact Stayora support</h1><p>Tell us what went wrong. Money and safety problems are answered first.</p></div>
+  <form method="POST" action="/support" class="ap-card ap-form sp-form">
+    <label>What is the problem about?
+      <select name="category" required>
+        <option value="">Choose one</option>
+        <% Object.entries(CATEGORIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= category === k ? ' selected' : '' %>><%= v %><%= URGENT.includes(k) ? ' (urgent)' : '' %></option><% }) %>
+      </select>
+    </label>
+    <label>Which booking? <small>(optional)</small>
+      <select name="booking">
+        <option value="">Not about a booking</option>
+        <% if (booking && !recent.some(r => String(r._id) === String(booking._id))) { recent.unshift(booking); } %>
+        <% recent.forEach(r => { %><option value="<%= r._id %>"<%= booking && String(booking._id) === String(r._id) ? ' selected' : '' %>><%= r.code %> · <%= r.snapshot && r.snapshot.title %> · <%= fmtDate(r.checkIn) %></option><% }) %>
+      </select>
+    </label>
+    <label>Subject<input type="text" name="subject" required minlength="5" maxlength="120" placeholder="e.g. Refund not received for my cancelled booking"></label>
+    <label>Describe the problem<textarea name="body" required minlength="2" maxlength="2000" rows="6" placeholder="What happened, when, and what you see on the screen. Do not share your card number, OTP or password."></textarea></label>
+    <p class="ap-mute"><i class="fa-solid fa-lock"></i> Stayora will never ask for your OTP, card number or password.</p>
+    <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send to support</button>
+  </form>
+</div>

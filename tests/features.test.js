@@ -447,3 +447,105 @@ describe("map search, language, app install, pages", () => {
     assert.ok(show.includes('id="glDialog"') && show.includes('id="rpDialog"') && show.includes("bw-coupon"));
   });
 });
+
+describe("help & support, bulk reply, announcements", () => {
+  const SupportTicket = require("../Models/supportTicket.js");
+  const Announcement = require("../Models/announcement.js");
+  let bid, tid;
+
+  it("guest opens a request about their booking; writing again joins the same request", async () => {
+    bid = String((await Booking.findOne({ guest: guestU._id, status: "confirmed" }))._id);
+    const form = await (await guest.get(`/support/new?booking=${bid}&category=refund`)).text();
+    assert.ok(form.includes('value="refund" selected'), "category pre-selected");
+    let r = await guest.post("/support", { category: "refund", booking: bid, subject: "Refund not received yet", body: "I cancelled 10 days ago, no money yet." });
+    const t = await SupportTicket.findOne({ user: guestU._id });
+    tid = String(t._id);
+    assert.equal(loc(r), `/support/${tid}`);
+    assert.equal(t.urgent, true); assert.match(t.ref, /^SR-[0-9A-F]{6}$/); assert.ok(t.bookingCode);
+    r = await guest.post("/support", { category: "refund", booking: bid, subject: "Refund still not here", body: "Please help, writing again." });
+    assert.equal(loc(r), `/support/${tid}`);
+    assert.equal(await SupportTicket.countDocuments({ user: guestU._id }), 1, "no duplicate request");
+    assert.equal((await SupportTicket.findById(tid)).messages.length, 2);
+    // someone else's booking is refused
+    r = await guest2.post("/support", { category: "booking", booking: bid, subject: "Not my booking", body: "trying another booking" });
+    assert.match(loc(r), /^\/support\/new/);
+    assert.equal(await SupportTicket.countDocuments({ user: guest2U._id }), 0);
+  });
+
+  it("only the owner (and admins) can see a request", async () => {
+    assert.equal((await guest2.get(`/support/${tid}`)).status, 404);
+    assert.equal((await guest2.post(`/support/${tid}/reply`, { body: "hacking in" })).status, 404);
+    assert.equal((await guest.get(`/support/${tid}`)).status, 200);
+    assert.equal((await guest.get("/admin/support")).status, 403);
+    assert.equal((await guest.post("/admin/support/bulk", { scope: "all", action: "resolve" })).status, 403);
+    assert.equal((await admin.get(`/admin/support/${tid}`)).status, 200);
+  });
+
+  it("admin reply shows a badge to the user and sends one email", async () => {
+    const before = mailsTo("fguest@example.com", /support replied/i).length;
+    await admin.post(`/admin/support/${tid}/reply`, { body: "Your refund is on the way.", status: "answered" });
+    const t = await SupportTicket.findById(tid);
+    assert.equal(t.status, "answered"); assert.equal(t.unreadUser, true);
+    assert.equal(mailsTo("fguest@example.com", /support replied/i).length - before, 1);
+    let page = await (await guest.get("/trips")).text();
+    assert.ok(page.includes("sn-dot"), "unread dot in the navbar");
+    page = await (await guest.get(`/support/${tid}`)).text();
+    assert.ok(page.includes("Your refund is on the way."));
+    assert.equal((await SupportTicket.findById(tid)).unreadUser, false, "seen after opening");
+  });
+
+  it("admin replies to ALL matching requests at once (outage)", async () => {
+    // 40 users write about the same failed booking problem
+    const users = await User.insertMany(Array.from({ length: 40 }, (_, i) => ({ username: "bulk" + i, email: `bulk${i}@example.com` })));
+    await SupportTicket.insertMany(users.map(u => ({ user: u._id, userName: u.username, userEmail: u.email, category: "booking", subject: "Booking is not going through", messages: [{ from: "user", body: "Payment page fails" }] })));
+    const page = await (await admin.get("/admin/support?category=booking")).text();
+    assert.ok(page.includes("All 40 matching"));
+    // outbox sirf 20 yaad rakhta hai, isliye console par chhape gaye mails gino
+    let sent = 0; const log = console.log;
+    console.log = (...x) => { if (/\[mail:console\] To: bulk\d+@/.test(String(x[0]))) sent++; else log(...x); };
+    let r;
+    try { r = await admin.post("/admin/support/bulk", { scope: "all", category: "booking", status: "", q: "", action: "reply", body: "The payment problem is fixed now. Please try again.", notifyEmail: "1" }); }
+    finally { console.log = log; }
+    assert.equal(r.status, 302);
+    assert.equal(await SupportTicket.countDocuments({ category: "booking", status: "answered", unreadUser: true }), 40);
+    assert.equal(sent, 25, "email capped, the rest see it on the site");
+    assert.equal((await SupportTicket.findById(tid)).status, "answered", "other category untouched");
+    const one = await SupportTicket.findOne({ userName: "bulk7" });
+    assert.equal(one.messages.at(-1).bulk, true);
+    // selected ids only + resolve
+    await admin.post("/admin/support/bulk", { scope: "selected", ids: String(one._id), action: "resolve" });
+    assert.equal((await SupportTicket.findById(one._id)).status, "resolved");
+    assert.equal(await SupportTicket.countDocuments({ category: "booking", status: "resolved" }), 1);
+  });
+
+  it("announcement reaches the chosen audience and can be closed", async () => {
+    await admin.post("/admin/announcements", { title: "Payments are slow right now", body: "We are fixing it.", audience: "hosts", level: "warning", days: "1" });
+    const a = await Announcement.findOne();
+    assert.ok(a && a.active);
+    assert.ok((await (await host.get("/listings")).text()).includes("Payments are slow right now"), "host sees it");
+    assert.ok(!(await (await guest2.get("/listings")).text()).includes("Payments are slow right now"), "non-host does not");
+    assert.ok(!(await (await anon.get("/listings")).text()).includes("Payments are slow right now"));
+    assert.equal(loc(await host.post(`/announcements/${a._id}/dismiss`, { next: "/listings" })), "/listings");
+    assert.ok(!(await (await host.get("/listings")).text()).includes("Payments are slow right now"), "closed");
+    await admin.post("/admin/announcements", { title: "Diwali offer for everyone", audience: "all", level: "success", days: "3" });
+    assert.ok((await (await anon.get("/listings")).text()).includes("Diwali offer for everyone"), "visitors too");
+    assert.equal((await guest.post("/admin/announcements", { title: "Not an admin", audience: "all" })).status, 403);
+    await admin.post(`/admin/announcements/${a._id}/toggle`);
+    assert.equal((await Announcement.findById(a._id)).active, false);
+  });
+
+  it("support, duties and failed-refund pages render", async () => {
+    await Booking.updateOne({ _id: bid }, { $set: { "cancel.refundStatus": "failed", "cancel.refundAmount": 100 } });
+    const ad = await (await admin.get("/admin")).text();
+    assert.ok(ad.includes("Admin duties") && ad.includes('id="announcements"') && ad.includes("Refunds needing attention"));
+    assert.ok(ad.includes((await Booking.findById(bid)).code), "failed refund listed");
+    await Booking.updateOne({ _id: bid }, { $set: { "cancel.refundStatus": "none" } });
+    for (const [c, p] of [[guest, "/support"], [guest, "/support/new"], [admin, "/admin/support"], [admin, "/admin/support?status=resolved&q=SR-"], [anon, "/hosting"], [anon, "/help"]]) {
+      assert.equal((await c.get(p)).status, 200, p);
+    }
+    assert.ok((await (await host.get("/host")).text()).includes("Your responsibilities as a host"));
+    assert.ok((await (await anon.get("/hosting")).text()).includes("Honour every booking"));
+    assert.ok((await (await guest.get(`/bookings/${bid}`)).text()).includes(`/support/new?booking=${bid}`));
+    assert.equal(loc(await anon.get("/support")).startsWith("/login"), true);
+  });
+});

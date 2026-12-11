@@ -1,0 +1,19 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap ap-narrow">
+  <p><a href="/support" class="sx-back"><i class="fa-solid fa-arrow-left"></i> All requests</a></p>
+  <div class="sx-pagehead">
+    <h1><%= tk.subject %></h1>
+    <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><%= tk.bookingCode ? ' · booking ' + tk.bookingCode : '' %> · <span class="chip <%= tk.status === 'resolved' ? 'ok' : tk.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[tk.status] %></span></p>
+  </div>
+  <section class="ap-card">
+    <%- include('../includes/support-messages.ejs', { tk, admin: false }) %>
+    <% if (tk.status === 'open') { %><p class="ap-mute sp-wait"><i class="fa-regular fa-clock"></i> We have your message. Support replies within 24 hours (money and safety problems first). You will see the reply here and get an email.</p><% } %>
+    <form method="POST" action="/support/<%= tk._id %>/reply" class="ap-form sp-reply">
+      <label><%= tk.status === 'resolved' ? 'Problem came back? Write here to reopen' : 'Add a message' %><textarea name="body" required minlength="2" maxlength="2000" rows="3"></textarea></label>
+      <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send</button>
+    </form>
+    <% if (tk.status !== "resolved") { %>
+      <form method="POST" action="/support/<%= tk._id %>/resolve" class="sp-resolve"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-check"></i> My problem is solved</button></form>
+    <% } %>
+  </section>
+</div>

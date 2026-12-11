@@ -169,6 +169,24 @@ const templates = {
             html: layout("New stays for your search", p(`New places match your saved search <strong>${esc(name)}</strong>:`) + `<ul style="padding-left:18px;color:#444">${items}</ul>`, { url: link, label: "See them all" })
         };
     },
+    // Support request par Stayora team ka jawab
+    supportReply(ticket, ref, body, link) {
+        const short = String(body || "").slice(0, 600);
+        return {
+            subject: `Stayora support replied: ${ref} ${ticket.subject}`,
+            text: `Our support team replied to your request ${ref} ("${ticket.subject}"):\n\n${short}\n\nReply or mark it solved: ${link}`,
+            html: layout("Our support team replied", p(`About your request <strong>${esc(ref)}</strong>: ${esc(ticket.subject)}`) +
+                `<blockquote style="margin:0 0 14px;padding:12px 16px;background:#f7f7f7;border-radius:10px;color:#333;white-space:pre-wrap">${esc(short)}</blockquote>`, { url: link, label: "Open your request" })
+        };
+    },
+    // Naya support request (SUPPORT_NOTIFY_EMAIL par admin ko)
+    supportNew(ticket, ref, categoryLabel, link) {
+        return {
+            subject: `${ticket.urgent ? "[Urgent] " : ""}New support request ${ref}: ${ticket.subject}`,
+            text: `${ticket.userName} opened ${ref} (${categoryLabel}${ticket.bookingCode ? ", booking " + ticket.bookingCode : ""}): ${ticket.subject}\n\n${link}`,
+            html: layout("New support request", p(`<strong>${esc(ticket.userName)}</strong> opened <strong>${esc(ref)}</strong> · ${esc(categoryLabel)}${ticket.bookingCode ? " · booking " + esc(ticket.bookingCode) : ""}`) + p(esc(ticket.subject)), { url: link, label: "Open in admin" })
+        };
+    },
     // Admin ki warning
     accountWarning(user, reason, link) {
         return {
