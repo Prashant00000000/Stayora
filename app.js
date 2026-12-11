@@ -698,7 +698,11 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
             (bookable && wanted) ? bookingService.nightsFree(listing._id, wanted.nights) : true
         ]);
         const wantedTaken = !wantedFree;
-        const similarStays = await alternatives.similar({ listing, fetchCards, nights: wantedTaken ? wanted.nights : null, limit: 4 }).catch(() => []);
+        // Bina dates wali list 2 minute cache (har visitor par database se dobara nahi). Dates wali hamesha taaza.
+        const similarStays = await (wantedTaken
+            ? alternatives.similar({ listing, fetchCards, nights: wanted.nights, limit: 4 })
+            : cached("similar:" + listing._id, 2 * 60 * 1000, () => alternatives.similar({ listing, fetchCards, limit: 4 }))
+        ).catch(() => []);
         return { sold, wantedTaken, similarStays };
     })();
 
