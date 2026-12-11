@@ -1,0 +1,74 @@
+<% layout('layouts/boilerplate') %>
+<% const qs = (o) => new URLSearchParams(Object.assign({}, q, o)).toString(); %>
+<div class="ap">
+  <div class="sx-pagehead ad-head">
+    <div><h1>Support requests</h1><p>Urgent (payment, refund, safety) first, then oldest first.</p></div>
+    <a class="sx-btn sx-btn-ghost" href="/admin#announcements"><i class="fa-solid fa-bullhorn"></i> Message everyone (banner)</a>
+  </div>
+
+  <div class="hd-stats">
+    <a class="hd-stat" href="/admin/support?<%= qs({ status: 'open', page: 1 }) %>"><span>Waiting for us</span><b><%= counts.open || 0 %></b></a>
+    <a class="hd-stat" href="/admin/support?<%= qs({ status: 'answered', page: 1 }) %>"><span>Replied</span><b><%= counts.answered || 0 %></b></a>
+    <a class="hd-stat" href="/admin/support?<%= qs({ status: 'resolved', page: 1 }) %>"><span>Solved</span><b><%= counts.resolved || 0 %></b></a>
+  </div>
+
+  <form method="GET" action="/admin/support" class="ap-card ap-inline sp-filter">
+    <label>Status<select name="status">
+      <option value="">Open and replied</option>
+      <% Object.entries(STATUSES).forEach(([k, v]) => { %><option value="<%= k %>"<%= q.status === k ? ' selected' : '' %>><%= v %></option><% }) %>
+    </select></label>
+    <label>Type<select name="category">
+      <option value="">All types</option>
+      <option value="urgent"<%= q.category === 'urgent' ? ' selected' : '' %>>Urgent only</option>
+      <% Object.entries(CATEGORIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= q.category === k ? ' selected' : '' %>><%= v %><%= catCounts[k] ? ' (' + catCounts[k] + ' open)' : '' %></option><% }) %>
+    </select></label>
+    <label>Search<input type="search" name="q" value="<%= q.q %>" maxlength="80" placeholder="SR-, STY-, name, email, subject"></label>
+    <button class="sx-btn" type="submit">Filter</button>
+  </form>
+
+  <form method="POST" action="/admin/support/bulk" class="ap-card sp-bulk" id="spBulk">
+    <input type="hidden" name="status" value="<%= q.status %>"><input type="hidden" name="category" value="<%= q.category %>"><input type="hidden" name="q" value="<%= q.q %>">
+    <h3>Reply to many at once</h3>
+    <p class="ap-mute">Use this when many people have the same problem (for example payments failing for an hour). Everyone gets the reply in their request and sees a badge on Stayora. Email goes to the first <%= BULK_EMAIL_CAP %> only.</p>
+    <div class="sp-canned">
+      <% CANNED.forEach(c => { %><button type="button" class="chip done" data-canned="<%= c.text %>"><%= c.label %></button><% }) %>
+    </div>
+    <textarea name="body" rows="3" maxlength="2000" placeholder="Reply that everyone will get"></textarea>
+    <div class="ap-inline">
+      <label>Send to<select name="scope">
+        <option value="selected">Ticked requests below</option>
+        <option value="all">All <%= total %> matching the filter</option>
+      </select></label>
+      <label>Then<select name="action">
+        <option value="reply">Reply (keep open)</option>
+        <option value="reply_resolve">Reply and mark solved</option>
+        <option value="resolve">Only mark solved (no reply)</option>
+      </select></label>
+      <label class="sp-check"><input type="checkbox" name="notifyEmail" value="1" checked> Also email (first <%= BULK_EMAIL_CAP %>)</label>
+      <button class="sx-btn" type="submit" data-confirm="Send this to all the chosen requests?"><i class="fa-solid fa-reply-all"></i> Send</button>
+    </div>
+
+    <div class="sp-table">
+      <label class="sp-row sp-row-h"><input type="checkbox" id="spAll" aria-label="Tick all on this page"><span>Request</span><span>From</span><span>Status</span><span>Last update</span></label>
+      <% if (!tickets.length) { %><p class="ap-mute">No requests match.</p><% } %>
+      <% tickets.forEach(t => { %>
+        <div class="sp-row<%= t.unreadAdmin ? ' unread' : '' %>">
+          <input type="checkbox" name="ids" value="<%= t._id %>" aria-label="Tick <%= t.ref %>">
+          <span><a href="/admin/support/<%= t._id %>"><b><%= t.subject %></b></a><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small><% if (t.urgent) { %> <span class="chip bad">urgent</span><% } %></span>
+          <span><%= t.userName %><small><%= t.userEmail %></small></span>
+          <span><span class="chip <%= t.status === 'resolved' ? 'ok' : t.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[t.status] %></span></span>
+          <span><small><%= fmtDateTime(t.lastMessageAt) %></small></span>
+        </div>
+      <% }) %>
+    </div>
+  </form>
+
+  <% if (pages > 1) { %>
+    <nav class="sp-pages">
+      <% if (page > 1) { %><a class="sx-btn sx-btn-ghost" href="/admin/support?<%= qs({ page: page - 1 }) %>">Previous</a><% } %>
+      <span>Page <%= page %> of <%= pages %></span>
+      <% if (page < pages) { %><a class="sx-btn sx-btn-ghost" href="/admin/support?<%= qs({ page: page + 1 }) %>">Next</a><% } %>
+    </nav>
+  <% } %>
+</div>
+<script src="/js/support.js" defer></script>

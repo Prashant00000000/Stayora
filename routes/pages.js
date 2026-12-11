@@ -5,6 +5,7 @@ const express = require("express");
 const Joi = require("joi");
 const ContactMessage = require("../Models/contact.js");
 const pricing = require("../utils/pricing.js");
+const { HOST_DUTIES } = require("../utils/duties.js");
 
 // FAQ / Terms mein booking ke niyam code (utils/pricing.js) se aate hain, taaki page kabhi purana na ho
 const R = pricing.RULES;
@@ -66,10 +67,12 @@ const PAGES = {
           : "After your stay (or once the host checks you in), open the listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Only guests who stayed can review, so every review is real." },
         { c: "Reviews", q: "Why can I only review a listing once?", a: "One review per guest keeps ratings fair and stops anyone from inflating or attacking a score. You can delete your review and write a new one." },
         { c: "Reviews", q: "Can I delete someone else's review?", a: "No. Only the author of a review can delete it. Our team can remove reviews that break the rules." },
+        { c: "Bookings", q: "My booking failed or my refund has not come. Who do I contact?", a: "Open Help & support from the menu (or Contact support on your booking page), choose the problem and send it. Stayora support replies there and by email. Payment, refund and safety problems are answered first. If many people have the same problem, we also show a notice at the top of the site." },
         { c: "Safety", q: "How do I report a problem?", a: "Use the Contact page and choose Report a problem. Include the listing name and what went wrong." },
         { c: "Safety", q: "Is it safe to pay outside the platform?", a: "We advise against it. Be careful with anyone who asks you to move a conversation or a payment away from Stayora." }
       ]},
-      { type: "cta", text: "Didn't find your answer?", label: "Contact us", href: "/contact" }
+      { type: "cta", text: "Problem with a booking, payment or refund?", label: "Contact support", href: "/support/new" },
+      { type: "cta", text: "Anything else?", label: "Contact us", href: "/contact" }
     ]
   },
 
@@ -138,6 +141,8 @@ const PAGES = {
         { icon: "fa-indian-rupee-sign", h: "Price it fairly", p: "Check similar listings nearby and set a competitive nightly rate." },
         { icon: "fa-star", h: "Learn from reviews", p: "Read guest feedback and keep improving the stay." }
       ]},
+      { type: "heading", h: "Your responsibilities as a host" },
+      { type: "cards", items: HOST_DUTIES },
       { type: "cta", text: "Ready to host?", label: "List your property", href: "/listings/new" }
     ]
   },

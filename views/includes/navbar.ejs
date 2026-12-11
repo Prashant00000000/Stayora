@@ -29,6 +29,7 @@
         <div class="sn-menu">
           <button type="button" class="sn-avatarbtn" id="snMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="snDrop">
             <span class="sn-avatar"><%= String(_u.username).charAt(0).toUpperCase() %></span>
+            <% if (typeof supportUnread !== 'undefined' && supportUnread) { %><span class="sn-dot" title="Support replied"></span><% } %>
             <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
           <div class="sn-drop" id="snDrop" hidden>
@@ -41,6 +42,7 @@
             <a href="/profile"><i class="fa-regular fa-user"></i> <%= t('Profile and security') %></a>
             <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></a><% } %>
             <a href="/listings/new"><i class="fa-solid fa-plus"></i> <%= t('List your property') %></a>
+            <a href="/support"><i class="fa-regular fa-life-ring"></i> <%= t('Help & support') %><% if (typeof supportUnread !== 'undefined' && supportUnread) { %> <span class="sn-badge sn-badge-in"><%= supportUnread %></span><% } %></a>
             <a href="/help"><i class="fa-regular fa-circle-question"></i> <%= t('Help Center') %></a>
             <form method="POST" action="/logout"><button type="submit"><i class="fa-solid fa-arrow-right-from-bracket"></i> <%= t('Log out') %></button></form>
           </div>

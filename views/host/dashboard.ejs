@@ -57,6 +57,16 @@
     <% }) %>
   </section>
 
+  <section class="ap-card" id="duties">
+    <details>
+      <summary class="duty-sum"><h3>Your responsibilities as a host</h3></summary>
+      <ul class="duty-list">
+        <% HOST_DUTIES.forEach(d => { %><li><i class="fa-solid <%= d.icon %>"></i><span><b><%= d.h %>.</b> <%= d.p %></span></li><% }) %>
+      </ul>
+      <p class="ap-mute">Problem with a guest, payment or payout? <a href="/support/new">Contact Stayora support</a>.</p>
+    </details>
+  </section>
+
   <section class="ap-card">
     <h3>Past and cancelled</h3>
     <% const hist = past.concat(cancelled).slice(0, 20); %>

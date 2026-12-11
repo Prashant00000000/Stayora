@@ -2,7 +2,7 @@
 <div class="ap">
   <div class="sx-pagehead ad-head">
     <div><h1>Admin</h1><p>Platform overview.</p></div>
-    <a class="sx-btn sx-btn-ghost" href="/admin/bookings.csv"><i class="fa-solid fa-file-csv"></i> Download bookings (CSV)</a>
+    <div class="hd-actions"><a class="sx-btn" href="/admin/support"><i class="fa-regular fa-life-ring"></i> Support requests</a><a class="sx-btn sx-btn-ghost" href="/admin/bookings.csv"><i class="fa-solid fa-file-csv"></i> Download bookings (CSV)</a></div>
   </div>
   <div class="hd-stats">
     <div class="hd-stat"><span>Users</span><b><%= stats.users %></b></div>
@@ -10,7 +10,54 @@
     <div class="hd-stat"><span>Confirmed bookings</span><b><%= stats.confirmed %></b></div>
     <div class="hd-stat"><span>GMV / fees</span><b><%= inr(stats.gmv) %></b><small>fees <%= inr(stats.fees) %></small></div>
     <a class="hd-stat" href="#reports"><span>Open reports</span><b><%= stats.openReports %></b></a>
+    <a class="hd-stat" href="/admin/support?status=open"><span>Support waiting</span><b><%= stats.supportOpen %></b><small><%= stats.supportUrgent %> urgent</small></a>
+    <a class="hd-stat" href="#refunds"><span>Failed refunds</span><b><%= failedRefunds.length %></b></a>
   </div>
+
+  <section class="ap-card" id="duties">
+    <h3>Admin duties</h3>
+    <p class="ap-mute">What the Stayora team does every day to keep guests and hosts safe.</p>
+    <ul class="duty-list">
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Answer support requests every day.</b> Urgent ones (payment, refund, safety) first, then oldest first. Aim to reply within 24 hours. <a href="/admin/support">Open the queue</a></span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>When something breaks for many people</b> (payments failing, site slow): put up an announcement below so everyone sees it at once, then reply to all matching requests together with "Reply to many at once".</span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Fix failed refunds.</b> If an automatic refund failed, refund it from the Razorpay dashboard and tell the guest in their support request.</span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Handle reports.</b> Hide fake or unsafe listings, remove abusive reviews, warn the owner.</span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Stop fraud.</b> Warn users who break the rules; suspend accounts used for fraud or abuse (their listings hide automatically).</span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Manage coupons.</b> Create offers with limits, and expire ones that are being misused.</span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Accounts and tax.</b> Download the bookings CSV every month for accounts and GST filing.</span></li>
+      <li><i class="fa-solid fa-circle-check"></i><span><b>Keep the admin account safe.</b> Use two-step login (OTP), never share the password, and change secret keys if they ever leak.</span></li>
+    </ul>
+  </section>
+
+  <section class="ap-card" id="announcements">
+    <h3>Message everyone (announcement)</h3>
+    <p class="ap-mute">Shows as a strip at the top of every page for the people you choose, even lakhs of users at once. No emails are sent. People can close it.</p>
+    <form method="POST" action="/admin/announcements" class="ad-ann-form">
+      <label class="wide">Title<input type="text" name="title" required minlength="3" maxlength="100" placeholder="e.g. Payments are slow right now"></label>
+      <label class="wide">Message <small>(optional)</small><textarea name="body" maxlength="600" rows="2" placeholder="e.g. We are fixing it. If money was taken but no booking was made, it comes back automatically in 5 to 7 days."></textarea></label>
+      <label>Who sees it<select name="audience"><% Object.entries(AUDIENCES).forEach(([k, v]) => { %><option value="<%= k %>"><%= v %></option><% }) %></select></label>
+      <label>Type<select name="level"><% Object.entries(LEVELS).forEach(([k, v]) => { %><option value="<%= k %>"><%= v %></option><% }) %></select></label>
+      <label>Show for<select name="days"><option value="1">1 day</option><option value="3" selected>3 days</option><option value="7">7 days</option><option value="30">30 days</option></select></label>
+      <div><button class="sx-btn" type="submit"><i class="fa-solid fa-bullhorn"></i> Publish</button></div>
+    </form>
+    <% annList.forEach(a => { const live = a.active && new Date(a.endsAt) > new Date(); %>
+      <div class="ad-ann">
+        <span><span class="chip <%= live ? (a.level === 'warning' ? 'warn' : 'ok') : 'done' %>"><%= live ? 'live' : 'stopped' %></span> <b><%= a.title %></b><small> · <%= AUDIENCES[a.audience] %> · until <%= fmtDateTime(a.endsAt) %></small></span>
+        <form method="POST" action="/admin/announcements/<%= a._id %>/toggle"><button class="sx-link-btn" type="submit"><%= a.active ? 'Stop' : 'Show again' %></button></form>
+      </div>
+    <% }) %>
+  </section>
+
+  <section class="ap-card" id="refunds">
+    <h3>Refunds needing attention</h3>
+    <% if (!failedRefunds.length) { %><p class="ap-mute">No failed refunds. All good.</p><% } %>
+    <% failedRefunds.forEach(b => { const c = b.cancel || {}; %>
+      <div class="ad-user">
+        <span><a href="/bookings/<%= b._id %>"><b><%= b.code %></b></a> · <%= b.guestName %><small><%= b.snapshot && b.snapshot.title %> · refund <%= inr(c.refundAmount || 0) %> of <%= inr(b.total) %> · cancelled <%= fmtDateTime(c.at) %></small></span>
+        <a class="sx-link-btn" href="/admin/support?q=<%= encodeURIComponent(b.code) %>&amp;status=">Support requests</a>
+      </div>
+    <% }) %>
+  </section>
 
   <section class="ap-card" id="reports">
     <h3>Reports</h3>

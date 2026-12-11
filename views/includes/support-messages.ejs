@@ -1,0 +1,13 @@
+<%# Ek support ticket ki baatcheet (user aur admin dono pages par) %>
+<div class="sp-thread">
+  <% tk.messages.forEach((m, i) => { const last = i === tk.messages.length - 1; %>
+    <div class="sp-msg <%= m.from === 'admin' ? 'sp-admin' : 'sp-user' %>"<% if (last) { %> id="last"<% } %>>
+      <div class="sp-msg-h">
+        <b><%= m.from === 'admin' ? 'Stayora support' : (admin ? (m.authorName || tk.userName) : 'You') %></b>
+        <% if (m.bulk && admin) { %><span class="chip done">sent to many</span><% } %>
+        <small><%= fmtDateTime(m.at) %></small>
+      </div>
+      <p><%= m.body %></p>
+    </div>
+  <% }) %>
+</div>

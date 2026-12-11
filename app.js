@@ -32,6 +32,8 @@ const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, inferCategory } = requ
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
+const SupportTicket = require("./Models/supportTicket.js");
+const announcementsSvc = require("./services/announcements.js");
 const { cached, clearCache } = require("./utils/cache.js");
 
 // Optional packages: install nahi hon to app chalegi, bas wo protection band rahegi
@@ -140,6 +142,9 @@ app.locals.t = i18n.translator("en");
 app.locals.lang = "en";
 app.locals.LANGS = i18n.LANGS;
 app.locals.unreadMessages = 0;
+app.locals.supportUnread = 0;
+app.locals.HOST_DUTIES = require("./utils/duties.js").HOST_DUTIES;
+app.locals.announcements = [];
 app.locals.currentPath = "/";
 app.locals.REPORT_REASONS = require("./Models/report.js").REASONS;
 app.locals.accountWarning = null;
@@ -233,8 +238,20 @@ app.use((req, res, next) => {
 // Navbar ke liye unread messages (sirf logged-in user ke HTML pages par, ek chhoti indexed count query)
 app.use((req, res, next) => {
     if (!req.user || req.method !== "GET" || req.get("x-requested-with") === "fetch" || req.path.startsWith("/api/")) return next();
-    Message.countDocuments({ to: req.user._id, readAt: null })
-        .then(n => { res.locals.unreadMessages = n; })
+    Promise.all([
+        Message.countDocuments({ to: req.user._id, readAt: null }),
+        SupportTicket.countDocuments({ user: req.user._id, unreadUser: true })
+    ])
+        .then(([n, s]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; })
+        .catch(() => { })
+        .then(() => next());
+});
+
+// Admin ke announcements (har HTML page ke upar patti). Active list 30s cache hoti hai, to lakh users par bhi halka.
+app.use((req, res, next) => {
+    if (req.method !== "GET" || req.get("x-requested-with") === "fetch" || req.path.startsWith("/api/")) return next();
+    announcementsSvc.forRequest(req, { Listing, Booking })
+        .then(list => { res.locals.announcements = list; })
         .catch(() => { })
         .then(() => next());
 });
@@ -934,6 +951,9 @@ app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, w
 
 // Guest <-> host messages + inbox
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
+
+// Help & support tickets (user <-> Stayora), admin bulk reply, announcements
+app.use(require("./routes/support.js")({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash, makeLimiter, safePath }));
 
 // Report, saved searches, price alerts, map search, language, cron
 app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath, makeLimiter, VISIBLE }));
