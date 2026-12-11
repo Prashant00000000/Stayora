@@ -73,6 +73,18 @@ const rupee = (n) => "₹" + (Number(n) || 0).toLocaleString("en-IN");
 const dateStr = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 const templates = {
+    // Security notice: new login, password changed, passkey added... `what` is a short line we wrote, never user input
+    securityAlert(user, what, details, link) {
+        const lines = (details || []).filter(Boolean);
+        return {
+            subject: `Stayora security alert: ${what}`,
+            text: `Hi ${user.username}, ${what}.\n${lines.join("\n")}\nIf this was you, you don't need to do anything. If not, change your password and log out of other devices: ${link}`,
+            html: layout("Security alert", p(`Hi ${esc(user.username)}, <strong>${esc(what)}</strong>.`) +
+                (lines.length ? p(lines.map(esc).join("<br>")) : "") +
+                p("If this was you, you don't need to do anything. If it wasn't, change your password now and log out of your other devices."),
+                { url: link, label: "Check my account" })
+        };
+    },
     verifyEmail(user, link) {
         return {
             subject: "Verify your email for Stayora",

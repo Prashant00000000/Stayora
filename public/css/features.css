@@ -321,3 +321,18 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 @media print {
   .rc-actions, .sa-card > .sa-btn, nav, footer, .navbar { display:none !important; }
 }
+/* Sessions, security activity, admin security log */
+.sec-list { list-style:none; padding:0; margin:10px 0 12px; }
+.sec-list li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--sx-line, #eee); }
+.sec-list li > span { display:block; }
+.sec-list li > span > i { color:#e31c5f; margin-right:6px; }
+.sec-list li small { display:block; margin-top:2px; }
+.sec-list form { margin:0; }
+.sec-list .chip { margin-left:4px; }
+.sec-events li.sec-bad > span > i { color:#c13515; }
+.sec-check { display:flex; align-items:center; gap:6px; }
+.sec-table-wrap { overflow-x:auto; }
+.sec-table { width:100%; border-collapse:collapse; font-size:.9rem; }
+.sec-table th, .sec-table td { text-align:left; padding:8px 10px; border-top:1px solid var(--sx-line, #eee); vertical-align:top; }
+.sec-table small { display:block; }
+.sec-table tr.sec-bad td { background:rgba(193,53,21,.05); }

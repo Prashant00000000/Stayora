@@ -1,6 +1,7 @@
 // Admin panel: platform stats, users (suspend / warn), bookings (CSV), coupons, reports (flags), contact messages.
 // Admin banane ke liye:  node scripts/make-admin.js <username>
 const express = require("express");
+const security = require("../services/security.js");
 const mongoose = require("mongoose");
 const Joi = require("joi");
 const pricing = require("../utils/pricing.js");
@@ -31,6 +32,8 @@ const actSchema = Joi.object({ action: Joi.string().valid("dismiss", "remove", "
 module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }) {
     const router = express.Router();
     router.use("/admin", isLoggedIn, requireAdmin);
+    // Every admin change goes in the security log (who, what, when). GET pages are not logged.
+    router.use("/admin", (req, res, next) => { if (req.method !== "GET") security.log(req, "admin_action", { user: req.user, meta: { action: req.method + " " + req.path.slice(0, 120) } }); next(); });
     const parse = (schema, src) => schema.validate(src, { abortEarly: true, stripUnknown: true });
     const idOr404 = (id, what) => { if (!mongoose.isValidObjectId(id)) throw new Expresserror(what + " not found", 404); };
 

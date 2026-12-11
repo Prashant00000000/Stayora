@@ -173,6 +173,44 @@
           </form>
         </details>
       </section>
+      <!-- Sessions -->
+      <section class="ap-card" id="sessions">
+        <h3>Where you're logged in</h3>
+        <p class="ap-mute">If you see a device you don't know, log it out and change your password. Logins end by themselves after 7 days without use<%= u.role === 'admin' ? ' (2 hours for admins)' : '' %>.</p>
+        <% const ss = (typeof sessions !== 'undefined' && sessions) || []; const cur = (typeof thisSession !== 'undefined' && thisSession) || ''; const ml = (typeof methodLabel !== 'undefined' && methodLabel) || {}; %>
+        <ul class="sec-list">
+          <% ss.forEach(s => { const mine = String(s._id) === String(cur); %>
+            <li>
+              <span><i class="fa-solid <%= /Android|iOS/.test(s.device || '') ? 'fa-mobile-screen' : 'fa-laptop' %>" aria-hidden="true"></i>
+                <b><%= s.device || 'Unknown device' %></b><% if (mine) { %> <span class="chip ok">This device</span><% } %>
+                <small class="ap-mute">Logged in <%= fmtDateTime(s.createdAt) %> with <%= ml[s.method] || s.method %> · last active <%= fmtDateTime(s.lastSeenAt) %><%= s.ip ? ' · IP ' + s.ip : '' %></small></span>
+              <% if (!mine) { %>
+                <form method="POST" action="/account/sessions/<%= s._id %>/end"><button class="sx-btn sx-btn-ghost" type="submit">Log out</button></form>
+              <% } %>
+            </li>
+          <% }) %>
+        </ul>
+        <% if (ss.length > 1) { %>
+          <form method="POST" action="/account/sessions/end-others"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-right-from-bracket"></i> Log out of all other devices</button></form>
+        <% } %>
+      </section>
+
+      <!-- Recent security activity -->
+      <section class="ap-card" id="activity">
+        <h3>Recent security activity</h3>
+        <% const ev = (typeof events !== 'undefined' && events) || []; %>
+        <% const EV = { login: 'Logged in', login_failed: 'Wrong password', login_locked: 'Login blocked (too many tries)', account_locked: 'Password login paused', '2fa_failed': 'Wrong 2-step code', '2fa_backup_used': '2-step backup code used', '2fa_enabled': '2-step verification turned on', '2fa_disabled': '2-step verification turned off', '2fa_disable_failed': 'Failed try to turn off 2-step', passkey_added: 'Passkey added', passkey_removed: 'Passkey removed', password_changed: 'Password changed', password_reset: 'Password reset', reset_requested: 'Password reset email asked for', recovery_codes_made: 'Recovery codes made', recovery_code_used: 'Recovery code used', recovery_code_failed: 'Wrong recovery code', oauth_connected: 'Account connected', oauth_removed: 'Account removed', session_ended: 'A device was logged out', sessions_ended: 'Other devices logged out', logout: 'Logged out', login_suspended: 'Login refused (suspended)', oauth_failed: 'Google/GitHub sign-in failed', admin_action: 'Admin action' }; %>
+        <% if (!ev.length) { %><p class="ap-mute">Nothing yet.</p><% } else { %>
+          <ul class="sec-list sec-events">
+            <% ev.forEach(e => { %>
+              <li class="<%= e.ok ? '' : 'sec-bad' %>"><span><i class="fa-solid <%= e.ok ? 'fa-circle-check' : 'fa-triangle-exclamation' %>" aria-hidden="true"></i>
+                <b><%= EV[e.type] || e.type.replace(/_/g, ' ') %></b><% if (e.meta && e.meta.provider) { %> (<%= e.meta.provider === 'github' ? 'GitHub' : e.meta.provider === 'google' ? 'Google' : e.meta.provider %>)<% } %><% if (e.meta && e.meta.newDevice) { %> <span class="chip warn">New device</span><% } %>
+                <small class="ap-mute"><%= fmtDateTime(e.at) %><%= e.device ? ' · ' + e.device : '' %><%= e.ip ? ' · IP ' + e.ip : '' %></small></span></li>
+            <% }) %>
+          </ul>
+        <% } %>
+      </section>
+
       <!-- Email alerts -->
       <section class="ap-card" id="alerts">
         <h3>Email alerts</h3>

@@ -15,6 +15,8 @@ const userSchema = new Schema({
     // Account recovery codes (if email is lost): only SHA-256 hashes, each works once
     recoveryCodes: { type: [String], select: false, default: undefined },
     recoveryCodesAt: { type: Date },
+    // Browsers this account has logged in from (hash of a random device cookie). A login from a new one sends an email.
+    knownDevices: { type: [String], select: false, default: undefined },
 
     // ----- Sign in with Google / GitHub (only the provider's account id is kept) -----
     googleId: { type: String, unique: true, sparse: true },

@@ -12,6 +12,7 @@ const passport = require("passport");
 const crypto = require("crypto");
 const passwords = require("./utils/password.js");
 const authService = require("./services/auth.js");
+const security = require("./services/security.js");
 
 const Listing = require('./Models/listing.js');
 const Review = require("./Models/reviews.js");
@@ -107,10 +108,30 @@ if (compression) app.use(compression());   // responses chhote (gzip)
 const TRUST_PROXY = process.env.TRUST_PROXY ? (Number(process.env.TRUST_PROXY) || 1) : (process.env.VERCEL ? 1 : 0);
 if (TRUST_PROXY) app.set("trust proxy", TRUST_PROXY);
 
-// Security headers (CSP band: tumhari CDN/inline scripts chalti rahein)
+// Security headers + Content Security Policy.
+// The CSP lists exactly where scripts, styles, frames and form posts may come from / go to: a script injected from
+// another site, a <base> tag, plugins, or framing our pages (clickjacking) are all blocked.
+// Inline scripts are still allowed ('unsafe-inline') because many pages use them; moving them to files with
+// nonces is the next step (see SECURITY.md).
 // referrerPolicy: browser ka normal default (helmet ka no-referrer form submit par Origin: null bhejta hai)
+const CSP = {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://checkout.razorpay.com", "https://*.razorpay.com"],
+    styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com"],
+    fontSrc: ["'self'", "data:", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"],
+    imgSrc: ["'self'", "data:", "blob:", "https:"],
+    connectSrc: ["'self'", "https://*.razorpay.com"],
+    frameSrc: ["https://maps.google.com", "https://www.google.com", "https://*.razorpay.com"],
+    workerSrc: ["'self'"],
+    manifestSrc: ["'self'"],
+    objectSrc: ["'none'"],
+    baseUri: ["'self'"],
+    frameAncestors: ["'self'"],
+    formAction: ["'self'", "https://accounts.google.com", "https://github.com", "https://*.razorpay.com"],
+    upgradeInsecureRequests: isProd ? [] : null
+};
 if (helmet) app.use(helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: { useDefaults: false, directives: CSP },
     crossOriginEmbedderPolicy: false,
     referrerPolicy: { policy: "strict-origin-when-cross-origin" }
 }));
@@ -221,6 +242,9 @@ passport.deserializeUser((key, done) => {
 // Flash message helper (ek baar dikhta hai, phir hat jata hai)
 const setFlash = (req, type, msg) => { req.session.flash = { type, msg }; };
 
+// Every logged-in request: is this login still allowed? (ended from another device, unused too long, too old)
+app.use(security.checkSession({ setFlash, wantsJson: (r) => wantsJson(r) }));
+
 // Har template mein: currentUser aur flash
 app.use((req, res, next) => {
     // Admin ne suspend kiya hua user turant logout ho jata hai
@@ -281,6 +305,13 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
 
+    // Modern browsers say where a request came from. Another site (or a sibling subdomain) is never allowed to POST here.
+    const fetchSite = req.get("sec-fetch-site");
+    if (fetchSite === "cross-site" || fetchSite === "same-site") {
+        console.warn(`[csrf] blocked ${req.method} ${req.path.replace(/\/(reset|verify-email)\/[^/]+/, "/$1/…")} | sec-fetch-site ${fetchSite}`);
+        return next(new Expresserror("Cross-site request blocked", 403));
+    }
+
     const origin = req.get("origin");
     // Origin: "null" ka matlab browser ne batane se mana kiya (privacy), to Referer dekho
     const source = (origin && origin !== "null") ? origin : req.get("referer");
@@ -293,7 +324,8 @@ app.use((req, res, next) => {
     try {
         if (new URL(source).host !== ourHost) throw new Error("cross-site");
     } catch (e) {
-        console.warn(`[csrf] blocked ${req.method} ${req.originalUrl} | from "${source}" | our host "${ourHost}"`);
+        // (tokens in /reset/... and /verify-email/... links are not written to the log)
+        console.warn(`[csrf] blocked ${req.method} ${req.path.replace(/\/(reset|verify-email)\/[^/]+/, "/$1/…")} | from "${String(source).slice(0, 200)}" | our host "${ourHost}"`);
         return next(new Expresserror("Cross-site request blocked", 403));
     }
     next();
@@ -359,7 +391,9 @@ const wishIdsOf = (req) => (req.user && Array.isArray(req.user.wishlist)) ? req.
 // ---------- AUTH HELPERS ----------
 
 // Sirf apni site ke andar ke path par redirect (open redirect attack se bachav)
-const safePath = (u) => (typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\")) ? u : "/listings";
+// Browsers ignore tabs/newlines inside URLs and treat "\" like "/", so "/\t/evil.com" or "/\evil.com" would leave the site.
+// Only a plain path on our site is allowed.
+const safePath = (u) => (typeof u === "string" && u.length <= 2000 && /^\/(?![\/\\])/.test(u) && !/[\\\u0000-\u001F\u007F]/.test(u)) ? u : "/listings";
 
 // Login zaroori hai
 // Browser ki fetch() call (JSON chahiye) hai ya normal page?
@@ -504,7 +538,7 @@ app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async 
 
         req.login(registeredUser, async (err) => {
             if (err) return next(err);
-            req.session.authAt = Date.now();   // login ka waqt (password change check ke liye)
+            try { await security.startSession(req, res, registeredUser, "signup"); } catch (e) { return next(e); }
             try { await accountRouter.issueEmailVerification(registeredUser, req); } catch (e) { console.error("[verify mail]", e.message); }
             setFlash(req, "success", `Welcome to Stayora, ${registeredUser.username}! Please verify your email (check your inbox).`);
             res.redirect(safePath(res.locals.returnTo));
@@ -531,6 +565,12 @@ app.post("/login", authLimiter, validateLogin, storeReturnTo, wrapAsync(async (r
     const r = await authService.login(req.body.username, req.body.password);
     const user = r.user;
     if (!user) {
+        security.log(req, r.error === "locked" ? "login_locked" : "login_failed", { user: r.uid, ok: false });
+        if (r.justLocked) {
+            const owner = await User.findById(r.uid).select("username email");
+            security.log(req, "account_locked", { user: r.uid, ok: false });
+            await security.notify(req, owner, "several wrong passwords were tried on your account", ["Password login is paused for a short while. You can still use a passkey, Google/GitHub or \"Forgot password\"."]);
+        }
         // Galat password aur "aisa user hai hi nahi" ka jawab ek jaisa (koi account ka pata na laga sake)
         const locked = r.error === "locked";
         return res.status(locked ? 429 : 401).render("users/login.ejs", {
@@ -540,6 +580,7 @@ app.post("/login", authLimiter, validateLogin, storeReturnTo, wrapAsync(async (r
         });
     }
     if (user.disabled) {
+        security.log(req, "login_suspended", { user, ok: false });
         return res.status(403).render("users/login.ejs", { error: "This account has been suspended. Please contact support.", values: { username: req.body.username } });
     }
 
@@ -548,14 +589,14 @@ app.post("/login", authLimiter, validateLogin, storeReturnTo, wrapAsync(async (r
         req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: res.locals.returnTo || null };
         return res.redirect("/login/2fa");
     }
-    finishLogin(req, res, next, user, res.locals.returnTo);
+    finishLogin(req, res, next, user, res.locals.returnTo, "", "password");
 }));
 
-function finishLogin(req, res, next, user, returnTo, extraMsg) {
-    req.login(user, (err) => {
+// req.login gives the browser a NEW session id (an id planted before login is useless), then we record the login
+function finishLogin(req, res, next, user, returnTo, extraMsg, method = "password", mfa = false) {
+    req.login(user, async (err) => {
         if (err) return next(err);
-        req.session.authAt = Date.now();   // login ka waqt (password change check ke liye)
-        User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => { });
+        try { await security.startSession(req, res, user, method, { mfa }); } catch (e) { return next(e); }
         setFlash(req, "success", `Welcome back, ${user.username}!` + (extraMsg ? " " + extraMsg : ""));
         res.redirect(safePath(returnTo));
     });
@@ -577,8 +618,16 @@ app.post("/login/2fa", authLimiter, wrapAsync(async (req, res, next) => {
     if (!p) { setFlash(req, "error", "That took too long. Please log in again."); return res.redirect("/login"); }
     p.tries = (p.tries || 0) + 1;
     if (p.tries > 5) { delete req.session.pending2fa; setFlash(req, "error", "Too many wrong codes. Please log in again."); return res.redirect("/login"); }
+    // Wrong codes count toward the same account lock as wrong passwords (restarting the login gives no extra tries)
+    const waitMin = await authService.lockedMinutes(p.uid);
+    if (waitMin) { delete req.session.pending2fa; setFlash(req, "error", `Too many wrong attempts. Please wait ${waitMin} minute${waitMin === 1 ? "" : "s"} and try again.`); return res.redirect("/login"); }
     const how = await accountRouter.checkSecondFactor(p.uid, req.body.code);
-    if (!how) return res.status(401).render("users/login2fa.ejs", { pageTitle: "Enter your code", error: "That code didn't work. Try the newest code from your app, or a backup code." });
+    if (!how) {
+        const f = await authService.recordFailure(p.uid);
+        security.log(req, "2fa_failed", { user: p.uid, ok: false });
+        if (f.locked) { delete req.session.pending2fa; setFlash(req, "error", `Too many wrong attempts. Please wait ${f.minutes} minute${f.minutes === 1 ? "" : "s"} and try again.`); return res.redirect("/login"); }
+        return res.status(401).render("users/login2fa.ejs", { pageTitle: "Enter your code", error: "That code didn't work. Try the newest code from your app, or a backup code." });
+    }
     const user = await User.findById(p.uid);
     delete req.session.pending2fa;
     if (!user || user.disabled) { setFlash(req, "error", "This account can't log in right now."); return res.redirect("/login"); }
@@ -586,8 +635,10 @@ app.post("/login/2fa", authLimiter, wrapAsync(async (req, res, next) => {
     if (how === "backup") {
         const left = ((await User.findById(user._id).select("+totpBackup").lean()).totpBackup || []).length;
         note = `You used a backup code (${left} left).`;
+        security.log(req, "2fa_backup_used", { user, meta: { left } });
     }
-    finishLogin(req, res, next, user, p.returnTo, note);
+    await User.updateOne({ _id: user._id }, { $set: { failedLogins: 0 }, $unset: { lockUntil: 1 } });
+    finishLogin(req, res, next, user, p.returnTo, note, "2fa", true);
 }));
 
 // ---------- Continue with Google / GitHub (services/oauth.js) ----------
@@ -598,8 +649,16 @@ const oauthRedirect = (req, key) => (process.env.BASE_URL || `${req.protocol}://
 app.get("/auth/:provider", authLimiter, (req, res) => {
     const key = req.params.provider;
     if (!oauth.enabled(key)) { setFlash(req, "error", "That sign-in option isn't available."); return res.redirect("/login"); }
+    // Connecting Google/GitHub to an account gives a new way in: an old (maybe stolen) session must log in again first
+    if (req.isAuthenticated() && !security.recentAuth(req)) {
+        return req.logout(() => {
+            req.session.returnTo = "/profile#connected";
+            setFlash(req, "error", `For your safety, please log in again, then connect ${oauth.PROVIDERS[key].name}.`);
+            res.redirect("/login");
+        });
+    }
     const s = oauth.start(key, oauthRedirect(req, key));
-    req.session.oauth = { key, state: s.state, verifier: s.verifier, at: Date.now(), returnTo: req.session.returnTo || null, link: req.isAuthenticated() };
+    req.session.oauth = { key, state: s.state, verifier: s.verifier, nonce: s.nonce, at: Date.now(), returnTo: req.session.returnTo || null, link: req.isAuthenticated() };
     res.redirect(s.url);
 });
 
@@ -618,22 +677,27 @@ app.get("/auth/:provider/callback", authLimiter, wrapAsync(async (req, res, next
     const key = req.params.provider;
     const o = req.session.oauth;
     delete req.session.oauth;                                   // har login ka state sirf ek baar
-    const fail = (msg) => { setFlash(req, "error", msg); res.redirect(o && o.link ? "/profile#connected" : "/login"); };
+    const fail = (msg, reason) => {
+        if (reason) security.log(req, "oauth_failed", { user: req.user, ok: false, meta: { provider: oauth.PROVIDERS[key] ? key : "unknown", reason } });
+        setFlash(req, "error", msg); res.redirect(o && o.link ? "/profile#connected" : "/login");
+    };
     if (!oauth.enabled(key) || !o || o.key !== key || Date.now() - o.at > 10 * 60 * 1000 || !oauth.sameState(o.state, req.query.state)) {
-        return fail("That sign-in link expired or was not started here. Please try again.");
+        return fail("That sign-in link expired or was not started here. Please try again.", "bad_state");
     }
-    if (req.query.error || typeof req.query.code !== "string" || req.query.code.length > 512) return fail("Sign-in was cancelled.");
+    if (req.query.error || typeof req.query.code !== "string" || req.query.code.length > 512) return fail("Sign-in was cancelled.", req.query.error ? "cancelled" : "bad_code");
     const name = oauth.PROVIDERS[key].name, field = key + "Id";
     let profile;
-    try { profile = await oauth.finish(key, req.query.code, o.verifier, oauthRedirect(req, key)); }
-    catch (e) { console.error("[oauth]", key, e.message); return fail(`We couldn't sign you in with ${name}. Please try again.`); }
-    if (!profile.id) return fail(`We couldn't sign you in with ${name}. Please try again.`);
+    try { profile = await oauth.finish(key, req.query.code, o.verifier, oauthRedirect(req, key), o.nonce); }
+    catch (e) { console.error("[oauth]", key, e.message); return fail(`We couldn't sign you in with ${name}. Please try again.`, "exchange_failed"); }
+    if (!profile.id) return fail(`We couldn't sign you in with ${name}. Please try again.`, "no_id");
 
     // Logged-in user "Connect" dabaye: isi account se jodo
     if (o.link && req.user) {
         const other = await User.findOne({ [field]: profile.id }).select("_id");
-        if (other && !other._id.equals(req.user._id)) return fail(`This ${name} account is already connected to another Stayora account.`);
+        if (other && !other._id.equals(req.user._id)) return fail(`This ${name} account is already connected to another Stayora account.`, "linked_elsewhere");
         await User.updateOne({ _id: req.user._id }, { $set: { [field]: profile.id } });
+        security.log(req, "oauth_connected", { user: req.user, meta: { provider: key } });
+        await security.notify(req, req.user, `${name} was connected to your account`, [`You can now log in with ${name}.`]);
         setFlash(req, "success", `${name} is now connected. You can use it to log in.`);
         return res.redirect("/profile#connected");
     }
@@ -641,7 +705,7 @@ app.get("/auth/:provider/callback", authLimiter, wrapAsync(async (req, res, next
     let user = await User.findOne({ [field]: profile.id });
     if (!user) {
         // Sirf provider ka VERIFIED email. Bina verified email ke kisi account se nahi jodte, na naya banate.
-        if (!profile.email) return fail(`Your ${name} account has no verified email address. Please verify it with ${name}, or sign up with email and password.`);
+        if (!profile.email) return fail(`Your ${name} account has no verified email address. Please verify it with ${name}, or sign up with email and password.`, "no_verified_email");
         user = await User.findOne({ email: profile.email }).select("+passwordHash +hash");
         if (user) {
             const set = { [field]: profile.id, emailVerified: true };
@@ -653,7 +717,11 @@ app.get("/auth/:provider/callback", authLimiter, wrapAsync(async (req, res, next
                 update.$unset = { passwordHash: 1, hash: 1, salt: 1 };
             }
             await User.updateOne({ _id: user._id }, update);
+            // The unknown password is gone, so every login made with it ends too
+            if (!user.emailVerified) await security.revokeOthers(user._id);
             user = await User.findById(user._id);
+            security.log(req, "oauth_connected", { user, meta: { provider: key, byEmail: true, tookOver: !user.passwordSet } });
+            await security.notify(req, user, `${name} was connected to your account`, [`It has the same verified email (${profile.email}), so we linked it.`]);
         } else {
             try {
                 user = await User.create({ username: await freeUsername(profile.hint || profile.email.split("@")[0]), email: profile.email, name: profile.name,
@@ -665,17 +733,17 @@ app.get("/auth/:provider/callback", authLimiter, wrapAsync(async (req, res, next
             }
         }
     }
-    if (user.disabled) return fail("This account has been suspended. Please contact support.");
+    if (user.disabled) return fail("This account has been suspended. Please contact support.", "suspended");
     // 2-step verification Google/GitHub ke baad bhi lagta hai
     if (user.totpEnabled) {
-        req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: o.returnTo };
+        req.session.pending2fa = { uid: String(user._id), at: Date.now(), tries: 0, returnTo: o.returnTo, method: key };
         return res.redirect("/login/2fa");
     }
-    finishLogin(req, res, next, user, o.returnTo);
+    finishLogin(req, res, next, user, o.returnTo, "", key);
 }));
 
 // Google/GitHub ko account se hatao. Aakhri login tareeka nahi hata sakte (warna account mein ghus hi na pao).
-app.post("/profile/connected/:provider/remove", isLoggedIn, authLimiter, wrapAsync(async (req, res) => {
+app.post("/profile/connected/:provider/remove", isLoggedIn, authLimiter, security.requireRecentAuth({ setFlash, wantsJson }), wrapAsync(async (req, res) => {
     const key = req.params.provider;
     if (!oauth.PROVIDERS[key]) throw new Expresserror("Not found", 404);
     const u = req.user, field = key + "Id";
@@ -685,18 +753,21 @@ app.post("/profile/connected/:provider/remove", isLoggedIn, authLimiter, wrapAsy
         return res.redirect("/profile#security");
     }
     await User.updateOne({ _id: u._id }, { $unset: { [field]: 1 } });
+    security.log(req, "oauth_removed", { user: u, meta: { provider: key } });
+    await security.notify(req, u, `${oauth.PROVIDERS[key].name} was removed from your account`);
     setFlash(req, "success", `${oauth.PROVIDERS[key].name} removed from your account.`);
     res.redirect("/profile#connected");
 }));
 
 // Logout POST hai (GET logout se koi bhi link ke zariye logout kara sakta tha)
-app.post("/logout", (req, res, next) => {
+app.post("/logout", wrapAsync(async (req, res, next) => {
+    if (req.user) { await security.endCurrent(req); security.log(req, "logout", { user: req.user }); }
     req.logout((err) => {
         if (err) return next(err);
         setFlash(req, "success", "You've been logged out");
         res.redirect("/listings");
     });
-});
+}));
 
 
 // ---------- LISTING ROUTES ----------
@@ -1083,6 +1154,8 @@ app.delete("/listings/:id/reviews/:reviewId", isLoggedIn, reviewDeleteLimiter, w
 app.use(accountRouter);
 // Passkeys and recovery codes (other ways in when the password is forgotten)
 app.use(require("./routes/recovery.js")({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, makeLimiter, safePath }));
+// Sessions list ("log out other devices") and the admin security log
+app.use(require("./routes/security.js")({ User, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }));
 
 // Bookings, payments, e-ticket, trips
 app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Payment, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter }));
