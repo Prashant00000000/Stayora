@@ -850,3 +850,141 @@ describe("continue with Google (OAuth with state + PKCE)", () => {
     await User.updateOne({ googleId: "g-100" }, { $set: { totpEnabled: false } });
   });
 });
+
+describe("forgot password: recovery codes and passkeys", () => {
+  const crypto = require("crypto");
+  const Passkey = require("../Models/passkey.js");
+  // POST JSON with the client's cookies
+  const fetchJson = async (c, p, body) => {
+    const h = { cookie: Object.entries(c.jar).map(([k, v]) => k + "=" + v).join("; "), "content-type": "application/json", accept: "application/json" };
+    const r = await fetch(base + p, { method: "POST", redirect: "manual", headers: h, body: JSON.stringify(body || {}) });
+    (r.headers.getSetCookie ? r.headers.getSetCookie() : []).forEach((ck) => { const [kv] = ck.split(";"); const i = kv.indexOf("="); c.jar[kv.slice(0, i)] = kv.slice(i + 1); });
+    return { status: r.status, body: await r.json() };
+  };
+
+  // ---- A tiny software "phone" that makes and uses a passkey (P-256, "none" attestation) ----
+  const b64u = (b) => Buffer.from(b).toString("base64url");
+  function cbor(v) {
+    const head = (major, n) => n < 24 ? Buffer.from([major << 5 | n]) : n < 256 ? Buffer.from([major << 5 | 24, n]) : Buffer.from([major << 5 | 25, n >> 8, n & 255]);
+    if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);
+    if (typeof v === "string") { const b = Buffer.from(v); return Buffer.concat([head(3, b.length), b]); }
+    if (Buffer.isBuffer(v)) return Buffer.concat([head(2, v.length), v]);
+    if (v instanceof Map) return Buffer.concat([head(5, v.size), ...[...v].flatMap(([k, x]) => [cbor(k), cbor(x)])]);
+    throw new Error("cbor type");
+  }
+  function makeDevice(origin) {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const jwk = publicKey.export({ format: "jwk" });
+    const credId = crypto.randomBytes(16);
+    let count = 0, userHandle = null;
+    const rpHash = (rpId) => crypto.createHash("sha256").update(rpId).digest();
+    const cd = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+    return {
+      create(o) {
+        userHandle = o.user.id;
+        const cose = cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, "base64url")], [-3, Buffer.from(jwk.y, "base64url")]]));
+        const len = Buffer.from([credId.length >> 8, credId.length & 255]);
+        const authData = Buffer.concat([rpHash(o.rp.id), Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), len, credId, cose]);
+        const att = cbor(new Map([["fmt", "none"], ["attStmt", new Map()], ["authData", authData]]));
+        return { id: b64u(credId), rawId: b64u(credId), type: "public-key", clientExtensionResults: {},
+          response: { clientDataJSON: b64u(cd("webauthn.create", o.challenge)), attestationObject: b64u(att), transports: ["internal"] } };
+      },
+      get(o, { handle } = {}) {
+        count++;
+        const ctr = Buffer.alloc(4); ctr.writeUInt32BE(count);
+        const authData = Buffer.concat([rpHash(o.rpId), Buffer.from([0x05]), ctr]);
+        const cdj = cd("webauthn.get", o.challenge);
+        const sig = crypto.sign("sha256", Buffer.concat([authData, crypto.createHash("sha256").update(cdj).digest()]), privateKey);
+        return { id: b64u(credId), rawId: b64u(credId), type: "public-key", clientExtensionResults: {},
+          response: { clientDataJSON: b64u(cdj), authenticatorData: b64u(authData), signature: b64u(sig), userHandle: handle || userHandle } };
+      }
+    };
+  }
+
+  const owner = client();
+  before(async () => { await signup(owner, "rosa"); });
+
+  it("recovery codes: shown once, stored hashed, each works only once and opens the reset page", async () => {
+    assert.equal(loc(await owner.post("/account/recovery-codes", { password: "wrong-one" })), "/profile#recovery", "needs the password");
+    const r = await owner.post("/account/recovery-codes", { password: "Blue-Train-7pm!" });
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("cache-control") || "", /no-store/);
+    const codes = [...(await r.text()).matchAll(/<code>([a-z0-9-]+)<\/code>/g)].map(m => m[1]);
+    assert.equal(codes.length, 10); assert.equal(new Set(codes).size, 10);
+    const u = await User.findOne({ username: "rosa" }).select("+recoveryCodes");
+    assert.equal(u.recoveryCodes.length, 10);
+    assert.ok(!u.recoveryCodes.some(h => codes.some(c => h.includes(c.replace(/-/g, "")))), "only hashes are saved");
+    const prof = await (await owner.get("/profile")).text();
+    assert.match(prof, /<b>10<\/b> unused codes/, prof.slice(prof.indexOf('id="recovery"'), prof.indexOf('id="recovery"') + 900));
+
+    const stranger = client();
+    assert.equal((await stranger.post("/forgot/recovery", { login: "rosa", code: "aaaa-bbbb-cccc" })).status, 401, "a made-up code fails");
+    assert.equal((await stranger.post("/forgot/recovery", { login: "someone-else", code: codes[0] })).status, 401, "a code only works for its own account");
+    const ok = await stranger.post("/forgot/recovery", { login: "ROSA@example.com", code: codes[0].toUpperCase().replace(/-/g, " ") });
+    assert.equal(ok.status, 302); assert.match(loc(ok), /^\/reset\/[a-f0-9]{64}$/);
+    assert.equal((await stranger.post(loc(ok), { password: "Paper-Kite-5pm!", confirm: "Paper-Kite-5pm!" })).status, 302);
+    assert.equal((await client().post("/login", { username: "rosa", password: "Paper-Kite-5pm!" })).status, 302, "new password works");
+    assert.equal((await client().post("/forgot/recovery", { login: "rosa", code: codes[0] })).status, 401, "the same code can't be used twice");
+    assert.equal((await User.findOne({ username: "rosa" }).select("+recoveryCodes")).recoveryCodes.length, 9);
+
+    // Making new codes cancels the old ones
+    const owner2 = client(); await owner2.post("/login", { username: "rosa", password: "Paper-Kite-5pm!" });
+    await owner2.post("/account/recovery-codes", { password: "Paper-Kite-5pm!" });
+    assert.equal((await client().post("/forgot/recovery", { login: "rosa", code: codes[1] })).status, 401, "old codes stopped working");
+  });
+
+  it("forgot page offers the three ways, and no security questions", async () => {
+    const html = await (await client().get("/forgot")).text();
+    assert.ok(html.includes("Send reset link") && html.includes("Continue with a passkey") && html.includes("Use recovery code"));
+    assert.ok(/passkey\.js/.test(await (await client().get("/login")).text()));
+  });
+
+  it("passkey: add one, log in with it from 'forgot password', set a new password without the old one", async () => {
+    const c = client(); await c.post("/login", { username: "rosa", password: "Paper-Kite-5pm!" });
+    const origin = base;
+    const phone = makeDevice(origin);
+    assert.equal((await fetchJson(client(), "/account/passkeys/options")).status, 401, "must be logged in to add one");
+    const o = await fetchJson(c, "/account/passkeys/options");
+    assert.equal(o.status, 200); assert.equal(o.body.options.authenticatorSelection.userVerification, "required");
+    const saved = await fetchJson(c, "/account/passkeys", { response: phone.create(o.body.options), name: "Rosa's <b>phone</b>" });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const pk = await Passkey.findOne({});
+    assert.equal(pk.name, "Rosa's bphone/b", "name cleaned"); assert.equal(String(pk.user), String((await User.findOne({ username: "rosa" }))._id));
+    assert.match(await (await c.get("/profile")).text(), /Rosa&#39;s bphone\/b/);
+
+    // An old challenge can't be replayed
+    assert.equal((await fetchJson(c, "/account/passkeys", { response: phone.create(o.body.options) })).status, 400);
+
+    // Forgot password -> passkey -> logged in, sent to set a new password
+    const lost = client();
+    const a = await fetchJson(lost, "/login/passkey/options", { reset: true });
+    assert.equal(a.status, 200);
+    const done = await fetchJson(lost, "/login/passkey", { response: phone.get(a.body.options) });
+    assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.next, "/profile#security");
+    assert.ok((await (await lost.get("/profile")).text()).includes("without the old one"));
+    await lost.post("/profile/password", { password: "Night-Owl-3am!", confirm: "Night-Owl-3am!" });
+    assert.equal((await client().post("/login", { username: "rosa", password: "Night-Owl-3am!" })).status, 302, "changed without the current password");
+    assert.ok((await Passkey.findOne({})).lastUsedAt);
+
+    // Same signed answer again (replay) fails; wrong account handle fails
+    const again = client(); const a2 = await fetchJson(again, "/login/passkey/options");
+    const answer = phone.get(a2.body.options);
+    assert.equal((await fetchJson(again, "/login/passkey", { response: answer })).status, 200);
+    assert.equal((await fetchJson(again, "/login/passkey", { response: answer })).status, 400, "challenge used up");
+    const other = client(); const a3 = await fetchJson(other, "/login/passkey/options");
+    assert.equal((await fetchJson(other, "/login/passkey", { response: phone.get(a3.body.options, { handle: b64u(Buffer.alloc(12, 7)) }) })).status, 401);
+    // A different device (not saved) fails
+    const thief = client(); const a4 = await fetchJson(thief, "/login/passkey/options");
+    assert.equal((await fetchJson(thief, "/login/passkey", { response: makeDevice(origin).get(a4.body.options) })).status, 401);
+    // Suspended account: refused
+    await User.updateOne({ username: "rosa" }, { $set: { disabled: true } });
+    const s = client(); const a5 = await fetchJson(s, "/login/passkey/options");
+    assert.equal((await fetchJson(s, "/login/passkey", { response: phone.get(a5.body.options) })).status, 403);
+    await User.updateOne({ username: "rosa" }, { $unset: { disabled: 1 } });
+
+    // Remove it
+    const c3 = client(); await c3.post("/login", { username: "rosa", password: "Night-Owl-3am!" });
+    assert.equal(loc(await c3.post(`/account/passkeys/${pk._id}/remove`, {})), "/profile#passkeys");
+    assert.equal(await Passkey.countDocuments({}), 0);
+  });
+});

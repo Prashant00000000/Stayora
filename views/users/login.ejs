@@ -7,6 +7,10 @@
 
     <p class="sa-err" id="saErr" role="alert" <%- (typeof error !== 'undefined' && error) ? '' : 'hidden' %>><%= (typeof error !== 'undefined' && error) ? error : '' %></p>
 
+    <div data-pk-only hidden>
+      <p class="sa-err" role="alert" data-pk-error hidden></p>
+      <button type="button" class="oa-btn pk-btn" data-pk-login><i class="fa-solid fa-fingerprint"></i> Continue with a passkey</button>
+    </div>
     <%- include('../includes/oauth-buttons', { oaVerb: 'log in with your username or email' }) %>
 
     <form method="POST" action="/login" id="saForm" novalidate>
@@ -50,3 +54,4 @@
   window.addEventListener("pageshow", function () { btn.disabled = false; btn.textContent = "Log in"; });
 })();
 </script>
+<script src="<%= asset('/js/passkey.js') %>" defer></script>

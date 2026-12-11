@@ -17,16 +17,47 @@
       <% } %>
       <p class="sa-alt"><a href="/login">Back to log in</a></p>
     <% } else { %>
-      <p class="sa-sub">Enter your email and we will send you a link to choose a new password.</p>
-      <p class="sa-err" role="alert" <%- error ? '' : 'hidden' %>><%= error || '' %></p>
-      <form method="POST" action="/forgot" novalidate>
-        <div class="sa-field">
-          <input type="email" id="fpEmail" name="email" placeholder=" " maxlength="254" autocomplete="email" required value="<%= email || '' %>">
-          <label for="fpEmail">Email</label>
-        </div>
-        <button type="submit" class="sa-btn">Send reset link</button>
-      </form>
+      <p class="sa-sub">Pick any one way to get back into your account.</p>
+
+      <section class="rc-way" aria-labelledby="wayEmail">
+        <h2 class="rc-h" id="wayEmail"><i class="fa-solid fa-envelope"></i> Email me a reset link</h2>
+        <p class="sa-err" role="alert" <%- error ? '' : 'hidden' %>><%= error || '' %></p>
+        <form method="POST" action="/forgot" novalidate>
+          <div class="sa-field">
+            <input type="email" id="fpEmail" name="email" placeholder=" " maxlength="254" autocomplete="email" required value="<%= email || '' %>">
+            <label for="fpEmail">Email</label>
+          </div>
+          <button type="submit" class="sa-btn">Send reset link</button>
+        </form>
+      </section>
+
+      <section class="rc-way" id="wayPasskey" data-pk-only hidden aria-labelledby="wayPkH">
+        <h2 class="rc-h" id="wayPkH"><i class="fa-solid fa-fingerprint"></i> Use a passkey</h2>
+        <p class="rc-p">If you added a passkey on this phone or computer, unlock with your fingerprint, face or PIN, then set a new password.</p>
+        <p class="sa-err" role="alert" data-pk-error hidden></p>
+        <button type="button" class="sa-btn sa-btn-ghost" data-pk-login data-pk-reset="1"><i class="fa-solid fa-fingerprint"></i> Continue with a passkey</button>
+      </section>
+
+      <section class="rc-way" aria-labelledby="wayCodeH">
+        <h2 class="rc-h" id="wayCodeH"><i class="fa-solid fa-key"></i> Use a recovery code</h2>
+        <p class="rc-p">One of the 10 codes you saved from your profile. Each code works only once.</p>
+        <p class="sa-err" role="alert" <%- (typeof recoveryError !== 'undefined' && recoveryError) ? '' : 'hidden' %>><%= (typeof recoveryError !== 'undefined' && recoveryError) || '' %></p>
+        <form method="POST" action="/forgot/recovery" novalidate>
+          <div class="sa-field">
+            <input type="text" id="rcLogin" name="login" placeholder=" " maxlength="254" autocomplete="username" required value="<%= (typeof recoveryLogin !== 'undefined' && recoveryLogin) || '' %>">
+            <label for="rcLogin">Username or email</label>
+          </div>
+          <div class="sa-field">
+            <input type="text" id="rcCode" name="code" placeholder=" " maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required>
+            <label for="rcCode">Recovery code (like abcd-efgh-jkmn)</label>
+          </div>
+          <button type="submit" class="sa-btn sa-btn-ghost">Use recovery code</button>
+        </form>
+      </section>
+
+      <p class="rc-note"><i class="fa-solid fa-shield-halved"></i> We don't use "security questions" like your school's name. Those answers are easy for others to find or guess.</p>
       <p class="sa-alt">Remembered it? <a href="/login">Log in</a></p>
     <% } %>
   </div>
 </div>
+<script src="<%= asset('/js/passkey.js') %>" defer></script>

@@ -2,6 +2,7 @@
 // Sab tokens/OTP database mein HASH karke rakhe jate hain (kabhi plain nahi).
 const express = require("express");
 const V = require("../utils/validators.js");
+const Passkey = require("../Models/passkey.js");
 const { sha256, randomToken, encrypt, decrypt, makeOtp, hashOtp, safeEqual } = require("../utils/crypto.js");
 const { sendMail, templates, smtpOn } = require("../utils/mailer.js");
 const { sendSms, normalizePhone, smsDevMode } = require("../utils/sms.js");
@@ -61,7 +62,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
     }));
 
     // ---------- Forgot / reset password ----------
-    router.get("/forgot", (req, res) => res.render("users/forgot.ejs", { pageTitle: "Forgot password", error: null, sent: false, devLink: null, email: "" }));
+    router.get("/forgot", (req, res) => res.render("users/forgot.ejs", { pageTitle: "Forgot password", error: null, sent: false, devLink: null, email: "", recoveryError: null, recoveryLogin: "" }));
 
     router.post("/forgot", authLimiter, mailLimiter, wrapAsync(async (req, res) => {
         const { error, value } = bodyOf(V.forgot, req);
@@ -108,14 +109,17 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
 
     // ---------- Profile ----------
     router.get("/profile", isLoggedIn, wrapAsync(async (req, res) => {
-        const u = await User.findById(req.user._id).select("+phoneOtpExpires +phonePendingEnc");
+        const u = await User.findById(req.user._id).select("+phoneOtpExpires +phonePendingEnc +recoveryCodes");
+        const myPasskeys = await Passkey.find({ user: u._id }).sort({ createdAt: -1 }).select("name createdAt lastUsedAt backedUp").lean();
+        const recoveryLeft = (u.recoveryCodes || []).length;
+        const viaPasskey = !!(req.session.strongAuthAt && Date.now() - req.session.strongAuthAt < 10 * 60 * 1000);
         const pendingPhone = u.phonePendingEnc && u.phoneOtpExpires && u.phoneOtpExpires > new Date() ? decrypt(u.phonePendingEnc) : "";
         const devVerifyLink = req.session.devVerifyLink || null;
         const devOtp = req.session.devOtp || null;
         res.render("users/profile.ejs", {
             pageTitle: "Your profile", me: u,
             pendingPhone: pendingPhone ? pendingPhone.replace(/\d(?=\d{4})/g, "•") : "",
-            devVerifyLink, devOtp: pendingPhone ? devOtp : null
+            devVerifyLink, devOtp: pendingPhone ? devOtp : null, myPasskeys, recoveryLeft, viaPasskey
         });
     }));
 
@@ -131,8 +135,11 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         const { error, value } = bodyOf(V.changePassword, req);
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/profile#security"); }
         // Google/GitHub account jiska abhi password nahi: pehli baar set karne ke liye purana password nahi chahiye
-        if (authService.hasPassword(req.user) && !value.current) { setFlash(req, "error", "Enter your current password"); return res.redirect("/profile#security"); }
-        if (authService.hasPassword(req.user) && !(await authService.checkPassword(req.user._id, value.current))) {
+        // Just logged in with a passkey (e.g. from "Forgot password"): 10 minutes to choose a new password without the old one
+        const viaPasskey = req.session.strongAuthAt && Date.now() - req.session.strongAuthAt < 10 * 60 * 1000;
+        const needCurrent = authService.hasPassword(req.user) && !viaPasskey;
+        if (needCurrent && !value.current) { setFlash(req, "error", "Enter your current password"); return res.redirect("/profile#security"); }
+        if (needCurrent && !(await authService.checkPassword(req.user._id, value.current))) {
             setFlash(req, "error", "Your current password is not correct.");
             return res.redirect("/profile#security");
         }

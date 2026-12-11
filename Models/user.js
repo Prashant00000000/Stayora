@@ -12,6 +12,9 @@ const userSchema = new Schema({
     passwordSet: { type: Boolean },                           // false = Google/GitHub account with no password yet (old accounts: unset = has one)
     failedLogins: { type: Number, default: 0, select: false },
     lockUntil: { type: Date, select: false },                 // wrong passwords: locked until this time (grows each time)
+    // Account recovery codes (if email is lost): only SHA-256 hashes, each works once
+    recoveryCodes: { type: [String], select: false, default: undefined },
+    recoveryCodesAt: { type: Date },
 
     // ----- Sign in with Google / GitHub (only the provider's account id is kept) -----
     googleId: { type: String, unique: true, sparse: true },

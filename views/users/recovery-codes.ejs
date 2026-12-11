@@ -1,0 +1,37 @@
+<% layout('layouts/boilerplate') %>
+<div class="sa-wrap">
+  <div class="sa-card rc-card">
+    <div class="sa-logo"><i class="fa-solid fa-house-chimney"></i> Stayora</div>
+    <h1 class="sa-title">Your recovery codes</h1>
+    <p class="sa-sub">Save these now. <b>We will not show them again.</b> Each code works once, on the "Forgot password" page. Any older codes have stopped working.</p>
+
+    <ol class="rc-codes" id="rcCodes">
+      <% codes.forEach(c => { %><li><code><%= c %></code></li><% }) %>
+    </ol>
+
+    <div class="rc-actions">
+      <button type="button" class="sx-btn sx-btn-ghost" id="rcCopy"><i class="fa-regular fa-copy"></i> Copy</button>
+      <button type="button" class="sx-btn sx-btn-ghost" id="rcDownload"><i class="fa-solid fa-download"></i> Download</button>
+      <button type="button" class="sx-btn sx-btn-ghost" id="rcPrint"><i class="fa-solid fa-print"></i> Print</button>
+    </div>
+    <p class="rc-note"><i class="fa-solid fa-triangle-exclamation"></i> Keep them private, like a password. Anyone with your username and one code can reset your password.</p>
+    <a class="sa-btn" href="/profile#recovery">I've saved them</a>
+  </div>
+</div>
+<script>
+(function () {
+  var text = Array.prototype.map.call(document.querySelectorAll("#rcCodes code"), function (c) { return c.textContent; }).join("\n");
+  var head = "Stayora recovery codes (each works once)\n\n";
+  document.getElementById("rcCopy").addEventListener("click", function () {
+    var b = this;
+    navigator.clipboard.writeText(head + text).then(function () { b.innerHTML = '<i class="fa-solid fa-check"></i> Copied'; });
+  });
+  document.getElementById("rcDownload").addEventListener("click", function () {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([head + text + "\n"], { type: "text/plain" }));
+    a.download = "stayora-recovery-codes.txt";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  document.getElementById("rcPrint").addEventListener("click", function () { window.print(); });
+})();
+</script>
