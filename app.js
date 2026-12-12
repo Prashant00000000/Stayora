@@ -154,9 +154,11 @@ if (helmet) app.use(helmet({
 }));
 
 // Null byte (\0) kisi kaam ka nahi, aur MongoDB use query mein reject karta hai (500 error). URL aur form dono se hatao.
+// Keys that start with "$" (like user[$ne]=x) are MongoDB operators, never a real form field: they are dropped, so a
+// form value can't turn into a query operator even where a route forgets to check its input (NoSQL injection).
 const stripNul = (v) => typeof v === "string" ? v.replace(/\0/g, "")
     : Array.isArray(v) ? v.map(stripNul)
-    : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [stripNul(k), stripNul(x)])) : v;
+    : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).filter(([k]) => !String(k).startsWith("$")).map(([k, x]) => [stripNul(k), stripNul(x)])) : v;
 const qs = require("querystring");
 app.set("query parser", (str) => stripNul(qs.parse(str)));
 
@@ -364,12 +366,18 @@ app.use((req, res, next) => {
 
 
 // ---------- RATE LIMITERS ----------
+// On Vercel (or with RATE_LIMIT_STORE=mongo) the counts live in MongoDB, shared by every server instance;
+// otherwise in this process's memory. RATE_LIMIT_STORE=memory forces memory.
+const { MongoRateLimitStore } = require("./utils/rateLimitStore.js");
+const SHARED_LIMITS = process.env.RATE_LIMIT_STORE === "mongo" || (!!process.env.VERCEL && process.env.RATE_LIMIT_STORE !== "memory");
+let limiterNo = 0;   // every limiter gets its own counts (same order on every instance: the code creates them in order)
 const makeLimiter = (max, windowMs) => rateLimit
     ? rateLimit({
         windowMs,
         max,
         standardHeaders: true,
         legacyHeaders: false,
+        ...(SHARED_LIMITS ? { store: new MongoRateLimitStore(`rl${++limiterNo}-${max}-${windowMs}`), passOnStoreError: true } : {}),
         handler: (req, res, next) => next(new Expresserror("Too many requests. Please try again in a few minutes.", 429))
     })
     : (req, res, next) => next();

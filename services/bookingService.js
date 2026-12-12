@@ -134,7 +134,7 @@ async function refundDuplicate(payment, reason) {
     if (!pay || !pay.providerPaymentId) return null;
     const b = await Booking.findById(pay.booking).select("code guest guestEmail snapshot").lean();
     try {
-        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: pay.amount, receipt: `${(b && b.code) || "STY"}-D` });
+        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: pay.amount, receipt: `${(b && b.code) || "STY"}-D`, testPayment: !!pay.test });
         if (r.status === "failed") throw new Error("The payment provider refused the refund");
         const upd = await Payment.findOneAndUpdate({ _id: pay._id },
             { $set: { status: "refunded" }, $unset: { failureReason: 1 }, $push: { refunds: { providerRefundId: r.id, amount: pay.amount, status: r.status, reason: pay.refundReason } } },
@@ -167,6 +167,7 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
     if (!ownerId) throw new Expresserror("This is a demo listing and can't be booked.", 409);
     // Real money: only real properties. A sample listing would take money for a stay that doesn't exist.
     if (listing.demo && payments.LIVE) throw new Expresserror("This is a demo listing, so it can't be booked with real money.", 409);
+    if (payments.UNAVAILABLE) throw new Expresserror("Bookings are paused for a moment while we fix payments. Please try again later.", 409);
     if (listing.ownerSuspended || listing.hidden || Listing.notApproved(listing) || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
         throw new Expresserror("This listing isn't taking bookings right now.", 409);
     }

@@ -25,7 +25,12 @@ const MODE = (KEY_ID && KEY_SECRET) ? "razorpay" : "sandbox";
 // LIVE: real money moves. TEST: Stayora's sandbox or Razorpay test keys (no real money).
 const LIVE = MODE === "razorpay" && LIVE_KEY && LIVE_SWITCH;
 const TEST = !LIVE;
+// RAZORPAY_LIVE=on means the owner wants real money. If the live keys are missing or are test keys, the site must not
+// quietly fall back to a test checkout: guests would "pay" with test cards and real hosts would get confirmed
+// bookings with no money behind them. So bookings and payments stop until the settings are fixed (fail closed).
+const UNAVAILABLE = LIVE_SWITCH && !LIVE;
 if (LIVE) console.log("[payments] Razorpay LIVE mode: real payments and refunds are on.");
+if (UNAVAILABLE) console.error("[payments] RAZORPAY_LIVE is \"on\" but RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not live (rzp_live_) keys, so bookings and payments are switched OFF until this is fixed.");
 const API = "https://api.razorpay.com/v1";
 const auth = () => "Basic " + Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString("base64");
 
@@ -80,7 +85,8 @@ async function fetchPayment(paymentId) {
 // baad apne aap wapas ho jata hai), isi order ki payment, aur poora amount.
 function isCapturedFor(details, { orderId, amountRupees }) {
     return !!details && details.status === "captured" && details.orderId === orderId
-        && Number(details.amountPaise) === Math.round(Number(amountRupees) * 100);
+        && Number(details.amountPaise) === Math.round(Number(amountRupees) * 100)
+        && (details.currency === undefined || details.currency === "INR");
 }
 
 // Razorpay ka payment object (API ya webhook entity) -> hamara chhota format
@@ -88,16 +94,18 @@ function describePayment(j) {
     if (!j || typeof j !== "object") return {};
     const method = ["card", "upi", "netbanking", "wallet"].includes(j.method) ? j.method : "other";
     // Only the card network and last 4 digits are kept, never the full number, CVV, OTP or UPI PIN (Razorpay never sends them)
-    return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id,
+    return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id, ...(j.currency ? { currency: String(j.currency).toUpperCase() } : {}),
         ...(j.error_code ? { errorCode: String(j.error_code).slice(0, 60) } : {}), ...(j.error_description ? { errorDescription: String(j.error_description).slice(0, 200) } : {}) };
 }
 
 // Refund. status is exactly what the gateway said ("pending" = accepted, still with the bank; "processed"; "failed").
 // receipt (our booking code) shows on the Razorpay dashboard, to match refunds to bookings.
 // Sandbox: a test refund, marked test: true (no real money moves).
-async function refund({ provider, paymentId, amountRupees, receipt }) {
+// testPayment: the payment was made in test mode. After switching to live keys, Razorpay's live API doesn't know
+// test payments, so those are refunded as a test (nothing real was paid, so nothing real is sent back).
+async function refund({ provider, paymentId, amountRupees, receipt, testPayment = false }) {
     const amountPaise = Math.round(amountRupees * 100);
-    if (provider === "razorpay" && MODE === "razorpay") {
+    if (provider === "razorpay" && MODE === "razorpay" && !(testPayment && LIVE)) {
         const r = await rp(`/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", ...(receipt ? { receipt: String(receipt).slice(0, 40) } : {}) });
         return describeRefund(r);
     }
@@ -181,4 +189,4 @@ function sandboxCharge(input) {
     return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
 }
 
-module.exports = { MODE, TEST, LIVE, LIVE_KEY_REFUSED, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };
+module.exports = { MODE, TEST, LIVE, LIVE_KEY_REFUSED, UNAVAILABLE, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };

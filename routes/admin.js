@@ -250,14 +250,24 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             refunds: (refundedSum[0] && refundedSum[0].n) || 0, refundedSum: (refundedSum[0] && refundedSum[0].sum) || 0, refundsFailed
         };
         res.render("admin/payments.ejs", { pageTitle: "Payments", q, items, found, pages: Math.max(1, Math.ceil(found / PER)), stats, count, hooksFailed,
-            LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, gateway: { mode: payments.MODE, test: payments.TEST, live: payments.LIVE, liveRefused: payments.LIVE_KEY_REFUSED, webhook: !!process.env.RAZORPAY_WEBHOOK_SECRET } });
+            LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, gateway: { mode: payments.MODE, test: payments.TEST, live: payments.LIVE, liveRefused: payments.LIVE_KEY_REFUSED, unavailable: payments.UNAVAILABLE, webhook: !!process.env.RAZORPAY_WEBHOOK_SECRET } });
     }));
 
     // Refund one payment (test mode). What happens depends on the payment, never on what the form says:
     //   duplicate payment            -> refund it in full
     //   paid, booking confirmed      -> cancel the booking as Stayora (full refund, guest and host told)
     //   booking cancelled, refund failed -> send the same refund again
-    router.post("/admin/payments/:id/refund", wrapAsync(async (req, res) => {
+    // Money leaves the business here, so the admin must have logged in within the last 30 minutes:
+    // an old or stolen admin session can't send refunds.
+    const recentForMoney = (req, res, next) => {
+        if (security.recentAuth(req)) return next();
+        req.logout(() => {
+            req.session.returnTo = "/admin/payments";
+            setFlash(req, "error", "For your safety, please log in again before sending a refund.");
+            res.redirect("/login");
+        });
+    };
+    router.post("/admin/payments/:id/refund", recentForMoney, wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Payment");
         const { error, value } = parse(reasonSchema, req.body);
         const back = String(req.body.back || "").startsWith("/admin/payments") ? String(req.body.back).slice(0, 300) : "/admin/payments";

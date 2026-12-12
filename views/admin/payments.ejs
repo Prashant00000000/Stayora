@@ -24,6 +24,7 @@
     <% } else { %>
       <span><i class="fa-solid fa-flask"></i> Gateway: <b>Stayora test checkout</b> <span class="chip warn">Test mode</span> Razorpay test keys are not set, so payments use the built-in simulator.</span>
     <% } %>
+    <% if (gateway.unavailable) { %><span class="chip bad">RAZORPAY_LIVE is "on" but the keys are not live (rzp_live_) keys, so bookings and payments are switched off.</span><% } %>
     <% if (gateway.liveRefused) { %><span class="chip bad">Live Razorpay keys were found, but RAZORPAY_LIVE is not "on", so real payments are off.</span><% } %>
     <span>Webhook: <span class="chip <%= gateway.webhook ? 'ok' : 'done' %>"><%= gateway.webhook ? 'secret set' : 'not set' %></span></span>
   </div>
