@@ -1022,10 +1022,21 @@ app.post("/listings", isLoggedIn, requireVerified, writeLimiter, uploadPhotos, v
     }
 
     clearCache();
+    if (!isAdmin) await tellAdminsToReview(newListing, req.user, "New listing to review");
     setFlash(req, "success", isAdmin ? "Your listing is live!" : "Thanks! Your listing was sent for review. It will appear on Stayora after an admin approves it.");
     res.redirect(`/listings/${newListing._id}`);
 }));
 
+
+// Bell notification for every admin when a host's listing waits for approval. Never blocks saving the listing.
+async function tellAdminsToReview(listing, host, title) {
+    try {
+        const admins = await User.find({ role: "admin", disabled: { $ne: true } }).select("_id").limit(20).lean();
+        const who = (host && (host.name || host.username)) || "A host";
+        await Promise.all(admins.map(a => notifySvc.notify(a._id, `listing:${listing._id}:review:${Date.now()}`,
+            { kind: "listing", title, body: `${who}: ${listing.title || "a listing"}`, link: "/admin#approvals" })));
+    } catch (e) { console.error("[notify] admin listing review:", e.message); }
+}
 
 // EDIT ROUTE (sirf owner)
 app.get("/listings/:id/edit", isLoggedIn, isListingOwner, wrapAsync(async (req, res) => {
@@ -1104,6 +1115,7 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
     clearCache();
     // Daam ghata to jinhone wishlist mein rakha unhe email (background mein, page dheema nahi)
     if (Number(updatedListing.price) < Number(existing.price)) await alerts.priceDropped(updatedListing, existing.price).catch(e => console.error("[price alert]", e.message));
+    if (resubmit) await tellAdminsToReview(updatedListing, req.user, "Listing sent for review again");
     setFlash(req, "success", resubmit ? "Listing updated and sent for review again." : "Listing updated");
     res.redirect(`/listings/${updatedListing._id}`);
 }));

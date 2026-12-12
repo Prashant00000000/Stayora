@@ -165,8 +165,6 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
     const ownerId = listing.owner && (listing.owner._id || listing.owner);
     // Bina owner ki (seed/demo) listing: koi host nahi jo booking dekhe, check-in karaye ya paisa le
     if (!ownerId) throw new Expresserror("This is a demo listing and can't be booked.", 409);
-    // Real money: only real properties. A sample listing would take money for a stay that doesn't exist.
-    if (listing.demo && payments.LIVE) throw new Expresserror("This is a demo listing, so it can't be booked with real money.", 409);
     if (payments.UNAVAILABLE) throw new Expresserror("Bookings are paused for a moment while we fix payments. Please try again later.", 409);
     if (listing.ownerSuspended || listing.hidden || Listing.notApproved(listing) || (ownerId && await User.exists({ _id: ownerId, disabled: true }))) {
         throw new Expresserror("This listing isn't taking bookings right now.", 409);
@@ -197,6 +195,8 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
         listing: listing._id, guest: user._id, host: listing.owner && (listing.owner._id || listing.owner),
         checkIn: stay.checkIn, checkOut: stay.checkOut, nights: stay.nights, guests,
         ...q, status: "pending_payment", paymentStatus: "unpaid", holdExpiresAt: holdUntil,
+        // Sample listing: the booking works, but it is always paid with the test checkout, so no real money ever moves
+        ...(listing.demo ? { demo: true } : {}),
         guestName: user.name || user.username, guestEmail: user.email, note: note || undefined,
         snapshot: { title: listing.title, location: listing.location, country: listing.country, image: img }
     };

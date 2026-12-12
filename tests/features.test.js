@@ -1529,22 +1529,47 @@ describe("real (live) payments switch and demo listings", () => {
     assert.equal((await Listing.findById(chosen._id)).demo, false, "admin's choice kept");
   });
 
-  it("3. with real payments on, a demo listing can't be booked or paid; real listings can; an admin can change it", async () => {
+  it("3. with real payments on, a demo listing books with the test checkout only; real listings need Razorpay; an admin can change it", async () => {
+    const Payment = require("../Models/payment.js");
+    const realMode = payments.MODE;
     const stay = (n) => pricing.validateStay(day(n), day(n + 2));
     const g = await User.findById(guestU._id);
-    // Test mode: demo listings still work, so the site can be tried out
-    payments.LIVE = false;
-    const pend = await svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(345), guests: 1 });
-    assert.ok(!(await (await guest.get(`/listings/${demoL._id}`)).text()).includes("Demo listing, not bookable"));
-    payments.LIVE = true;
-    await assert.rejects(svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(350), guests: 1 }), /demo listing/);
-    assert.ok((await (await guest.get(`/listings/${demoL._id}`)).text()).includes("Demo listing, not bookable"));
-    // A booking made earlier can't be paid with real money either
-    const r = await guest.get(`/bookings/${pend._id}/checkout`);
-    assert.equal(loc(r), `/listings/${demoL._id}`);
-    const ok = await svc.createBooking({ listing: await Listing.findById(realL._id), user: g, stay: stay(350), guests: 1 });
-    assert.equal(ok.status, "pending_payment");
-    // Admin marks it real -> bookable; guests can't change it
+    try {
+      payments.LIVE = true;
+      payments.MODE = "razorpay";
+      // Demo listing: still bookable, clearly marked, and the checkout is the test one (no Razorpay order, no real money)
+      const page = await (await guest.get(`/listings/${demoL._id}`)).text();
+      assert.ok(page.includes("Demo listing.") && page.includes("no real money is charged"), "the widget says it is a demo with a test payment");
+      assert.ok(page.includes('id="bwForm"'), "the Reserve form is there");
+      const d = await svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(345), guests: 1 });
+      assert.equal(d.demo, true);
+      const ck = await guest.get(`/bookings/${d._id}/checkout`);
+      assert.equal(ck.status, 200);
+      const html = await ck.text();
+      assert.ok(html.includes("/pay/sandbox") && html.includes("Demo listing"), "test checkout with the demo notice");
+      assert.ok(!html.includes("checkout.razorpay.com"), "Razorpay is never opened for a demo booking");
+      assert.equal(await Payment.countDocuments({ booking: d._id, provider: "razorpay" }), 0, "no Razorpay order made");
+      const paid = await payBooking(guest, d._id);
+      assert.equal(paid.status, 302);
+      assert.equal((await Booking.findById(d._id)).status, "confirmed");
+      const pay = await Payment.findOne({ booking: d._id });
+      assert.equal(pay.provider, "sandbox");
+      assert.equal(pay.test, true, "marked as a test payment");
+      // Real listing: the test checkout is refused, so it can only be paid with real money through Razorpay
+      const r = await svc.createBooking({ listing: await Listing.findById(realL._id), user: g, stay: stay(350), guests: 1 });
+      assert.notEqual(r.demo, true);
+      assert.equal((await payBooking(guest, r._id)).status, 404);
+      assert.equal((await Booking.findById(r._id)).status, "pending_payment", "not confirmed without a real payment");
+      // A real listing later marked as a demo: its open booking is moved to the test checkout too
+      await Listing.updateOne({ _id: realL._id }, { demo: true });
+      assert.equal((await payBooking(guest, r._id)).status, 302);
+      assert.equal((await Payment.findOne({ booking: r._id })).test, true);
+      await Listing.updateOne({ _id: realL._id }, { $unset: { demo: 1 } });
+    } finally {
+      payments.MODE = realMode;
+      payments.LIVE = false;
+    }
+    // Admin marks a demo real; guests can't change it
     assert.notEqual((await guest.post(`/admin/listings/${demoL._id}/demo`, { demo: "no" })).status, 302);
     assert.equal((await Listing.findById(demoL._id)).demo, true);
     assert.equal(loc(await admin.post(`/admin/listings/${demoL._id}/demo`, { demo: "no" })), `/listings/${demoL._id}#demo`);
@@ -1552,9 +1577,28 @@ describe("real (live) payments switch and demo listings", () => {
     assert.ok((await (await admin.get(`/listings/${demoL._id}`)).text()).includes("Mark as a demo listing"));
     assert.ok((await (await admin.get(`/listings/${realL._id}`)).text()).includes("Real property"));
     const now = await svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(355), guests: 1 });
-    assert.equal(now.status, "pending_payment");
-    assert.ok((await (await admin.get("/admin/payments")).text()).includes("LIVE: real money"), "admin sees that real money is on");
-    payments.LIVE = false;
+    assert.notEqual(now.demo, true, "a real property's booking is a real one");
+    payments.LIVE = true;
+    try { assert.ok((await (await admin.get("/admin/payments")).text()).includes("LIVE: real money"), "admin sees that real money is on"); }
+    finally { payments.LIVE = false; }
+  });
+
+  it("4. a host's new listing puts a bell notification in front of every admin", async () => {
+    const Notification = require("../Models/notification.js");
+    const before = await Notification.countDocuments({ user: adminU._id, kind: "listing" });
+    const r = await host.post("/listings", { "listing[title]": "Bell Test Cottage", "listing[description]": "Waiting for review", "listing[price]": "1500",
+      "listing[location]": "Shimla", "listing[country]": "India" });
+    assert.equal(r.status, 302);
+    const l = await Listing.findOne({ title: "Bell Test Cottage" });
+    assert.ok(l, "listing saved");
+    assert.equal(l.approval, "pending");
+    const n = await Notification.find({ user: adminU._id, kind: "listing" }).sort({ createdAt: -1 }).lean();
+    assert.equal(n.length, before + 1);
+    assert.equal(n[0].title, "New listing to review");
+    assert.equal(n[0].link, "/admin#approvals");
+    assert.ok(n[0].body.includes("Bell Test Cottage"));
+    assert.equal(await Notification.countDocuments({ user: hostU._id, kind: "listing", title: "New listing to review" }), 0, "the host doesn't get it");
+    await Listing.deleteOne({ _id: l._id });
   });
 });
 

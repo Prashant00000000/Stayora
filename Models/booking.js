@@ -38,6 +38,7 @@ const bookingSchema = new Schema({
 
     status: { type: String, enum: ["pending_payment", "confirmed", "cancelled", "expired"], default: "pending_payment", index: true },
     paymentStatus: { type: String, enum: ["unpaid", "paid", "failed", "refunded", "partially_refunded"], default: "unpaid" },
+    demo: { type: Boolean },                                                  // booked on a sample (demo) listing: always a test payment, never real money
     holdExpiresAt: { type: Date },                                            // payment ke liye dates kab tak rukti hain
     payment: { type: Schema.Types.ObjectId, ref: "Payment" },
 

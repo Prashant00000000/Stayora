@@ -116,12 +116,11 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             setFlash(req, "error", "Your hold on these dates expired. Please choose your dates again.");
             return res.redirect(`/listings/${b.listing}`);
         }
-        if (payments.LIVE && await Listing.exists({ _id: b.listing, demo: true })) {
-            setFlash(req, "error", "This is a demo listing, so it can't be booked with real money. Please choose another place.");
-            return res.redirect(`/listings/${b.listing}`);
-        }
+        // Demo (sample) listing: always the test checkout, so no real money is taken for a stay that doesn't exist
+        const demo = await demoCheckout(b);
+        const mode = demo ? "sandbox" : payments.MODE;
         let order = null;
-        if (payments.MODE === "razorpay") {
+        if (mode === "razorpay") {
             // One order per booking and amount: a reload or a retry after a failed attempt reuses it (Razorpay lets the
             // guest try again on the same order), so the same booking can't collect two orders' worth of money.
             // The amount always comes from the booking on the server, never from the browser.
@@ -137,19 +136,29 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             order = { id: pay.providerOrderId, amountPaise: Math.round(b.total * 100), keyId: process.env.RAZORPAY_KEY_ID };
         }
         res.render("bookings/checkout.ejs", {
-            pageTitle: "Confirm and pay", booking: b, mode: payments.MODE, order, testMode: payments.TEST,
+            pageTitle: "Confirm and pay", booking: b, mode, order, testMode: demo || payments.TEST, demo,
             banks: payments.BANKS, wallets: payments.WALLETS,
             msLeft: Math.max(0, new Date(b.holdExpiresAt).getTime() - Date.now()), error: null
         });
     }));
 
+    // With real payments on, bookings on demo (sample) listings still use the test checkout.
+    // Either flag is enough: a booking made as a demo stays a demo, and so does one whose listing became a demo later.
+    async function demoCheckout(b) {
+        if (!payments.LIVE) return false;
+        return !!(b.demo || await Listing.exists({ _id: b.listing, demo: true }));
+    }
+
     // Sandbox (test) payment
     router.post("/bookings/:id/pay/sandbox", isLoggedIn, payLimiter, wrapAsync(async (req, res) => {
-        if (payments.MODE !== "sandbox" || payments.UNAVAILABLE) throw new Expresserror("Not found", 404);
+        if (payments.UNAVAILABLE) throw new Expresserror("Not found", 404);
         const { b } = await loadBooking(req, { guestOnly: true });
+        // Live mode: the test checkout is only for demo listings. A real listing must be paid through Razorpay.
+        const demo = await demoCheckout(b);
+        if (payments.MODE !== "sandbox" && !demo) throw new Expresserror("Not found", 404);
         const { error, value } = parse(V.sandboxPay, req.body);
         const rerender = (msg, status = 400) => res.status(status).render("bookings/checkout.ejs", {
-            pageTitle: "Confirm and pay", booking: b, mode: "sandbox", order: null, testMode: true, banks: payments.BANKS, wallets: payments.WALLETS,
+            pageTitle: "Confirm and pay", booking: b, mode: "sandbox", order: null, testMode: true, demo, banks: payments.BANKS, wallets: payments.WALLETS,
             msLeft: Math.max(0, new Date(b.holdExpiresAt || 0).getTime() - Date.now()), error: msg
         });
         if (b.status === "confirmed") return res.redirect(`/bookings/${b._id}`);
@@ -164,7 +173,8 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         }
         const pay = await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", orderId: "order_sbx_" + b.code, paymentId: r.paymentId, method: r.method, brand: r.brand, last4: r.last4, status: "paid" });
         await svc.confirmPaid(b._id, pay);
-        setFlash(req, "success", "Payment successful. Your booking is confirmed!");
+        setFlash(req, "success", demo ? "Demo booking confirmed. This was a test payment: no real money was charged, and this sample place can't really be stayed at."
+            : "Payment successful. Your booking is confirmed!");
         res.redirect(`/bookings/${b._id}?paid=1`);
     }));
 
