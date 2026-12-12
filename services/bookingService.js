@@ -33,6 +33,8 @@ async function sweepExpired() {
     if (!stale.length) return 0;
     const ids = stale.map(b => b._id);
     await Booking.updateMany({ _id: { $in: ids }, status: "pending_payment" }, { status: "expired" });
+    // Nothing paid before the hold ended. A late capture is still handled (confirmPaid re-locks or refunds it).
+    await Payment.updateMany({ booking: { $in: ids }, status: { $in: ["created", "failed"] } }, { status: "cancelled" });
     await BookingNight.deleteMany({ booking: { $in: ids }, expireAt: { $lte: now } });
     await coupons.releaseFor({ _id: { $in: ids } });
     return ids.length;
@@ -114,7 +116,45 @@ async function settleLostRace(bookingId, payment) {
         await autoRefund(fresh, payment, "Booking was cancelled before payment arrived");
         return { booking: await Booking.findById(fresh._id), refunded: true };
     }
+    if (fresh.status === "confirmed" && fresh.payment && String(fresh.payment) !== String(payment._id)) {
+        return { booking: fresh, already: true, duplicate: await refundDuplicate(payment, "Duplicate payment for a booking that was already paid") };
+    }
     return { booking: fresh, already: true };   // dusri request ne pehle confirm kar diya
+}
+
+// A payment that is not the booking's payment (a duplicate) was captured: refund all of it with the gateway.
+// Claimed first, so a webhook and the browser arriving together refund it once. If the gateway refuses,
+// the claim is released and the error is saved, so an admin can retry from Admin > Payments.
+async function refundDuplicate(payment, reason) {
+    const pay = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: "paid", refundClaimedAt: { $exists: false } },
+        { $set: { refundClaimedAt: new Date(), refundReason: String(reason || "").slice(0, 200) } },
+        { returnDocument: "after" }
+    );
+    if (!pay || !pay.providerPaymentId) return null;
+    const b = await Booking.findById(pay.booking).select("code guest guestEmail snapshot").lean();
+    try {
+        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: pay.amount, receipt: `${(b && b.code) || "STY"}-D` });
+        if (r.status === "failed") throw new Error("The payment provider refused the refund");
+        const upd = await Payment.findOneAndUpdate({ _id: pay._id },
+            { $set: { status: "refunded" }, $unset: { failureReason: 1 }, $push: { refunds: { providerRefundId: r.id, amount: pay.amount, status: r.status, reason: pay.refundReason } } },
+            { returnDocument: "after" });
+        if (b) {
+            const amt = "₹" + Number(pay.amount).toLocaleString("en-IN");
+            const first = await notify(b.guest, `payment:${pay._id}:duplicate-refund`, { kind: "refund", title: "Extra payment refunded",
+                body: `${b.code} was already paid, so the extra payment of ${amt} was sent back${r.test ? " (test mode, no real money)" : ""}.`, link: "/payments" });
+            if (first) {
+                const user = await User.findById(b.guest).select("username email").lean();
+                const to = (user && user.email) || b.guestEmail;
+                if (to) sendMail({ to, ...templates.duplicateRefund(user || { username: "there" }, b, upd, r, `${baseUrl()}/payments`) }).catch(e => console.error("[mail]", e.message));
+            }
+        }
+        return upd;
+    } catch (e) {
+        console.error("[refund] duplicate payment refund failed:", pay.providerPaymentId, e.message);
+        await Payment.updateOne({ _id: pay._id }, { $unset: { refundClaimedAt: 1 }, $set: { failureReason: ("Refund of duplicate payment failed: " + e.message).slice(0, 200) } });
+        return null;
+    }
 }
 
 // Naya booking: dates hold karo aur pending_payment booking banao
@@ -180,7 +220,8 @@ async function recordPayment({ booking, user, provider, orderId, paymentId, meth
     try {
         return await Payment.create({
             booking: booking._id, user: user._id || user, provider, providerOrderId: orderId, providerPaymentId: paymentId,
-            amount: booking.total, method: method || "other", brand, last4, status, failureReason
+            amount: booking.total, method: method || "other", brand, last4, status, failureReason,
+            test: provider === "sandbox" ? true : payments.TEST, ...(status === "paid" ? { capturedAt: new Date() } : {})
         });
     } catch (e) {
         if (e.code === 11000 && paymentId) return await Payment.findOne({ providerPaymentId: paymentId });
@@ -192,7 +233,11 @@ async function recordPayment({ booking, user, provider, orderId, paymentId, meth
 async function confirmPaid(bookingId, payment) {
     let b = await Booking.findById(bookingId);
     if (!b) throw new Expresserror("Booking not found", 404);
-    if (b.status === "confirmed") return { booking: b, already: true };
+    if (b.status === "confirmed") {
+        // Paid twice (two tabs, or a retry after the first payment went through): give the extra payment back
+        if (b.payment && String(b.payment) !== String(payment._id)) return { booking: b, already: true, duplicate: await refundDuplicate(payment, "Duplicate payment for a booking that was already paid") };
+        return { booking: b, already: true };
+    }
 
     if (b.status === "cancelled") return settleLostRace(b._id, payment);   // cancel ho chuki booking par payment aayi: paisa wapas
 
@@ -224,7 +269,7 @@ async function confirmPaid(bookingId, payment) {
 
     await BookingNight.updateMany({ booking: b._id }, { $unset: { expireAt: 1 } });   // ab permanent lock
     await coupons.reclaim(upd);
-    await Payment.updateOne({ _id: payment._id }, { status: "paid" });
+    await Payment.updateOne({ _id: payment._id }, { status: "paid", capturedAt: payment.capturedAt || new Date() });
     notifyConfirmed(upd._id).catch(e => console.error("[notify]", e.message));
     return { booking: upd };
 }
@@ -256,6 +301,7 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
 
     await BookingNight.deleteMany({ booking: b._id });   // raatein dobara bookable
     await coupons.releaseFor({ _id: b._id });
+    await Payment.updateMany({ booking: b._id, status: { $in: ["created", "failed"] } }, { status: "cancelled" });   // unpaid orders
 
     if (b.paymentStatus === "paid" && refund.amount > 0 && b.payment) {
         await refunds.start(b._id, { amount: refund.amount, paymentId: b.payment, full: refund.amount >= b.total });
@@ -284,7 +330,7 @@ async function notifyConfirmed(bookingId) {
     if (!first) return;   // emails already went out for this booking
     let pdf;
     try { pdf = await buildSlip(b, pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl() }); } catch (e) { console.error("[pdf]", e.message); }
-    const gm = templates.bookingConfirmed(b, link);
+    const gm = templates.bookingConfirmed(b, link, { pay, name: guest && (guest.name || guest.username) });
     if (guest && guest.email) await sendMail({ to: guest.email, ...gm, attachments: pdf ? [{ filename: `Stayora-${b.code}.pdf`, content: pdf, contentType: "application/pdf" }] : [] });
     if (host && host.email) { const hm = templates.newBookingHost(b, `${baseUrl()}/host`); await sendMail({ to: host.email, ...hm }); }
     if (guest && guest.phoneVerified && guest.phoneEnc) {
@@ -297,9 +343,12 @@ async function notifyConfirmed(bookingId) {
 async function notifyPaymentFailed(b, reason) {
     const fresh = await notify(b.guest, `payment:${b._id}:failed`, { kind: "payment", title: "Payment not completed", body: `${b.code}: no booking was confirmed. If money was deducted, contact support.`, link: `/bookings/${b._id}` });
     if (!fresh) return;
-    const guest = await User.findById(b.guest).select("email").lean();
+    const guest = await User.findById(b.guest).select("email username name").lean();
     const to = (guest && guest.email) || b.guestEmail;
-    if (to) await sendMail({ to, ...templates.paymentFailed(b, reason, `${baseUrl()}/bookings/${b._id}`) });
+    // Retry goes to the checkout while the dates are still held (the checkout itself checks again), else to the listing
+    const held = b.status === "pending_payment" && b.holdExpiresAt && new Date(b.holdExpiresAt) > new Date();
+    const retry = held ? `${baseUrl()}/bookings/${b._id}/checkout` : `${baseUrl()}/listings/${b.listing}`;
+    if (to) await sendMail({ to, ...templates.paymentFailed(b, reason, retry, { name: guest && (guest.name || guest.username), held }) });
 }
 
 async function notifyCancelled(b, role) {
@@ -311,4 +360,4 @@ async function notifyCancelled(b, role) {
     if (host && host.email && role === "guest") await sendMail({ to: host.email, ...m });
 }
 
-module.exports = { notifyPaymentFailed, coupons, sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };
+module.exports = { refundDuplicate, notifyPaymentFailed, coupons, sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };

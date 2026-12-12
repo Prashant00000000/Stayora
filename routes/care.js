@@ -31,6 +31,27 @@ module.exports = function ({ Booking, wrapAsync, Expresserror, isLoggedIn, setFl
         res.render("care/refunds.ejs", { pageTitle: "Your refunds", items, checked: String(req.query.checked || "") });
     }));
 
+    // Payment history: only this user's own payments (every attempt, newest first)
+    router.get("/payments", isLoggedIn, wrapAsync(async (req, res) => {
+        const pays = await Payment.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(100)
+            .select("booking provider test providerOrderId providerPaymentId amount method brand last4 status failureReason capturedAt duplicateOf refunds createdAt").lean();
+        const books = await Booking.find({ _id: { $in: [...new Set(pays.map(p => String(p.booking)))] }, guest: req.user._id })
+            .select("code snapshot status paymentStatus payment holdExpiresAt checkIn checkOut cancel listing").lean();
+        const bookOf = new Map(books.map(b => [String(b._id), b]));
+        const now = Date.now();
+        const retried = new Set();
+        const items = pays.filter(p => bookOf.has(String(p.booking))).map(p => {
+            const b = bookOf.get(String(p.booking));
+            const main = String(b.payment || "") === String(p._id);
+            // One "Retry payment" per booking, while its dates are still held
+            const canRetry = !retried.has(String(b._id)) && b.status === "pending_payment" && b.holdExpiresAt && new Date(b.holdExpiresAt).getTime() > now && ["created", "failed", "cancelled"].includes(p.status);
+            if (canRetry) retried.add(String(b._id));
+            const refund = main && b.cancel && b.cancel.at && b.cancel.refundStatus && b.cancel.refundStatus !== "none" ? refunds.explain(b) : null;
+            return { p, b, main, canRetry, refund, receipt: main && ["paid", "refunded", "partial_refund"].includes(p.status) && ["confirmed", "cancelled"].includes(b.status) };
+        });
+        res.render("care/payments.ejs", { pageTitle: "Your payments", items, LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, inr });
+    }));
+
     // "My refund hasn't arrived": ask the provider for the latest, then show it (and the next step)
     router.post("/refunds/:id/check", isLoggedIn, checkLimiter, wrapAsync(async (req, res) => {
         const b = await myRefundBooking(req);

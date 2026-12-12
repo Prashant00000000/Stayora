@@ -59,7 +59,7 @@ async function start(bookingId, { amount, paymentId, full }) {
     if (!pay || !pay.providerPaymentId) return fail(b, "No payment found to refund");
     try {
         const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R` });
-        await Payment.updateOne({ _id: pay._id }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status } } });
+        await Payment.updateOne({ _id: pay._id }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status, reason: (b.cancel && b.cancel.reason) || "Booking cancelled" } } });
         const set = { "cancel.refundId": r.id, "cancel.refundTest": !!r.test, "cancel.refundInitiatedAt": now, "cancel.refundUpdatedAt": now, "cancel.refundAmount": amount,
             paymentStatus: full ? "refunded" : "partially_refunded" };
         if (r.arn) set["cancel.refundArn"] = r.arn;
@@ -106,7 +106,8 @@ const toOurs = (s) => s === "processed" ? "processed" : s === "failed" ? "failed
 async function check(b) {
     const c = b.cancel || {};
     let changed = null, asked = false, error = null;
-    if (c.refundId && !c.refundTest && ["initiated", "processing", "attention", "pending"].includes(c.refundStatus)) {
+    // Stayora's own sandbox refunds have nothing to ask; Razorpay test-mode refunds are asked like real ones
+    if (c.refundId && !/^rfnd_sbx_/.test(c.refundId) && ["initiated", "processing", "attention", "pending"].includes(c.refundStatus)) {
         try {
             const r = await payments.fetchRefund(c.refundId);
             if (r) { asked = true; changed = await applyGateway(r); }
@@ -146,9 +147,9 @@ async function tell(b) {
     }[st];
     const fresh = await notify(b.guest, `refund:${b._id}:${st}:${b.cancel.refundId || ""}`, { kind: "refund", title: t[0], body: t[1], link: `/refunds#b-${b._id}` });
     if (!fresh) return;   // already told about this exact status
-    const user = await User.findById(b.guest).select("username email").lean();
+    const [user, pay] = await Promise.all([User.findById(b.guest).select("username email").lean(), b.payment ? Payment.findById(b.payment).select("providerPaymentId").lean() : null]);
     const to = (user && user.email) || b.guestEmail;
-    if (to) sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), linkOf(b)) }).catch(e => console.error("[refund mail]", e.message));
+    if (to) sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), linkOf(b), pay && pay.providerPaymentId) }).catch(e => console.error("[refund mail]", e.message));
 }
 
 // Daily: refunds stuck in "initiated" for too long go to an admin (and the guest is told we are checking)

@@ -13,6 +13,12 @@ const SupportTicket = require("../Models/supportTicket.js");
 const Announcement = require("../Models/announcement.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { clearCache } = require("../utils/cache.js");
+const Payment = require("../Models/payment.js");
+const WebhookEvent = require("../Models/paymentWebhookEvent.js");
+const payments = require("../services/payments.js");
+const refunds = require("../services/refunds.js");
+const bookingSvc = require("../services/bookingService.js");
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
@@ -197,6 +203,89 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         setFlash(req, "success", approved ? `"${l.title}" is approved and now live.` : `"${l.title}" was rejected. The host has been told.`);
         res.redirect("/admin#approvals");
     }
+    // ---------- Payments (test mode) ----------
+    // Filters: what the admin picks in the Status box
+    const PAY_FILTERS = {
+        paid: { status: "paid" }, failed: { status: "failed" }, pending: { status: { $in: ["created", "pending", "authorized"] } },
+        refunded: { status: { $in: ["refunded", "partial_refund"] } }, cancelled: { status: "cancelled" },
+        duplicate: { duplicateOf: { $exists: true } }, problem: { failureReason: /^Refund/ }
+    };
+    router.get("/admin/payments", wrapAsync(async (req, res) => {
+        const q = { q: String(req.query.q || "").trim().slice(0, 80), status: String(req.query.status || ""), page: Math.max(1, Math.min(200, parseInt(req.query.page, 10) || 1)) };
+        const filter = { ...(PAY_FILTERS[q.status] || {}) };
+        if (q.q) {
+            // Search by payment / order / refund id, booking ID (STY-...), or the customer's username or email
+            if (/^(pay|order|rfnd)_[A-Za-z0-9_]+$/.test(q.q)) filter.$or = [{ providerPaymentId: q.q }, { providerOrderId: q.q }, { "refunds.providerRefundId": q.q }];
+            else if (/^STY-/i.test(q.q)) filter.booking = { $in: (await Booking.find({ code: q.q.toUpperCase() }).select("_id").lean()).map(b => b._id) };
+            else filter.user = { $in: (await User.find({ $or: [{ username: new RegExp("^" + escRe(q.q), "i") }, { email: new RegExp("^" + escRe(q.q), "i") }] }).select("_id").limit(50).lean()).map(u => u._id) };
+        }
+        const PER = 30;
+        const [rows, found, byStatus, money, refundedSum, hooksFailed, refundsFailed] = await Promise.all([
+            Payment.find(filter).sort({ createdAt: -1 }).skip((q.page - 1) * PER).limit(PER).lean(),
+            Payment.countDocuments(filter),
+            Payment.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }]),
+            Payment.aggregate([{ $match: { status: { $in: ["paid", "refunded", "partial_refund"] } } }, { $group: { _id: null, sum: { $sum: "$amount" }, n: { $sum: 1 } } }]),
+            Payment.aggregate([{ $unwind: "$refunds" }, { $group: { _id: null, sum: { $sum: "$refunds.amount" }, n: { $sum: 1 } } }]),
+            WebhookEvent.find({ status: "failed" }).sort({ createdAt: -1 }).limit(10).lean(),
+            Booking.countDocuments({ "cancel.refundStatus": { $in: ["failed", "attention"] } })
+        ]);
+        const [books, users] = await Promise.all([
+            Booking.find({ _id: { $in: rows.map(r => r.booking) } }).select("code snapshot status paymentStatus payment cancel checkIn checkOut").lean(),
+            User.find({ _id: { $in: rows.map(r => r.user) } }).select("username email").lean()
+        ]);
+        const bookOf = new Map(books.map(b => [String(b._id), b])), userOf = new Map(users.map(u => [String(u._id), u]));
+        const count = Object.fromEntries(byStatus.map(s => [s._id, s.n]));
+        const items = rows.map(p => {
+            const b = bookOf.get(String(p.booking)) || null;
+            const main = !!b && String(b.payment || "") === String(p._id);
+            // What the refund button would do (null: nothing to refund)
+            const action = p.status === "paid" && (p.duplicateOf || (b && b.payment && !main)) ? "duplicate"
+                : main && b.status === "confirmed" && p.status === "paid" ? "cancel"
+                : main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && b.cancel.refundAmount > 0 ? "retry" : null;
+            return { p, b, u: userOf.get(String(p.user)) || null, main, action, refund: b && main && b.cancel && b.cancel.at ? refunds.explain(b) : null };
+        });
+        const stats = {
+            total: Object.values(count).reduce((a, n) => a + n, 0), captured: (money[0] && money[0].n) || 0, capturedSum: (money[0] && money[0].sum) || 0,
+            failed: count.failed || 0, pending: (count.created || 0) + (count.pending || 0) + (count.authorized || 0),
+            refunds: (refundedSum[0] && refundedSum[0].n) || 0, refundedSum: (refundedSum[0] && refundedSum[0].sum) || 0, refundsFailed
+        };
+        res.render("admin/payments.ejs", { pageTitle: "Payments", q, items, found, pages: Math.max(1, Math.ceil(found / PER)), stats, count, hooksFailed,
+            LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, gateway: { mode: payments.MODE, test: payments.TEST, liveRefused: payments.LIVE_KEY_REFUSED, webhook: !!process.env.RAZORPAY_WEBHOOK_SECRET } });
+    }));
+
+    // Refund one payment (test mode). What happens depends on the payment, never on what the form says:
+    //   duplicate payment            -> refund it in full
+    //   paid, booking confirmed      -> cancel the booking as Stayora (full refund, guest and host told)
+    //   booking cancelled, refund failed -> send the same refund again
+    router.post("/admin/payments/:id/refund", wrapAsync(async (req, res) => {
+        idOr404(req.params.id, "Payment");
+        const { error, value } = parse(reasonSchema, req.body);
+        const back = String(req.body.back || "").startsWith("/admin/payments") ? String(req.body.back).slice(0, 300) : "/admin/payments";
+        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(back); }
+        const pay = await Payment.findById(req.params.id);
+        if (!pay) throw new Expresserror("Payment not found", 404);
+        const b = await Booking.findById(pay.booking);
+        const main = !!b && String(b.payment || "") === String(pay._id);
+        let msg;
+        if (pay.status === "paid" && (pay.duplicateOf || (b && b.payment && !main))) {
+            const r = await bookingSvc.refundDuplicate(pay, value.reason);
+            msg = r ? `Refund of ₹${pay.amount.toLocaleString("en-IN")} sent to the payment provider (${r.refunds.at(-1).providerRefundId}).` : null;
+            if (!r) { setFlash(req, "error", "The refund could not be sent. " + ((await Payment.findById(pay._id).lean()).failureReason || "It may already be in progress.")); return res.redirect(back); }
+        } else if (main && b.status === "confirmed" && pay.status === "paid") {
+            const r = await bookingSvc.cancelBooking({ bookingId: b._id, actor: req.user, role: "admin", reason: value.reason });
+            const c = (r.booking && r.booking.cancel) || {};
+            msg = `Booking ${b.code} cancelled. Refund: ${refunds.LABELS[c.refundStatus] || c.refundStatus}${c.refundId ? " (" + c.refundId + ")" : ""}.`;
+        } else if (main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && b.cancel.refundAmount > 0) {
+            const r = await refunds.start(b._id, { amount: b.cancel.refundAmount, paymentId: pay._id, full: b.cancel.refundAmount >= b.total });
+            msg = r ? `Refund sent again: ${refunds.LABELS[r.cancel.refundStatus]}.` : "The refund is already being handled.";
+        } else {
+            setFlash(req, "error", "There is nothing to refund on this payment.");
+            return res.redirect(back);
+        }
+        setFlash(req, "success", msg + (pay.test ? " Test mode: no real money moved." : ""));
+        res.redirect(back);
+    }));
+
     router.post("/admin/listings/:id/approve", wrapAsync((req, res) => decide(req, res, true)));
     router.post("/admin/listings/:id/reject", wrapAsync((req, res) => decide(req, res, false)));
 

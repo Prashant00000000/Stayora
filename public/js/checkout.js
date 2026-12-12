@@ -64,8 +64,11 @@
   if (rz && window.Razorpay) {
     var err = $("ckRzpErr");
     var show = function (m) { err.hidden = !m; err.textContent = m || ""; };
+    var label = rz.innerHTML;
+    var reset = function () { rz.disabled = false; rz.innerHTML = label; };
     rz.addEventListener("click", function () {
       show("");
+      rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Opening secure checkout…';
       var opts = {
         key: rz.dataset.key, order_id: rz.dataset.order, amount: Number(rz.dataset.amount), currency: "INR",
         name: "Stayora", description: "Booking " + rz.dataset.code, theme: { color: "#ff385c" },
@@ -74,14 +77,21 @@
           rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Confirming…';
           fetch(rz.dataset.verify, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(res) })
             .then(function (r) { return r.json(); })
-            .then(function (j) { if (j.ok) location.href = j.redirect; else { show(j.message || "We couldn't confirm the payment."); rz.disabled = false; } })
-            .catch(function () { show("Network problem. If money was deducted, your booking will be confirmed automatically."); rz.disabled = false; });
+            .then(function (j) { if (j.ok) location.href = j.redirect; else { show(j.message || "We couldn't confirm the payment. If money was deducted, it will be confirmed or refunded automatically."); reset(); } })
+            .catch(function () { show("Network problem while confirming. If money was deducted, your booking will be confirmed automatically, or the money refunded. Please check My trips in a minute instead of paying again."); reset(); });
         },
-        modal: { ondismiss: function () { rz.disabled = false; } }
+        modal: { ondismiss: function () { if (rz.innerHTML.indexOf("Confirming") < 0) { reset(); if (!err.textContent) show("Payment cancelled. No money was taken. You can try again while your dates are held."); } } }
       };
-      var inst = new window.Razorpay(opts);
-      inst.on("payment.failed", function (r) { show((r.error && r.error.description) || "Payment failed. Please try again."); });
-      inst.open();
+      try {
+        var inst = new window.Razorpay(opts);
+        // The bank said no. The guest can try again in the same window; the server is told by Razorpay's webhook.
+        inst.on("payment.failed", function (r) { show(((r.error && r.error.description) || "Payment failed.") + " No booking was confirmed. You can try again with another method."); });
+        inst.open();
+        rz.innerHTML = label;
+      } catch (e) { show("The payment window could not open. Please check your connection and try again."); reset(); }
     });
+  } else if (rz) {
+    // Razorpay's script did not load (offline or blocked by an extension)
+    rz.addEventListener("click", function () { var e = $("ckRzpErr"); e.hidden = false; e.textContent = "The secure payment window could not load. Check your internet connection or turn off ad blockers for this page, then reload."; });
   }
 })();

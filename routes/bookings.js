@@ -10,6 +10,7 @@ const refunds = require("../services/refunds.js");
 const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
 const { codeSig, safeEqual } = require("../utils/crypto.js");
 const { canChat } = require("./messages.js");
+const WebhookEvent = require("../Models/paymentWebhookEvent.js");
 
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -110,15 +111,22 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         }
         let order = null;
         if (payments.MODE === "razorpay") {
-            let pay = await Payment.findOne({ booking: b._id, provider: "razorpay", status: "created" });
+            // One order per booking and amount: a reload or a retry after a failed attempt reuses it (Razorpay lets the
+            // guest try again on the same order), so the same booking can't collect two orders' worth of money.
+            // The amount always comes from the booking on the server, never from the browser.
+            let pay = await Payment.findOne({ booking: b._id, provider: "razorpay", status: { $in: ["created", "failed", "pending", "authorized"] }, amount: b.total }).sort({ createdAt: -1 });
+            if (pay && ["pending", "authorized"].includes(pay.status)) {
+                setFlash(req, "success", "Your bank has approved a payment for this booking and we're waiting for it to complete. This page will update shortly. Please don't pay again.");
+                return res.redirect(`/bookings/${b._id}`);
+            }
             if (!pay) {
-                const o = await payments.createOrder({ amountRupees: b.total, receipt: b.code, notes: { booking: String(b._id) } });
-                pay = await Payment.create({ booking: b._id, user: req.user._id, provider: "razorpay", providerOrderId: o.id, amount: b.total, status: "created" });
+                const o = await payments.createOrder({ amountRupees: b.total, receipt: b.code, notes: { booking: String(b._id), test_mode: payments.TEST ? "yes" : "no" } });
+                pay = await Payment.create({ booking: b._id, user: req.user._id, provider: "razorpay", providerOrderId: o.id, amount: b.total, status: "created", test: payments.TEST });
             }
             order = { id: pay.providerOrderId, amountPaise: Math.round(b.total * 100), keyId: process.env.RAZORPAY_KEY_ID };
         }
         res.render("bookings/checkout.ejs", {
-            pageTitle: "Confirm and pay", booking: b, mode: payments.MODE, order,
+            pageTitle: "Confirm and pay", booking: b, mode: payments.MODE, order, testMode: payments.TEST,
             banks: payments.BANKS, wallets: payments.WALLETS,
             msLeft: Math.max(0, new Date(b.holdExpiresAt).getTime() - Date.now()), error: null
         });
@@ -130,7 +138,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const { b } = await loadBooking(req, { guestOnly: true });
         const { error, value } = parse(V.sandboxPay, req.body);
         const rerender = (msg, status = 400) => res.status(status).render("bookings/checkout.ejs", {
-            pageTitle: "Confirm and pay", booking: b, mode: "sandbox", order: null, banks: payments.BANKS, wallets: payments.WALLETS,
+            pageTitle: "Confirm and pay", booking: b, mode: "sandbox", order: null, testMode: true, banks: payments.BANKS, wallets: payments.WALLETS,
             msLeft: Math.max(0, new Date(b.holdExpiresAt || 0).getTime() - Date.now()), error: msg
         });
         if (b.status === "confirmed") return res.redirect(`/bookings/${b._id}`);
@@ -153,25 +161,43 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
     // Signature sirf ye batata hai ki payment Razorpay ki hai; paisa sach mein capture hua ya nahi, ye alag se check hota hai.
     // Return: confirmPaid ka result, ya null (abhi capture nahi hua / match nahi hua: booking pending rehti hai).
     async function settleRazorpay({ orderId, paymentId, details }) {
-        const order = await Payment.findOne({ provider: "razorpay", providerOrderId: orderId }).select("amount").lean();
+        const order = await Payment.findOne({ provider: "razorpay", providerOrderId: orderId }).sort({ createdAt: 1 }).lean();
         if (!order) return null;
         details = details || await payments.fetchPayment(paymentId);
         if (!payments.isCapturedFor(details, { orderId, amountRupees: order.amount })) {
+            // Authorized but not captured yet: note it, but don't confirm the booking (an uncaptured payment is given back by the bank)
+            if (details && details.orderId === orderId && ["authorized", "created"].includes(details.status)) {
+                await Payment.updateOne({ _id: order._id, status: { $in: ["created", "failed", "pending"] } }, { $set: { status: details.status === "authorized" ? "authorized" : "pending", method: details.method || "other", brand: details.brand, last4: details.last4 } });
+            }
             console.warn("[razorpay] not confirming yet:", orderId, paymentId, details && details.status, details && details.amountPaise);
             return null;
         }
         let pay;
         try {
             pay = await Payment.findOneAndUpdate(
-                { provider: "razorpay", providerOrderId: orderId, status: { $in: ["created", "failed"] } },
-                { $set: { providerPaymentId: paymentId, status: "paid", method: details.method || "other", brand: details.brand, last4: details.last4 } },
+                { _id: order._id, status: { $in: ["created", "pending", "authorized", "failed", "cancelled"] } },
+                { $set: { providerPaymentId: paymentId, status: "paid", capturedAt: new Date(), method: details.method || "other", brand: details.brand, last4: details.last4 }, $unset: { failureReason: 1, errorCode: 1 } },
                 { returnDocument: "after" }
             );
         } catch (e) {
             if (e.code !== 11000) throw e;
         }
         if (!pay) pay = await Payment.findOne({ provider: "razorpay", providerPaymentId: paymentId });   // webhook ne pehle hi record kar diya
-        if (!pay) return null;
+        if (!pay) {
+            // This order was already paid by another payment, and now a second one was captured: record it and give it back
+            try {
+                pay = await Payment.create({ booking: order.booking, user: order.user, provider: "razorpay", providerOrderId: orderId, providerPaymentId: paymentId, amount: Number(details.amountPaise) / 100,
+                    status: "paid", capturedAt: new Date(), test: payments.TEST, method: details.method || "other", brand: details.brand, last4: details.last4, duplicateOf: order._id });
+            } catch (e) {
+                if (e.code !== 11000) throw e;
+                pay = await Payment.findOne({ provider: "razorpay", providerPaymentId: paymentId });
+            }
+            if (!pay) return null;
+        }
+        if (pay.duplicateOf) {
+            if (pay.status === "paid") await svc.refundDuplicate(pay, "A second payment was made for the same booking");
+            return { booking: await Booking.findById(pay.booking), already: true, duplicate: true };
+        }
         return svc.confirmPaid(pay.booking, pay);
     }
 
@@ -187,7 +213,10 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             setFlash(req, "success", "We're confirming your payment with the bank. Your booking will update shortly.");
             return res.json({ ok: true, pending: true, redirect: `/bookings/${b._id}` });
         }
-        setFlash(req, "success", settled.refunded ? "Your payment was refunded because these dates are no longer available." : "Payment successful. Your booking is confirmed!");
+        const testNote = payments.TEST ? " This is test mode: no real money was charged." : "";
+        setFlash(req, "success", settled.refunded ? "Your payment was refunded because these dates are no longer available." + testNote
+            : settled.duplicate ? "This booking was already paid, so your extra payment is being refunded. You can see it on your Payments page." + testNote
+            : "Payment successful. Your booking is confirmed!" + testNote);
         res.json({ ok: true, redirect: `/bookings/${b._id}?paid=1` });
     }));
 
@@ -196,19 +225,49 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const raw = req.body;
         if (!Buffer.isBuffer(raw) || !payments.verifyWebhookSignature(raw, req.get("x-razorpay-signature"))) return res.status(400).json({ ok: false });
         let evt; try { evt = JSON.parse(raw.toString("utf8")); } catch (e) { return res.status(400).json({ ok: false }); }
-        const ent = evt && evt.payload && evt.payload.payment && evt.payload.payment.entity;
-        if (["payment.captured", "order.paid"].includes(evt.event) && ent && ent.order_id && ent.id) {
-            // Amount, status aur order ka check settleRazorpay mein hota hai (webhook ki apni payment detail se)
-            await settleRazorpay({ orderId: ent.order_id, paymentId: ent.id, details: payments.describePayment(ent) });
-        } else if (evt.event === "payment.failed" && ent && ent.order_id) {
-            // Tell the guest once (Razorpay retries webhooks; notify() ignores repeats)
-            const pay = await Payment.findOne({ provider: "razorpay", providerOrderId: ent.order_id }).select("booking").lean();
-            const b = pay && await Booking.findById(pay.booking);
-            if (b && b.status === "pending_payment") await svc.notifyPaymentFailed(b, ent.error_description ? String(ent.error_description).slice(0, 150) : "");
-        } else if (/^refund\./.test(evt.event || "")) {
-            // refund.created / refund.processed / refund.failed: only moves forward, repeats change nothing
-            const rf = evt.payload && evt.payload.refund && evt.payload.refund.entity;
-            if (rf && rf.id) await refunds.applyGateway(payments.describeRefund(rf));
+        if (!evt || typeof evt.event !== "string") return res.status(400).json({ ok: false });
+        const ent = evt.payload && evt.payload.payment && evt.payload.payment.entity;
+        const rf = evt.payload && evt.payload.refund && evt.payload.refund.entity;
+
+        // Idempotency: Razorpay sends the same event again until it gets a 200 (and sometimes twice anyway).
+        // A processed event id is answered at once and changes nothing. One that failed before is tried again.
+        const eventId = String(req.get("x-razorpay-event-id") || "").slice(0, 100) || "sha256:" + require("crypto").createHash("sha256").update(raw).digest("hex");
+        let rec;
+        try {
+            rec = await WebhookEvent.create({ eventId, event: evt.event.slice(0, 60), entityId: String((rf && rf.id) || (ent && ent.id) || "").slice(0, 60), orderId: String((ent && ent.order_id) || "").slice(0, 60) });
+        } catch (e) {
+            if (e.code !== 11000) throw e;
+            rec = await WebhookEvent.findOneAndUpdate({ eventId }, { $inc: { attempts: 1 } }, { returnDocument: "after" });
+            if (rec && rec.status === "processed") return res.json({ ok: true, duplicate: true });
+        }
+        try {
+            if (["payment.captured", "order.paid"].includes(evt.event) && ent && ent.order_id && ent.id) {
+                // Amount, status aur order ka check settleRazorpay mein hota hai (webhook ki apni payment detail se)
+                await settleRazorpay({ orderId: ent.order_id, paymentId: ent.id, details: payments.describePayment(ent) });
+            } else if (evt.event === "payment.authorized" && ent && ent.order_id) {
+                // Money approved by the bank but not captured yet: the booking waits for payment.captured
+                await Payment.updateOne({ provider: "razorpay", providerOrderId: ent.order_id, status: { $in: ["created", "failed", "pending"] } }, { $set: { status: "authorized" } });
+            } else if (evt.event === "payment.failed" && ent && ent.order_id) {
+                const d = payments.describePayment(ent);
+                // This attempt failed; the guest can still try again on the same order
+                const pay = await Payment.findOneAndUpdate({ provider: "razorpay", providerOrderId: ent.order_id, status: { $in: ["created", "pending", "authorized", "failed"] } },
+                    { $set: { status: "failed", failureReason: d.errorDescription || "The payment was not completed.", errorCode: d.errorCode, method: d.method || "other" } }, { returnDocument: "after" })
+                    || await Payment.findOne({ provider: "razorpay", providerOrderId: ent.order_id }).select("booking").lean();
+                const b = pay && await Booking.findById(pay.booking);
+                // Tell the guest once (notify() ignores repeats)
+                if (b && b.status === "pending_payment") await svc.notifyPaymentFailed(b, d.errorDescription ? d.errorDescription.slice(0, 150) : "");
+            } else if (/^refund\./.test(evt.event) && rf && rf.id) {
+                // refund.created / refund.processed / refund.failed: only moves forward, repeats change nothing
+                const r = payments.describeRefund(rf);
+                await refunds.applyGateway(r);
+                await Payment.updateOne({ "refunds.providerRefundId": r.id }, { $set: { "refunds.$.status": r.status } });   // also duplicate-payment refunds
+            }
+            await WebhookEvent.updateOne({ _id: rec._id }, { $set: { status: "processed" }, $unset: { error: 1 } });
+        } catch (e) {
+            // 500 so Razorpay tries again later; the error is kept for Admin > Payments
+            await WebhookEvent.updateOne({ _id: rec._id }, { $set: { status: "failed", error: String(e.message || e).slice(0, 300) } }).catch(() => { });
+            console.error("[webhook]", evt.event, e.message);
+            return res.status(500).json({ ok: false });
         }
         res.json({ ok: true });
     }));
