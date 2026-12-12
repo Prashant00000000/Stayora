@@ -1,0 +1,64 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const methodText = (p) => {
+    const m = { card: 'Card', upi: 'UPI', netbanking: 'Netbanking', wallet: 'Wallet' }[p.method] || 'Not known yet';
+    const brand = p.brand && !['upi', 'netbanking', 'wallet', 'card', 'other'].includes(p.brand) ? ' · ' + p.brand.charAt(0).toUpperCase() + p.brand.slice(1) : '';
+    return m + brand + (p.last4 ? ' ending ' + p.last4 : '');
+  };
+%>
+<div class="ap ap-narrow">
+  <div class="sx-pagehead">
+    <h1>Your payments</h1>
+    <p>Every payment you made or tried on Stayora, with what our payment provider confirmed.</p>
+  </div>
+
+  <% if (!items.length) { %>
+    <section class="ap-card rf-empty">
+      <i class="fa-regular fa-credit-card" aria-hidden="true"></i>
+      <h3>No payments yet</h3>
+      <p class="ap-mute">When you pay for a booking, it appears here with its receipt.</p>
+      <a class="sx-btn sx-btn-ghost" href="/listings">Find a stay</a>
+    </section>
+  <% } %>
+
+  <% items.forEach(({ p, b, main, canRetry, refund, receipt }) => { %>
+    <section class="ap-card rf-card pm-card" id="p-<%= p._id %>">
+      <div class="rf-head">
+        <div>
+          <h3><%= (b.snapshot && b.snapshot.title) || 'Your stay' %></h3>
+          <small class="ap-mute">Booking <b><%= b.code %></b> · <%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %></small>
+        </div>
+        <div class="pm-chips">
+          <% if (p.test) { %><span class="chip warn" title="No real money moved">Test mode</span><% } %>
+          <span class="chip <%= TONE[p.status] || 'done' %>"><%= LABEL[p.status] || p.status %></span>
+        </div>
+      </div>
+
+      <% if (p.duplicateOf || (p.refundReason && !main)) { %>
+        <p class="pm-note"><i class="fa-solid fa-rotate-left"></i> This booking was already paid, so this extra payment <%= p.status === 'refunded' ? 'was refunded to you' : 'is being refunded' %>.</p>
+      <% } %>
+
+      <dl class="rf-grid">
+        <div><dt>Amount</dt><dd><%= inr(p.amount) %></dd></div>
+        <div><dt>Date</dt><dd><%= fmtDateTime(p.capturedAt || p.createdAt) %></dd></div>
+        <div><dt>Method</dt><dd><%= methodText(p) %></dd></div>
+        <div><dt>Transaction ID</dt><dd class="pm-id"><%= p.providerPaymentId || '—' %></dd></div>
+        <div><dt>Order ID</dt><dd class="pm-id"><%= p.providerOrderId || '—' %></dd></div>
+        <% if (refund) { %><div><dt>Refund</dt><dd><span class="chip <%= refund.tone %>"><%= refund.label %></span></dd></div><% } %>
+        <% (p.refunds || []).filter(r => !main).forEach(r => { %><div><dt>Refund ID</dt><dd class="pm-id"><%= r.providerRefundId %></dd></div><% }) %>
+      </dl>
+
+      <% if (p.status === 'failed' && p.failureReason) { %><p class="pm-fail"><i class="fa-solid fa-circle-exclamation"></i> <%= p.failureReason %> No booking was confirmed with this payment.</p><% } %>
+      <% if (['pending', 'authorized'].includes(p.status)) { %><p class="pm-note"><i class="fa-regular fa-clock"></i> Your bank approved this payment and we are waiting for it to complete. Please don't pay again: the booking updates by itself.</p><% } %>
+      <% if (p.test) { %><p class="ap-mute pm-small">Test mode: a simulated payment. No real money was charged.</p><% } %>
+
+      <div class="rf-actions">
+        <% if (canRetry) { %><a class="sx-btn" href="/bookings/<%= b._id %>/checkout"><i class="fa-solid fa-rotate-right"></i> Retry payment</a><% } %>
+        <% if (receipt) { %><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/invoice.pdf"><i class="fa-solid fa-file-arrow-down"></i> Download receipt</a><% } %>
+      </div>
+      <p class="rf-links"><a href="/bookings/<%= b._id %>">Open booking</a><% if (refund) { %> · <a href="/refunds#b-<%= b._id %>">Track refund</a><% } %></p>
+    </section>
+  <% }) %>
+
+  <p class="ap-mute rf-foot"><i class="fa-solid fa-lock"></i> Stayora never asks for your card number, CVV, OTP or UPI PIN, and never stores them.</p>
+</div>

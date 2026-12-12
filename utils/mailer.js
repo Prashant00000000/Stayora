@@ -71,6 +71,13 @@ function layout(title, bodyHtml, cta) {
 const p = (s) => `<p style="line-height:1.55;margin:0 0 12px;color:#444">${s}</p>`;
 const rupee = (n) => "₹" + (Number(n) || 0).toLocaleString("en-IN");
 const dateStr = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+// Label / value table for emails (rows with no value are left out)
+const rowsTable = (rows) => {
+    rows = rows.filter(r => r[1] !== undefined && r[1] !== null && r[1] !== "");
+    return `<table cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 14px;border-collapse:collapse">${rows.map(r => `<tr><td style="padding:7px 0;color:#717171;border-bottom:1px solid #f0f0f0">${esc(r[0])}</td><td style="padding:7px 0;text-align:right;font-weight:700;border-bottom:1px solid #f0f0f0">${esc(r[1])}</td></tr>`).join("")}</table>`;
+};
+const rowsText = (rows) => rows.filter(r => r[1] !== undefined && r[1] !== null && r[1] !== "").map(r => r[0] + ": " + r[1]).join("\n");
+const TEST_NOTE = "Test mode: this was a simulated payment. No real money was charged.";
 
 const templates = {
     // Security notice: new login, password changed, passkey added... `what` is a short line we wrote, never user input
@@ -99,14 +106,18 @@ const templates = {
             html: layout("Reset your password", p(`Hi ${esc(user.username)}, we got a request to reset your password.`) + p("The link works for 1 hour. If you didn't ask for this, you can safely ignore this email."), { url: link, label: "Choose a new password" })
         };
     },
-    bookingConfirmed(b, link) {
-        const body = p(`Your stay at <strong>${esc(b.snapshot && b.snapshot.title)}</strong> is confirmed.`) +
-            p(`Booking code: <strong>${esc(b.code)}</strong><br>Check-in: ${dateStr(b.checkIn)} (from 2 PM)<br>Checkout: ${dateStr(b.checkOut)}<br>Guests: ${esc(b.guests)}<br>Total paid: <strong>${rupee(b.total)}</strong>`) +
+    // Sent only after the server verified the payment with the gateway (confirmPaid)
+    bookingConfirmed(b, link, { pay, name } = {}) {
+        const rows = [["Guest", name || b.guestName], ["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["Check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["Check-out", dateStr(b.checkOut)],
+            ["Guests", b.guests], ["Amount paid", rupee(b.total)], ["Payment ID", pay && pay.providerPaymentId], ["Payment status", pay ? "Paid (captured)" : "Paid"]];
+        const test = pay && pay.test;
+        const body = p(`Hello ${esc(name || b.guestName || "there")}, your stay at <strong>${esc(b.snapshot && b.snapshot.title)}</strong> is confirmed.`) + rowsTable(rows) +
+            (test ? p(`<em>${esc(TEST_NOTE)}</em>`) : "") +
             p("Your e-ticket (PDF with QR code) is attached. Show it to the host at check-in.");
         return {
-            subject: `Booking confirmed: ${b.code}`,
-            text: `Booking ${b.code} confirmed. ${b.snapshot && b.snapshot.title}, ${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}. Total ${rupee(b.total)}. Details: ${link}`,
-            html: layout("Booking confirmed", body, { url: link, label: "View booking" })
+            subject: "Your Stayora Booking is Confirmed!",
+            text: `Your Stayora booking is confirmed.\n\n${rowsText(rows)}${test ? "\n\n" + TEST_NOTE : ""}\n\nDetails: ${link}`,
+            html: layout("Your booking is confirmed", body, { url: link, label: "View booking" })
         };
     },
     newBookingHost(b, link) {
@@ -214,10 +225,10 @@ const templates = {
         };
     },
     // Refund status changed (initiated / processed / failed / being checked). info = refunds.explain(b)
-    refundUpdate(user, b, info, link) {
+    refundUpdate(user, b, info, link, paymentRef) {
         const c = b.cancel || {};
-        const head = { initiated: "Your Stayora refund has been initiated", processed: c.refundTest ? "Your test refund is done" : "Your Stayora refund has been processed", failed: "Your refund needs our help", attention: "Update on your Stayora refund" }[c.refundStatus] || "Update on your Stayora refund";
-        const rows = [["Booking", b.code], ["Stay", b.snapshot && b.snapshot.title], ["Refund amount", rupee(c.refundAmount)], ["Refund reference", c.refundId], ["Bank reference (ARN)", c.refundArn], ["Status", info.label]].filter(r => r[1]);
+        const head = { initiated: "Your Stayora Refund Has Been Initiated", processed: c.refundTest ? "Your Stayora Test Refund Has Been Processed" : "Your Stayora Refund Has Been Processed", failed: "Your refund needs our help", attention: "Update on your Stayora refund" }[c.refundStatus] || "Update on your Stayora refund";
+        const rows = [["Booking", b.code], ["Stay", b.snapshot && b.snapshot.title], ["Refund amount", rupee(c.refundAmount)], ["Original payment", paymentRef], ["Refund ID", c.refundId], ["Bank reference (ARN)", c.refundArn], ["Status", info.label]].filter(r => r[1]);
         const table = `<table cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 14px;border-collapse:collapse">${rows.map(r => `<tr><td style="padding:7px 0;color:#717171;border-bottom:1px solid #f0f0f0">${esc(r[0])}</td><td style="padding:7px 0;text-align:right;font-weight:700;border-bottom:1px solid #f0f0f0">${esc(r[1])}</td></tr>`).join("")}</table>`;
         const lines = [info.next, info.timeline].filter(Boolean);
         return {
@@ -249,11 +260,25 @@ const templates = {
         };
     },
     // Payment did not go through (no booking was confirmed)
-    paymentFailed(b, reason, link) {
+    // link: the checkout while the dates are still held, otherwise the listing (choose dates again)
+    paymentFailed(b, reason, link, { name, held } = {}) {
+        const rows = [["Booking ID", b.code], ["Property", b.snapshot && b.snapshot.title], ["Dates", `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`], ["Amount", rupee(b.total)], ["Reason", reason]];
+        const retry = held ? "You can try the payment again while we hold your dates." : "Your hold on these dates has ended, so please choose your dates again.";
         return {
-            subject: `Payment not completed: ${b.code}`,
-            text: `Your payment for ${b.code} (${b.snapshot && b.snapshot.title}) could not be completed${reason ? ": " + reason : ""}. No confirmed booking has been created. If money was deducted, contact support from your booking page and we will check it.\n\n${link}`,
-            html: layout("Your payment could not be completed", p(`Your payment for <strong>${esc(b.code)}</strong> (${esc(b.snapshot && b.snapshot.title)}) could not be completed${reason ? ": " + esc(reason) : ""}.`) + p("No confirmed booking has been created. If money was deducted from your account, contact support from your booking page and we will check it with the payment provider."), { url: link, label: "Try again or get help" })
+            subject: "Payment Unsuccessful – Stayora",
+            text: `Hello ${name || "there"}, we're sorry: your payment could not be completed, so no booking has been confirmed.\n\n${rowsText(rows)}\n\n${retry} If money was deducted from your account, contact support from your booking page and we will check it with the payment provider.\n\n${link}`,
+            html: layout("We're sorry, your payment didn't go through", p(`Hello ${esc(name || "there")}, your payment could not be completed, so no booking has been confirmed.`) + rowsTable(rows) +
+                p(esc(retry)) + p("If money was deducted from your account, contact support from your booking page and we will check it with the payment provider."), { url: link, label: held ? "Retry payment" : "Choose dates again" })
+        };
+    },
+    // A second payment for a booking that was already paid was sent back
+    duplicateRefund(user, b, pay, r, link) {
+        const rows = [["Booking ID", b.code], ["Property", b.snapshot && b.snapshot.title], ["Refund amount", rupee(pay.amount)], ["Original payment", pay.providerPaymentId], ["Refund ID", r.id], ["Status", r.status === "processed" ? "Refund processed" : "Refund initiated"]];
+        const note = r.test ? "Test mode: no real money was charged or returned." : "The payment provider is sending it back to your account. Your bank decides when it shows up.";
+        return {
+            subject: "Your Stayora Refund Has Been Initiated",
+            text: `Hello ${user.username}, booking ${b.code} was already paid, so we refunded the extra payment.\n\n${rowsText(rows)}\n\n${note}\n\n${link}`,
+            html: layout("We refunded an extra payment", p(`Hello ${esc(user.username)}, booking <strong>${esc(b.code)}</strong> was already paid, so we sent the extra payment back.`) + rowsTable(rows) + p(esc(note)), { url: link, label: "See your payments" })
         };
     },
     // Admin approved or turned down a new listing

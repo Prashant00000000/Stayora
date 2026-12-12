@@ -9,9 +9,16 @@
 const crypto = require("crypto");
 const { randomToken, safeEqual } = require("../utils/crypto.js");
 
-const KEY_ID = process.env.RAZORPAY_KEY_ID;
-const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+// Stayora runs Razorpay in TEST MODE ONLY. Live keys (rzp_live_...) are refused, so no real customer can be charged:
+// the site falls back to its own test checkout and logs why.
+const RAW_KEY_ID = process.env.RAZORPAY_KEY_ID || "";
+const LIVE_KEY_REFUSED = /^rzp_live_/.test(RAW_KEY_ID);
+if (LIVE_KEY_REFUSED) console.error("[payments] RAZORPAY_KEY_ID is a LIVE key. Stayora only runs Razorpay in test mode, so payments use the built-in test checkout. Put your rzp_test_ keys in RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
+const KEY_ID = LIVE_KEY_REFUSED ? "" : RAW_KEY_ID;
+const KEY_SECRET = LIVE_KEY_REFUSED ? "" : process.env.RAZORPAY_KEY_SECRET;
 const MODE = (KEY_ID && KEY_SECRET) ? "razorpay" : "sandbox";
+// Every payment and refund is a test one: Stayora's sandbox, or Razorpay with rzp_test_ keys (no real money moves)
+const TEST = MODE === "sandbox" || /^rzp_test_/.test(KEY_ID);
 const API = "https://api.razorpay.com/v1";
 const auth = () => "Basic " + Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString("base64");
 
@@ -73,7 +80,9 @@ function isCapturedFor(details, { orderId, amountRupees }) {
 function describePayment(j) {
     if (!j || typeof j !== "object") return {};
     const method = ["card", "upi", "netbanking", "wallet"].includes(j.method) ? j.method : "other";
-    return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id };
+    // Only the card network and last 4 digits are kept, never the full number, CVV, OTP or UPI PIN (Razorpay never sends them)
+    return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id,
+        ...(j.error_code ? { errorCode: String(j.error_code).slice(0, 60) } : {}), ...(j.error_description ? { errorDescription: String(j.error_description).slice(0, 200) } : {}) };
 }
 
 // Refund. status is exactly what the gateway said ("pending" = accepted, still with the bank; "processed"; "failed").
@@ -93,7 +102,7 @@ function describeRefund(j) {
     if (!j || typeof j !== "object") return {};
     const status = ["pending", "processed", "failed"].includes(j.status) ? j.status : "pending";
     const arn = j.acquirer_data && (j.acquirer_data.arn || j.acquirer_data.rrn || j.acquirer_data.utr);
-    return { id: j.id, status, arn: arn ? String(arn).slice(0, 60) : "", paymentId: j.payment_id, amountPaise: j.amount, test: false };
+    return { id: j.id, status, arn: arn ? String(arn).slice(0, 60) : "", paymentId: j.payment_id, amountPaise: j.amount, test: TEST };
 }
 
 // Latest refund status from Razorpay. Sandbox / no keys: null (nothing more to ask).
@@ -165,4 +174,4 @@ function sandboxCharge(input) {
     return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
 }
 
-module.exports = { MODE, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };
+module.exports = { MODE, TEST, LIVE_KEY_REFUSED, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };

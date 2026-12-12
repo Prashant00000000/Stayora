@@ -74,7 +74,8 @@ const payBooking = async (c, id) => c.post(`/bookings/${id}/pay/sandbox`, { meth
 before(async () => {
   await main();
   await mongoose.connection.dropDatabase();
-  await Promise.all([User.init(), Listing.init(), Booking.init(), Coupon.init(), Report.init(), Review.init(), require("../Models/bookingNight.js").init()]);
+  await Promise.all([User.init(), Listing.init(), Booking.init(), Coupon.init(), Report.init(), Review.init(), require("../Models/bookingNight.js").init(),
+    require("../Models/payment.js").init(), require("../Models/paymentWebhookEvent.js").init()]);
   await new Promise((resolve) => { server = app.listen(0, resolve); });
   base = "http://127.0.0.1:" + server.address().port;
 });
@@ -1137,7 +1138,7 @@ describe("customer care: refunds, notifications, support workflow", () => {
     await cancel(id);
     let b = await Booking.findById(id);
     assert.equal(b.cancel.refundStatus, "initiated"); assert.equal(b.cancel.refundId, "rfnd_LIVE1"); assert.ok(b.cancel.refundInitiatedAt);
-    assert.equal(mailsTo("fguest@example.com", /refund has been initiated/).length, 1);
+    assert.equal(mailsTo("fguest@example.com", /refund has been initiated/i).length, 1);
     const page = await (await guest.get("/refunds")).text();
     assert.ok(page.includes("rfnd_LIVE1") && page.includes("Refund initiated") && page.includes("Razorpay says"));
     // A bad signature is refused and changes nothing
@@ -1149,7 +1150,7 @@ describe("customer care: refunds, notifications, support workflow", () => {
     assert.equal((await webhook("refund.processed", ent)).status, 200);
     b = await Booking.findById(id);
     assert.equal(b.cancel.refundStatus, "processed"); assert.equal(b.cancel.refundArn, "ARN123456");
-    assert.equal(mailsTo("fguest@example.com", /refund has been processed/).length, 1, "one email for two webhooks");
+    assert.equal(mailsTo("fguest@example.com", /^Your Stayora Refund Has Been Processed/).length, 1, "one email for two webhooks");
     assert.equal(await notes(guestU, /^Refund processed$/), 1);
     // A late "created" webhook can't move it backwards
     await webhook("refund.created", { id: "rfnd_LIVE1", status: "pending" });
@@ -1288,9 +1289,9 @@ describe("customer care: refunds, notifications, support workflow", () => {
     assert.equal(await Notification.countDocuments({ user: guestU._id, key: "test:same-event" }), 1);
     const id = await (async () => { const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(340), checkOut: day(342), guests: "1" }); return loc(r).split("/")[2]; })();
     const b = await Booking.findById(id);
-    const before = mailsTo("fguest@example.com", /Payment not completed/).length;
+    const before = mailsTo("fguest@example.com", /Payment Unsuccessful/).length;
     await svc.notifyPaymentFailed(b, "Card declined"); await svc.notifyPaymentFailed(b, "Card declined");
-    assert.equal(mailsTo("fguest@example.com", /Payment not completed/).length - before, 1);
+    assert.equal(mailsTo("fguest@example.com", /Payment Unsuccessful/).length - before, 1);
     // Bell page + mark all read
     assert.ok((await (await guest.get("/notifications")).text()).includes("Payment not completed"));
     await guest.post("/notifications/read-all", {});
@@ -1313,5 +1314,188 @@ describe("customer care: refunds, notifications, support workflow", () => {
     assert.equal((await SupportTicket.findById(t._id)).messages.at(-1).body, "Leaving a message while you are away.");
     delete process.env.SUPPORT_HOURS;
     for (const p of ["/refunds", "/notifications", "/support", "/help"]) assert.equal((await guest.get(p)).status, 200, p);
+  });
+});
+
+describe("razorpay test mode: orders, verification, webhooks, duplicates, payment pages", () => {
+  const payments = require("../services/payments.js");
+  const Payment = require("../Models/payment.js");
+  const WebhookEvent = require("../Models/paymentWebhookEvent.js");
+  const Notification = require("../Models/notification.js");
+  const crypto = require("crypto");
+  const { execFileSync } = require("child_process");
+  const keys = ["MODE", "TEST", "createOrder", "fetchPayment", "verifyCheckoutSignature", "refund", "describeRefund"];
+  const real = Object.fromEntries(keys.map(k => [k, payments[k]]));
+  const gateway = {};          // paymentId -> what "Razorpay" says about it
+  const refundCalls = [];
+  let orders = 0, n = 250, bid, orderId, code;
+  before(async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_test";
+    Object.assign(payments, {
+      MODE: "razorpay", TEST: true,
+      createOrder: async ({ amountRupees }) => ({ id: "order_T" + (++orders), amountPaise: Math.round(amountRupees * 100), provider: "razorpay" }),
+      fetchPayment: async (id) => gateway[id] || {},
+      verifyCheckoutSignature: ({ signature }) => signature === "good",
+      refund: async ({ paymentId, amountRupees }) => { refundCalls.push(paymentId); return { id: "rfnd_T" + refundCalls.length, status: "processed", test: true, amountPaise: amountRupees * 100 }; }
+    });
+  });
+  after(() => { Object.assign(payments, real); delete process.env.RAZORPAY_WEBHOOK_SECRET; });
+
+  // Straight through the booking service: the whole suite shares one IP, and the reserve form allows 12 per 10 minutes
+  const book = async () => {
+    n += 4;
+    const stay = pricing.validateStay(day(n), day(n + 2));
+    const b = await svc.createBooking({ listing: await Listing.findById(lid), user: await User.findById(guestU._id), stay, guests: 1 });
+    return String(b._id);
+  };
+  const postJson = (c, path, obj) => fetch(base + path, { method: "POST", redirect: "manual", body: JSON.stringify(obj),
+    headers: { "content-type": "application/json", accept: "application/json", cookie: Object.entries(c.jar).map(([k, v]) => k + "=" + v).join("; ") } });
+  const hook = (event, payload, eventId, secret = "whsec_test") => {
+    const raw = JSON.stringify({ event, payload });
+    const h = { "content-type": "application/json", "x-razorpay-signature": crypto.createHmac("sha256", secret).update(raw).digest("hex") };
+    if (eventId) h["x-razorpay-event-id"] = eventId;
+    return fetch(base + "/webhooks/razorpay", { method: "POST", headers: h, body: raw });
+  };
+  const captured = (id, order, total, extra = {}) => ({ id, order_id: order, amount: total * 100, status: "captured", method: "upi", ...extra });
+
+  it("1. checkout makes one Razorpay test order (amount from the server) and says it is test mode", async () => {
+    bid = await book();
+    const b = await Booking.findById(bid); code = b.code;
+    const page = await (await guest.get(`/bookings/${bid}/checkout`)).text();
+    await guest.get(`/bookings/${bid}/checkout`);   // a reload reuses the order
+    const rows = await Payment.find({ booking: bid });
+    assert.equal(rows.length, 1); assert.equal(rows[0].amount, b.total); assert.equal(rows[0].test, true); assert.equal(rows[0].status, "created");
+    orderId = rows[0].providerOrderId;
+    assert.ok(page.includes(orderId) && page.includes("Razorpay test mode") && page.includes("success@razorpay") && page.includes("failure@razorpay"));
+    assert.ok(page.includes("Netbanking") && page.includes("UPI"), "payment methods listed");
+  });
+
+  it("2. a wrong checkout signature is refused and confirms nothing", async () => {
+    const r = await postJson(guest, `/bookings/${bid}/pay/razorpay`, { razorpay_order_id: orderId, razorpay_payment_id: "pay_FAKE", razorpay_signature: "bad" });
+    assert.equal(r.status, 400);
+    // Someone else's order id is refused too, even with a good signature
+    const r2 = await postJson(guest, `/bookings/${bid}/pay/razorpay`, { razorpay_order_id: "order_OTHER", razorpay_payment_id: "pay_FAKE", razorpay_signature: "good" });
+    assert.equal(r2.status, 400);
+    assert.equal((await Booking.findById(bid)).status, "pending_payment");
+  });
+
+  it("3. authorized but not captured: the booking waits; the captured webhook confirms it once, a repeated event does nothing", async () => {
+    const total = (await Booking.findById(bid)).total;
+    gateway.pay_A = { status: "authorized", orderId, amountPaise: total * 100, method: "upi", brand: "upi" };
+    const j = await (await postJson(guest, `/bookings/${bid}/pay/razorpay`, { razorpay_order_id: orderId, razorpay_payment_id: "pay_A", razorpay_signature: "good" })).json();
+    assert.equal(j.ok, true); assert.equal(j.pending, true);
+    assert.equal((await Booking.findById(bid)).status, "pending_payment", "not confirmed before capture");
+    assert.equal((await Payment.findOne({ providerOrderId: orderId })).status, "authorized");
+    assert.equal(loc(await guest.get(`/bookings/${bid}/checkout`)), `/bookings/${bid}`, "no second payment while one is approved");
+    const ent = captured("pay_A", orderId, total);
+    assert.equal((await hook("payment.captured", { payment: { entity: ent } }, "evt_cap_A")).status, 200);
+    const again = await hook("payment.captured", { payment: { entity: ent } }, "evt_cap_A");
+    assert.equal((await again.json()).duplicate, true);
+    const b = await Booking.findById(bid);
+    assert.equal(b.status, "confirmed"); assert.equal(b.paymentStatus, "paid");
+    const pay = await Payment.findById(b.payment);
+    assert.equal(pay.providerPaymentId, "pay_A"); assert.equal(pay.status, "paid"); assert.ok(pay.capturedAt);
+    // (the test outbox keeps the last 20 emails, so look for this payment's email)
+    const confirmMails = () => mailsTo("fguest@example.com", /^Your Stayora Booking is Confirmed!$/).filter(m => m.text.includes("pay_A"));
+    for (let i = 0; i < 40 && !confirmMails().length; i++) await new Promise(r => setTimeout(r, 50));   // sent in the background (PDF first)
+    const mails = confirmMails();
+    assert.equal(mails.length, 1, "one confirmation email");
+    assert.ok(mails[0].text.includes("pay_A") && mails[0].text.includes(code) && /Test mode/.test(mails[0].text));
+    const ev = await WebhookEvent.findOne({ eventId: "evt_cap_A" });
+    assert.equal(ev.status, "processed"); assert.equal(ev.attempts, 2);
+    // The browser arriving late changes nothing
+    gateway.pay_A = { ...gateway.pay_A, status: "captured" };
+    const late = await (await postJson(guest, `/bookings/${bid}/pay/razorpay`, { razorpay_order_id: orderId, razorpay_payment_id: "pay_A", razorpay_signature: "good" })).json();
+    assert.equal(late.ok, true);
+    assert.equal(await Payment.countDocuments({ booking: bid, status: "paid" }), 1);
+  });
+
+  it("4. a second payment captured for the same order is refunded automatically, only once", async () => {
+    const total = (await Booking.findById(bid)).total;
+    const ent = captured("pay_B", orderId, total, { method: "card", card: { network: "Visa", last4: "1111" } });
+    assert.equal((await hook("payment.captured", { payment: { entity: ent } }, "evt_cap_B")).status, 200);
+    assert.equal((await hook("order.paid", { payment: { entity: ent } }, "evt_order_B")).status, 200);
+    assert.deepEqual(refundCalls.filter(x => x === "pay_B"), ["pay_B"], "refunded once");
+    const dup = await Payment.findOne({ providerPaymentId: "pay_B" });
+    assert.equal(dup.status, "refunded"); assert.ok(dup.duplicateOf); assert.equal(dup.refunds.length, 1); assert.equal(dup.brand, "visa"); assert.equal(dup.last4, "1111");
+    const b = await Booking.findById(bid);
+    assert.equal(b.status, "confirmed"); assert.equal(String(b.payment), String((await Payment.findOne({ providerPaymentId: "pay_A" }))._id));
+    assert.equal(await Notification.countDocuments({ user: guestU._id, title: "Extra payment refunded" }), 1);
+  });
+
+  it("5. a failed payment: marked failed with the bank's reason, one apology email with a retry link, retry reuses the order", async () => {
+    const id = await book();
+    await guest.get(`/bookings/${id}/checkout`);
+    const ord = (await Payment.findOne({ booking: id })).providerOrderId;
+    const ent = { id: "pay_F", order_id: ord, status: "failed", method: "card", error_code: "BAD_REQUEST_ERROR", error_description: "Payment was declined by the bank" };
+    assert.equal((await hook("payment.failed", { payment: { entity: ent } }, "evt_fail_1")).status, 200);
+    assert.equal((await hook("payment.failed", { payment: { entity: { ...ent, id: "pay_F2" } } }, "evt_fail_2")).status, 200);
+    const pay = await Payment.findOne({ booking: id });
+    assert.equal(pay.status, "failed"); assert.equal(pay.errorCode, "BAD_REQUEST_ERROR"); assert.equal(pay.failureReason, "Payment was declined by the bank");
+    const mails = mailsTo("fguest@example.com", /^Payment Unsuccessful – Stayora$/).filter(m => m.text.includes(`/bookings/${id}/checkout`));
+    assert.equal(mails.length, 1, "one email (with a retry link) for two failed attempts");
+    assert.ok(/sorry/i.test(mails[0].text) && mails[0].text.includes("declined by the bank"));
+    assert.equal((await Booking.findById(id)).status, "pending_payment");
+    const page = await (await guest.get("/payments")).text();
+    assert.ok(page.includes("Retry payment") && page.includes("declined by the bank"));
+    await guest.get(`/bookings/${id}/checkout`);
+    assert.equal(await Payment.countDocuments({ booking: id }), 1, "the same order is used for the retry");
+    // Cancelling the booking closes the unpaid order
+    await guest.post(`/bookings/${id}/cancel`, { reason: "Changed plans" });
+    assert.equal((await Payment.findOne({ booking: id })).status, "cancelled");
+  });
+
+  it("6. webhooks: a wrong signature is refused and not stored; one that failed is processed when Razorpay sends it again", async () => {
+    const bad = await hook("payment.captured", { payment: { entity: captured("pay_X", orderId, 1) } }, "evt_bad", "wrong-secret");
+    assert.equal(bad.status, 400);
+    assert.equal(await WebhookEvent.countDocuments({ eventId: "evt_bad" }), 0);
+    payments.describeRefund = () => { throw new Error("database busy"); };
+    const r1 = await hook("refund.processed", { refund: { entity: { id: "rfnd_T1", status: "processed" } } }, "evt_rf");
+    assert.equal(r1.status, 500);
+    assert.equal((await WebhookEvent.findOne({ eventId: "evt_rf" })).status, "failed");
+    payments.describeRefund = real.describeRefund;
+    assert.equal((await hook("refund.processed", { refund: { entity: { id: "rfnd_T1", status: "processed" } } }, "evt_rf")).status, 200);
+    assert.equal((await WebhookEvent.findOne({ eventId: "evt_rf" })).status, "processed");
+  });
+
+  it("7. payment history shows only your own payments, with receipt and test label", async () => {
+    const mine = await (await guest.get("/payments")).text();
+    assert.ok(mine.includes(code) && mine.includes("pay_A") && mine.includes("Download receipt") && mine.includes("Test mode") && mine.includes("Captured"));
+    assert.ok(mine.includes("pay_B") && mine.includes("extra payment"), "the refunded duplicate is explained");
+    const other = await (await guest2.get("/payments")).text();
+    assert.ok(!other.includes("pay_A") && !other.includes(code));
+    assert.equal((await guest2.get(`/bookings/${bid}/checkout`)).status, 404);
+    assert.equal((await postJson(guest2, `/bookings/${bid}/pay/razorpay`, { razorpay_order_id: orderId, razorpay_payment_id: "pay_A", razorpay_signature: "good" })).status, 404);
+    assert.notEqual((await anon.get("/payments")).status, 200);
+  });
+
+  it("8. admin payments: search, filters, and refunding by cancelling the booking (reason required, only once)", async () => {
+    assert.notEqual((await guest.get("/admin/payments")).status, 200, "guests can't open it");
+    for (const q of [code, "pay_A", orderId, "fguest"]) {
+      const page = await (await admin.get("/admin/payments?q=" + encodeURIComponent(q))).text();
+      assert.ok(page.includes("pay_A"), "search " + q);
+    }
+    assert.ok((await (await admin.get("/admin/payments?status=duplicate")).text()).includes("pay_B"));
+    const failedPage = await (await admin.get("/admin/payments?status=failed")).text();
+    assert.ok(!failedPage.includes("pay_A"));
+    const pay = await Payment.findOne({ providerPaymentId: "pay_A" });
+    await admin.post(`/admin/payments/${pay._id}/refund`, { reason: "" });
+    assert.equal((await Booking.findById(bid)).status, "confirmed", "no reason, no refund");
+    const r = await admin.post(`/admin/payments/${pay._id}/refund`, { reason: "Guest asked our team to cancel" });
+    assert.match(loc(r), /^\/admin\/payments/);
+    const b = await Booking.findById(bid);
+    assert.equal(b.status, "cancelled"); assert.equal(b.cancel.byRole, "admin"); assert.equal(b.cancel.refundAmount, b.total);
+    assert.equal(b.cancel.refundStatus, "processed"); assert.match(b.cancel.refundId, /^rfnd_T/);
+    const calls = refundCalls.filter(x => x === "pay_A").length;
+    await admin.post(`/admin/payments/${pay._id}/refund`, { reason: "Trying to refund it twice" });
+    assert.equal(refundCalls.filter(x => x === "pay_A").length, calls, "a second refund is refused");
+    assert.equal(calls, 1);
+  });
+
+  it("9. live Razorpay keys are refused (test mode only); test keys are used and marked as test", () => {
+    const run = (id) => JSON.parse(execFileSync(process.execPath, ["-e", "const p=require('./services/payments.js');console.log(JSON.stringify({m:p.MODE,t:p.TEST,l:p.LIVE_KEY_REFUSED}))"],
+      { env: { ...process.env, RAZORPAY_KEY_ID: id, RAZORPAY_KEY_SECRET: "x" }, stdio: ["ignore", "pipe", "ignore"] }).toString());
+    assert.deepEqual(run("rzp_live_abc"), { m: "sandbox", t: true, l: true });
+    assert.deepEqual(run("rzp_test_abc"), { m: "razorpay", t: true, l: false });
   });
 });
