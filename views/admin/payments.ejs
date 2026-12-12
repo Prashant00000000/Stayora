@@ -60,6 +60,32 @@
     </section>
   <% } %>
 
+  <section class="ap-card" id="approvals">
+    <h3><i class="fa-solid fa-user-check"></i> Refunds waiting for approval</h3>
+    <p class="ap-mute">Refunds of <%= rs(approvalThreshold) %> or more need a second admin (finance or super) before any money is sent. The admin who asked can't approve their own request.</p>
+    <% if (!approvals.length) { %><p class="ap-mute">Nothing is waiting.</p><% } %>
+    <ul class="list-unstyled">
+      <% approvals.forEach(a => { const mine = String(a.requestedBy) === String(currentUser._id); %>
+        <li class="mb-3">
+          <b><%= rs(a.amount) %></b> · <%= a.action === 'duplicate' ? 'Duplicate payment' : a.action === 'cancel' ? 'Cancel booking + full refund' : 'Send failed refund again' %>
+          <%= a.bookingCode ? '· ' + a.bookingCode : '' %> · asked by <%= a.requestedName %> · <%= fmtDateTime(a.createdAt) %>
+          <span class="chip <%= a.status === 'pending' ? 'warn' : a.status === 'executed' ? 'ok' : a.status === 'failed' ? 'bad' : 'done' %>"><%= a.status %></span>
+          <br><small class="ap-mute">Reason: <%= a.reason %><% if (a.decidedName) { %> · decided by <%= a.decidedName %><% } %><% if (a.result) { %> · <%= a.result %><% } %><% if (a.decisionNote) { %> · note: <%= a.decisionNote %><% } %></small>
+          <% if (a.status === 'pending') { %>
+            <div class="d-flex gap-2 mt-1">
+              <% if (!mine && can('refunds.approve')) { %>
+                <form method="POST" action="/admin/refund-approvals/<%= a._id %>/approve" data-busy="Sending…"><button class="sx-btn" type="submit" data-confirm="Approve and send this refund of <%= rs(a.amount) %> now?">Approve and send</button></form>
+              <% } %>
+              <% if (mine || can('refunds.approve')) { %>
+                <form method="POST" action="/admin/refund-approvals/<%= a._id %>/reject"><input type="hidden" name="note" value=""><button class="sx-btn sx-btn-ghost" type="submit"><%= mine ? 'Withdraw' : 'Reject' %></button></form>
+              <% } %>
+            </div>
+          <% } %>
+        </li>
+      <% }) %>
+    </ul>
+  </section>
+
   <p class="ap-mute"><%= found %> payment<%= found === 1 ? '' : 's' %></p>
   <% if (!items.length) { %><section class="ap-card rf-empty"><i class="fa-regular fa-credit-card"></i><h3>No payments found</h3></section><% } %>
 

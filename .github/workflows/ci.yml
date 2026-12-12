@@ -1,18 +1,31 @@
 name: CI
 
+# Runs on every push to any branch and on every pull request. Branch protection on main can require the
+# "test" and "audit" checks to pass before a merge (GitHub > Settings > Branches).
 on:
   push:
-    branches: [main, master]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       mongo:
         image: mongo:7
         ports:
           - 27017:27017
+    env:
+      # Tests never use real services: memory sessions, no Razorpay keys (built-in test checkout),
+      # no SMTP (emails go to the console), no Sentry, no Turnstile.
+      MONGO_URL_TEST: mongodb://127.0.0.1:27017/stayora_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,8 +33,27 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test
-      # Integration tests: asli Express app + upar wali MongoDB service (login, listings, booking race, Vercel proxy)
-      - run: npm run test:int
-        env:
-          MONGO_URL_TEST: mongodb://127.0.0.1:27017/stayora_test
+      # Every JavaScript file must at least parse
+      - name: Syntax check
+        run: for f in $(git ls-files '*.js' | grep -v '^public/'); do node --check "$f" || exit 1; done
+      - name: Type check (files marked // @ts-check)
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      # Integration tests: the real Express app against the MongoDB service above
+      # (login, listings, booking race, Vercel proxy, payments, refunds, reconciliation, admin roles, CSP)
+      - name: Integration tests
+        run: npm run test:int
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Fails on high or critical advisories in packages the app ships with
+      - run: npm audit --omit=dev --audit-level=high

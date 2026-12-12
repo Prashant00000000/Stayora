@@ -104,6 +104,13 @@ if (!Listing.schema.path("owner") || !Listing.schema.path("reviews")) {
 app.disable("x-powered-by");
 if (compression) app.use(compression());   // responses chhote (gzip)
 
+// Monitoring: every request gets an id (X-Request-Id), used in logs, Admin > Operations and Sentry (utils/monitor.js)
+const monitor = require("./utils/monitor.js");
+app.use(monitor.requestId());
+// A fresh random nonce per response. Only <script nonce="..."> blocks with it may run (see the CSP below).
+app.locals.cspNonce = "";
+app.use((req, res, next) => { res.locals.cspNonce = crypto.randomBytes(16).toString("base64"); next(); });
+
 // Proxy ke peeche deploy karo (Render, Nginx, Heroku...) to TRUST_PROXY=1 set karo.
 // Vercel hamesha proxy ke peeche hota hai (aur khud VERCEL=1 set karta hai), isliye wahan apne aap chalu.
 // Iske bina: production ki "secure" login cookie set hi nahi hoti (koi login nahi kar pata),
@@ -125,33 +132,8 @@ app.use((req, res, next) => {
     res.redirect(302, main.origin + req.originalUrl);
 });
 
-// Security headers + Content Security Policy.
-// The CSP lists exactly where scripts, styles, frames and form posts may come from / go to: a script injected from
-// another site, a <base> tag, plugins, or framing our pages (clickjacking) are all blocked.
-// Inline scripts are still allowed ('unsafe-inline') because many pages use them; moving them to files with
-// nonces is the next step (see SECURITY.md).
-// referrerPolicy: browser ka normal default (helmet ka no-referrer form submit par Origin: null bhejta hai)
-const CSP = {
-    defaultSrc: ["'self'"],
-    scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://checkout.razorpay.com", "https://*.razorpay.com"],
-    styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com"],
-    fontSrc: ["'self'", "data:", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"],
-    imgSrc: ["'self'", "data:", "blob:", "https:"],
-    connectSrc: ["'self'", "https://*.razorpay.com"],
-    frameSrc: ["https://maps.google.com", "https://www.google.com", "https://*.razorpay.com"],
-    workerSrc: ["'self'"],
-    manifestSrc: ["'self'"],
-    objectSrc: ["'none'"],
-    baseUri: ["'self'"],
-    frameAncestors: ["'self'"],
-    formAction: ["'self'", "https://accounts.google.com", "https://github.com", "https://*.razorpay.com"],
-    upgradeInsecureRequests: isProd ? [] : null
-};
-if (helmet) app.use(helmet({
-    contentSecurityPolicy: { useDefaults: false, directives: CSP },
-    crossOriginEmbedderPolicy: false,
-    referrerPolicy: { policy: "strict-origin-when-cross-origin" }
-}));
+// Security headers + Content Security Policy (strict nonce-based CSP; CSP_MODE=report-only to trial it): utils/csp.js
+const CSP_MODE = require("./utils/csp.js").install(app, helmet);
 
 // Null byte (\0) kisi kaam ka nahi, aur MongoDB use query mein reject karta hai (500 error). URL aur form dono se hatao.
 // Keys that start with "$" (like user[$ne]=x) are MongoDB operators, never a real form field: they are dropped, so a
@@ -206,6 +188,8 @@ app.locals.announcements = [];
 app.locals.currentPath = "/";
 app.locals.REPORT_REASONS = require("./Models/report.js").REASONS;
 app.locals.accountWarning = null;
+app.locals.can = () => false;
+app.locals.botSiteKey = null;   // set per request by services/botCheck.js when a login / signup looks risky
 app.locals.STAGES = {
     pending_payment: { label: "Awaiting payment", cls: "warn" }, confirmed: { label: "Confirmed", cls: "ok" }, checked_in: { label: "Checked in", cls: "ok" },
     completed: { label: "Completed", cls: "done" }, cancelled: { label: "Cancelled", cls: "bad" }, expired: { label: "Expired", cls: "bad" }
@@ -224,6 +208,9 @@ app.use(express.static(path.join(__dirname, '/public'), { maxAge: isProd ? '7d' 
 app.get("/healthz", (req, res) => res.json({ ok: true }));
 // Readiness: load balancer tabhi traffic bheje jab database connected ho
 app.get("/readyz", (req, res) => mongoose.connection.readyState === 1 ? res.json({ ok: true }) : res.status(503).json({ ok: false }));
+
+// Browser reports: CSP violations and JavaScript errors from our pages (routes/reports.js)
+app.use(require("./routes/reports.js")({ rateLimit, CSP_MODE }));
 
 
 // ---------- SESSION + PASSPORT ----------
@@ -294,6 +281,7 @@ app.use((req, res, next) => {
         });
     }
     res.locals.currentUser = req.user || null;
+    res.locals.can = (perm) => require("./utils/roles.js").can(req.user, perm);   // admin permissions, for showing only what this admin may use
     res.locals.PAYMENTS_LIVE = require("./services/payments.js").LIVE;
     res.locals.flash = req.session.flash || null;
     res.locals.lang = i18n.langOf(req);
@@ -393,8 +381,13 @@ const suggestLimiter = makeLimiter(240, 60 * 1000);           // search suggesti
 
 // ---------- DATABASE ----------
 async function main() {
-    await mongoose.connect(MONGO_URL, { serverSelectionTimeoutMS: 10000, maxPoolSize: Number(process.env.DB_POOL) || 20 });
+    // Connection pool: on Vercel every running function instance has its own pool, and Atlas M0 allows about 500
+    // connections in total, so instances keep a small pool (5) and close idle connections after a minute.
+    // A long-running server (node app.js / cluster.js) keeps 20. DB_POOL overrides both.
+    const serverless = !!process.env.VERCEL;
+    await mongoose.connect(MONGO_URL, { serverSelectionTimeoutMS: 10000, maxPoolSize: Number(process.env.DB_POOL) || (serverless ? 5 : 20), minPoolSize: 0, maxIdleTimeMS: 60000 });
     console.log('Connected to MongoDB');
+    monitor.watchDatabase(mongoose);
     // Booking ka UNIQUE index (double-booking guard) pehle ban jana chahiye, tabhi traffic lo
     await Promise.all([BookingNight.init(), Booking.init(), Payment.init()]);
     await Promise.all([User.init(), Listing.init(), Review.init()]).catch(e => console.error("[index] kuch index ban nahi paye:", e.message));
@@ -466,7 +459,7 @@ const isLoggedIn = (req, res, next) => {
 };
 
 // Email verified aur admin guards
-const { requireVerified, requireAdmin, needVerified } = require("./utils/guards.js")({ setFlash, Expresserror });
+const { requireVerified, requireAdmin, requirePermission, needVerified } = require("./utils/guards.js")({ setFlash, Expresserror });
 app.locals.NEED_VERIFIED_EMAIL = needVerified;   // booking box "pehle email verify karo" dikhaye ya nahi
 
 // Login ke baad session regenerate hota hai, isliye returnTo pehle bacha lo
@@ -579,12 +572,13 @@ app.param("reviewId", (req, res, next, reviewId) => {
 // ---------- AUTH ROUTES ----------
 const accountRouter = require("./routes/account.js")({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, makeLimiter });
 
-app.get("/signup", (req, res) => {
+const botCheck = require("./services/botCheck.js");   // CAPTCHA only for risky login / signup attempts (off without Turnstile keys)
+app.get("/signup", botCheck.guard("signup", "users/signup.ejs"), (req, res) => {
     if (req.isAuthenticated()) return res.redirect("/listings");
     res.render("users/signup.ejs", { error: null, values: {} });
 });
 
-app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async (req, res, next) => {
+app.post("/signup", authLimiter, botCheck.guard("signup", "users/signup.ejs"), validateSignup, storeReturnTo, wrapAsync(async (req, res, next) => {
     const { username, email, password } = req.body;
     const weak = await passwords.newPasswordError(password, { username, email });
     if (weak) return res.status(400).render("users/signup.ejs", { error: weak, values: { username, email } });
@@ -611,18 +605,19 @@ app.post("/signup", authLimiter, validateSignup, storeReturnTo, wrapAsync(async 
     }
 }));
 
-app.get("/login", (req, res) => {
+app.get("/login", botCheck.guard("login", "users/login.ejs"), (req, res) => {
     if (req.isAuthenticated()) return res.redirect("/listings");
     // /login?next=/listings/xyz => login ke baad wahin wapas
     if (typeof req.query.next === "string") req.session.returnTo = safePath(req.query.next);
     res.render("users/login.ejs", { error: null, values: {} });
 });
 
-app.post("/login", authLimiter, validateLogin, storeReturnTo, wrapAsync(async (req, res, next) => {
+app.post("/login", authLimiter, botCheck.guard("login", "users/login.ejs"), validateLogin, storeReturnTo, wrapAsync(async (req, res, next) => {
     const r = await authService.login(req.body.username, req.body.password);
     const user = r.user;
     if (!user) {
         security.log(req, r.error === "locked" ? "login_locked" : "login_failed", { user: r.uid, ok: false });
+        botCheck.noteFailure(req);
         if (r.justLocked) {
             const owner = await User.findById(r.uid).select("username email");
             security.log(req, "account_locked", { user: r.uid, ok: false });
@@ -1248,20 +1243,20 @@ app.use(accountRouter);
 // Passkeys and recovery codes (other ways in when the password is forgotten)
 app.use(require("./routes/recovery.js")({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, makeLimiter, safePath }));
 // Sessions list ("log out other devices") and the admin security log
-app.use(require("./routes/security.js")({ User, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }));
+app.use(require("./routes/security.js")({ User, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
 
 // Bookings, payments, e-ticket, trips
 app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Payment, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter }));
 
 // Host dashboard + Admin panel
 app.use(require("./routes/host.js")({ Listing, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
-app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }));
+app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
 
 // Guest <-> host messages + inbox
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
 
 // Help & support tickets (user <-> Stayora), admin bulk reply, announcements
-const supportRouter = require("./routes/support.js")({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash, makeLimiter, safePath });
+const supportRouter = require("./routes/support.js")({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter, safePath });
 app.use(supportRouter);
 app.use(require("./routes/care.js")({ Booking, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, safePath, openTicket: supportRouter.openTicket }));
 
@@ -1290,8 +1285,9 @@ app.use((err, req, res, next) => {
 
     // Andar ki detail user ko nahi dikhani (sirf console mein)
     if (statusCode >= 500) {
-        console.error(err);
+        monitor.capture(err, { req, area: /^\/(webhooks|bookings\/[^/]+\/pay)/.test(req.path) ? "payment" : /^\/(bookings|listings\/[^/]+\/book)/.test(req.path) ? "booking" : "http" });
         err.message = "Oh No, Something Went Wrong!";
+        err.requestId = req.id;   // shown on the error page, so a user can quote it to support
     }
     err.statusCode = statusCode;
 
@@ -1305,7 +1301,7 @@ app.use((err, req, res, next) => {
 
 });
 
-process.on("unhandledRejection", (reason) => console.error("Unhandled rejection:", reason));
+process.on("unhandledRejection", (reason) => monitor.capture(reason instanceof Error ? reason : new Error(String(reason)), { area: "http", meta: { kind: "unhandledRejection" } }));
 
 
 // START SERVER AFTER DATABASE CONNECTION
@@ -1324,12 +1320,20 @@ function start() {
             // Reminder emails aur saved search alerts har 10 minute (har email sirf ek baar jata hai, kai workers ho tab bhi)
             const alertTimer = setInterval(() => alerts.runAll().catch(e => console.error("[alerts]", e.message)), 10 * 60 * 1000);
             alertTimer.unref();
+            // Payment + refund reconciliation every 15 minutes (a database lease lets only one worker run it at a time)
+            const reconTimer = setInterval(() => require("./services/reconcile.js").run().catch(e => monitor.capture(e, { area: "reconcile" })), 15 * 60 * 1000);
+            reconTimer.unref();
+            // Background jobs (email retries) every minute; each job is claimed with a lease, so workers don't collide
+            const jobTimer = setInterval(() => require("./services/jobs.js").runDue().catch(e => monitor.capture(e, { area: "job" })), 60 * 1000);
+            jobTimer.unref();
 
             // Graceful shutdown: deploy/restart par chalti requests poori hone do, phir band karo
             const shutdown = (signal) => {
                 console.log(`${signal} mila, server band ho raha hai...`);
                 clearInterval(sweeper);
                 clearInterval(alertTimer);
+                clearInterval(reconTimer);
+                clearInterval(jobTimer);
                 server.close(async () => {
                     try { await mongoose.connection.close(); } catch (e) { /* ignore */ }
                     process.exit(0);

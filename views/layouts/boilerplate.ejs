@@ -7,7 +7,26 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#ff385c">
     <!-- Dark mode: page dikhne se PEHLE lagao (warna ek pal safed chamakta hai). Sirf user ki apni choice. -->
-    <script>try { if (localStorage.getItem("theme") === "dark") { document.documentElement.setAttribute("data-theme", "dark"); } } catch (e) {}</script>
+    <script nonce="<%= cspNonce %>">try { if (localStorage.getItem("theme") === "dark") { document.documentElement.setAttribute("data-theme", "dark"); } } catch (e) {}
+    (function () {
+      // Broken photos: <img data-img-fallback="hide|invisible|remove|class:NAME">. Runs before the page body, so no error is missed
+      // (the strict CSP blocks inline event-handler attributes).
+      document.addEventListener("error", function (e) {
+        var el = e.target, how = el && el.getAttribute && el.getAttribute("data-img-fallback");
+        if (!how) return;
+        if (how === "hide") el.style.display = "none";
+        else if (how === "invisible") el.style.visibility = "hidden";
+        else if (how === "remove") el.remove();
+        else if (how.indexOf("class:") === 0) el.classList.add(how.slice(6));
+      }, true);
+      // JavaScript errors on our pages go to Admin > Operations (at most 5 per page view, no personal data sent).
+      var sent = 0;
+      window.addEventListener("error", function (e) {
+        if (!e.message || sent >= 5 || !navigator.sendBeacon) return;
+        sent++;
+        try { navigator.sendBeacon("/client-errors", new Blob([JSON.stringify({ message: String(e.message).slice(0, 200), source: String(e.filename || "").slice(0, 200), line: e.lineno || 0, page: location.pathname })], { type: "application/json" })); } catch (x) {}
+      });
+    })();</script>
     <link rel="manifest" href="/manifest.webmanifest">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Stayora">
