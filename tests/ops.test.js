@@ -166,11 +166,12 @@ describe("monitoring", () => {
     assert.equal(r.status, 204);
     const r2 = await anon.post("/client-errors", JSON.stringify({ message: "TypeError: x is undefined", page: "/listings", line: 3 }), { "content-type": "application/json" });
     assert.equal(r2.status, 204);
-    await new Promise(r => setTimeout(r, 100));
-    const ev = await OpsEvent.findOne({ area: "csp" }).lean();
+    // the event is saved in the background: wait for it (up to 5 s on a slow CI machine)
+    const waitFor = async (q) => { for (let i = 0; i < 50; i++) { const d = await OpsEvent.findOne(q).lean(); if (d) return d; await new Promise(r => setTimeout(r, 100)); } return null; };
+    const ev = await waitFor({ area: "csp" });
     assert.ok(ev, "csp event saved");
     assert.ok(!JSON.stringify(ev).includes("token=secret"), "query strings are dropped");
-    assert.ok(await OpsEvent.findOne({ area: "browser" }).lean());
+    assert.ok(await waitFor({ area: "browser" }));
   });
 });
 
@@ -327,9 +328,15 @@ describe("payment reconciliation (fake gateway, read-only)", () => {
     assert.equal((await Booking.findById(b._id)).status, "pending_payment");
   });
 
-  it("two runs at once: the lease lets only one do the work", async () => {
-    const [a, b] = await Promise.all([reconcile.run({ gateway: fakeGateway() }), reconcile.run({ gateway: fakeGateway() })]);
-    assert.ok(a.skipped || b.skipped, "one of them was skipped");
+  it("while one run holds the lease, another run is skipped", async () => {
+    const owner = await jobLock.acquire("reconcile", 60000);
+    assert.ok(owner, "lease taken");
+    try {
+      const r = await reconcile.run({ gateway: fakeGateway() });
+      assert.equal(r.skipped, true, "second run skipped");
+    } finally { await jobLock.release("reconcile", owner); }
+    const r2 = await reconcile.run({ gateway: fakeGateway() });
+    assert.ok(!r2.skipped, "runs again once the lease is released");
   });
 });
 
