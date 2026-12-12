@@ -37,6 +37,7 @@ const HI = {
     "Newsroom": "न्यूज़रूम",
     "Privacy": "गोपनीयता",
     "Terms": "शर्तें",
+    "Refund policy": "रिफंड नीति",
     "Language": "भाषा",
     "Theme": "थीम",
 

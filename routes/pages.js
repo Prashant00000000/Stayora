@@ -1,4 +1,4 @@
-// Footer pages: Help, Safety, Contact, Hosting, Community, About, Careers, Newsroom, Privacy, Terms
+// Footer pages: Help, Safety, Contact, Hosting, Community, About, Careers, Newsroom, Privacy, Terms, Refund policy
 // Sab ek hi template (views/pages/page.ejs) se chalte hain. Naya page = neeche PAGES mein ek entry.
 // Is file ko app.js ke badlav ki zaroorat nahi: limiter, validation aur flash yahin hain.
 const express = require("express");
@@ -11,6 +11,7 @@ const { HOST_DUTIES } = require("../utils/duties.js");
 const R = pricing.RULES;
 const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
 const pc = (r) => Math.round(r * 100) + "%";
+const spanHours = (h) => (h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${h} hours`);
 const GST_TEXT = `GST depends on the nightly price: none below ${inr(R.GST_EXEMPT_BELOW)}, ${pc(R.GST_LOW)} up to ${inr(R.GST_THRESHOLD)}, and ${pc(R.GST_HIGH)} above that.`;
 const REVIEWS_OPEN = process.env.REVIEW_POLICY === "open";
 const router = express.Router();
@@ -287,6 +288,50 @@ const PAGES = {
       ]},
       { type: "section", h: "Cookies", p: ["We use one essential cookie to keep you signed in. It is HTTP-only and expires after 14 days. We do not use advertising cookies."] },
       { type: "section", h: "Your choices", p: ["You can delete your own reviews and listings at any time. To close your account or ask what we hold about you, contact us and we will help."] },
+      { type: "section", h: "Changes", p: ["If this policy changes, we will update the date at the top of this page."] }
+    ]
+  },
+
+  // ------------------------------------------------- CANCELLATION AND REFUND POLICY
+  // Public (no login needed): payment providers check that it exists. Every number comes from utils/pricing.js RULES,
+  // the same rules the cancel button and the refund code use, so this page can't drift from what really happens.
+  "refund-policy": {
+    title: "Cancellation and Refund Policy", icon: "fa-rotate-left", eyebrow: "Legal", toc: true,
+    sub: "When you can cancel, how much comes back, and how long it takes.",
+    updated: UPDATED,
+    blocks: [
+      { type: "section", h: "Summary", list: [
+        `Cancel ${spanHours(R.FULL_REFUND_HOURS)} or more before check-in: full refund of everything you paid.`,
+        `Cancel between ${spanHours(R.HALF_REFUND_HOURS)} and ${spanHours(R.FULL_REFUND_HOURS)} before check-in: ${pc(R.PARTIAL_REFUND_RATE)} of the room charges (nightly price plus GST) back. The service fee is not refunded.`,
+        `Cancel less than ${spanHours(R.HALF_REFUND_HOURS)} before check-in: no refund.`,
+        "If the host or Stayora cancels your booking: full refund, always.",
+        `Check-in time is ${R.CHECKIN_HOUR_IST > 12 ? R.CHECKIN_HOUR_IST - 12 + " PM" : R.CHECKIN_HOUR_IST + " AM"} (India time) on your arrival date. The times above are counted back from that moment.`
+      ]},
+      { type: "section", h: "How to cancel", list: [
+        "Log in, open My trips and choose the booking.",
+        "Press Cancel booking. Before you confirm, the page shows exactly how much you will get back.",
+        "A booking can be cancelled until check-in. After check-in, or after the stay, it can't be cancelled online. If something went wrong during your stay, open the booking and press Get help with this booking."
+      ]},
+      { type: "section", h: "Full refunds we make automatically", list: [
+        "The host cancels, or Stayora cancels the booking.",
+        "Your payment arrived after someone else had already booked the same dates: the booking is cancelled and everything is refunded.",
+        "You paid twice for the same booking: the extra payment is refunded in full.",
+        "Money left your account but no booking was confirmed: the amount is refunded to you. If you don't see it back, contact us with your booking code."
+      ]},
+      { type: "section", h: "How the money comes back", list: [
+        "Refunds go back to the same card, UPI account, bank account or wallet you paid with. We don't refund in cash or to another account.",
+        "We send the refund to our payment partner, Razorpay, as soon as the booking is cancelled.",
+        "Razorpay says normal refunds usually reach your account in 5 to 7 working days. The exact time depends on your bank.",
+        "Your Refunds page shows the status of each refund: sent to the payment provider, processed, or needing attention. You also get an email when it changes."
+      ]},
+      { type: "section", h: "Coupons", list: [
+        "If you used a coupon, the refund is worked out on what you actually paid. You never get back more than you paid."
+      ]},
+      { type: "section", h: "Problems with a refund", list: [
+        "If a refund is late or failed, open your Refunds page and press My refund hasn't arrived. This asks the payment provider for the latest status.",
+        "If it still isn't sorted, press Raise a support request on the same page. The booking and refund details are filled in for you.",
+        "You can also reach us from the Contact page or the Help Center. Please include your booking code (it starts with STY-)."
+      ]},
       { type: "section", h: "Changes", p: ["If this policy changes, we will update the date at the top of this page."] }
     ]
   },
