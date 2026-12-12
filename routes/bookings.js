@@ -155,7 +155,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const r = payments.sandboxCharge(value);
         if (!r.ok) {
             await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", method: r.method, brand: r.brand, last4: r.last4, status: "failed", failureReason: r.reason });
-            svc.notifyPaymentFailed(b, r.reason).catch(e => console.error("[notify]", e.message));
+            await svc.notifyPaymentFailed(b, r.reason).catch(e => console.error("[notify]", e.message));
             return rerender(`${r.reason} Your payment could not be completed, so no booking has been confirmed. This is test mode: no real money was charged.`, 402);
         }
         const pay = await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", orderId: "order_sbx_" + b.code, paymentId: r.paymentId, method: r.method, brand: r.brand, last4: r.last4, status: "paid" });

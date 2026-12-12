@@ -149,7 +149,7 @@ async function tell(b) {
     if (!fresh) return;   // already told about this exact status
     const [user, pay] = await Promise.all([User.findById(b.guest).select("username email").lean(), b.payment ? Payment.findById(b.payment).select("providerPaymentId").lean() : null]);
     const to = (user && user.email) || b.guestEmail;
-    if (to) sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), linkOf(b), pay && pay.providerPaymentId) }).catch(e => console.error("[refund mail]", e.message));
+    if (to) await sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), linkOf(b), pay && pay.providerPaymentId) }).catch(e => console.error("[refund mail]", e.message));
 }
 
 // Daily: refunds stuck in "initiated" for too long go to an admin (and the guest is told we are checking)

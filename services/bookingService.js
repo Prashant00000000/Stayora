@@ -146,7 +146,7 @@ async function refundDuplicate(payment, reason) {
             if (first) {
                 const user = await User.findById(b.guest).select("username email").lean();
                 const to = (user && user.email) || b.guestEmail;
-                if (to) sendMail({ to, ...templates.duplicateRefund(user || { username: "there" }, b, upd, r, `${baseUrl()}/payments`) }).catch(e => console.error("[mail]", e.message));
+                if (to) await sendMail({ to, ...templates.duplicateRefund(user || { username: "there" }, b, upd, r, `${baseUrl()}/payments`) }).catch(e => console.error("[mail]", e.message));
             }
         }
         return upd;
@@ -272,7 +272,7 @@ async function confirmPaid(bookingId, payment) {
     await BookingNight.updateMany({ booking: b._id }, { $unset: { expireAt: 1 } });   // ab permanent lock
     await coupons.reclaim(upd);
     await Payment.updateOne({ _id: payment._id }, { status: "paid", capturedAt: payment.capturedAt || new Date() });
-    notifyConfirmed(upd._id).catch(e => console.error("[notify]", e.message));
+    await notifyConfirmed(upd._id).catch(e => console.error("[notify]", e.message));
     return { booking: upd };
 }
 
@@ -311,7 +311,7 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
         await Booking.updateOne({ _id: b._id, "cancel.refundStatus": "none" }, { $set: { "cancel.refundStatus": "not_eligible" } });
     }
     const fresh = await Booking.findById(b._id);
-    notifyCancelled(fresh, role).catch(e => console.error("[notify]", e.message));
+    await notifyCancelled(fresh, role).catch(e => console.error("[notify]", e.message));
     return { booking: fresh, refund };
 }
 

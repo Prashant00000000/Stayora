@@ -59,7 +59,7 @@ async function tellUser(tk, kind, note = "") {
     const at = (kind === "resolved" ? tk.resolvedAt : kind === "escalated" ? tk.escalatedAt : new Date()) || new Date();
     const title = { resolved: "Support request solved", escalated: "Support request escalated", reopened: "Support request reopened" }[kind];
     const fresh = await notify(tk.user, `support:${tk._id}:${kind}:${new Date(at).getTime()}`, { kind: "support", title, body: `${tk.ref}: ${tk.subject}`, link: `/support/${tk._id}` });
-    if (fresh && tk.userEmail) sendMail({ to: tk.userEmail, ...templates.supportStatus(tk, kind, note, `${baseUrl()}/support/${tk._id}`) }).catch(e => console.error("[support mail]", e.message));
+    if (fresh && tk.userEmail) await sendMail({ to: tk.userEmail, ...templates.supportStatus(tk, kind, note, `${baseUrl()}/support/${tk._id}`) }).catch(e => console.error("[support mail]", e.message));
 }
 
 // Dashboard numbers. Times are averages over the last 30 days, in hours.

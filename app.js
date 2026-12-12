@@ -1093,7 +1093,7 @@ app.put("/listings/:id", isLoggedIn, writeLimiter, isListingOwner, uploadPhotos,
 
     clearCache();
     // Daam ghata to jinhone wishlist mein rakha unhe email (background mein, page dheema nahi)
-    if (Number(updatedListing.price) < Number(existing.price)) alerts.priceDropped(updatedListing, existing.price).catch(e => console.error("[price alert]", e.message));
+    if (Number(updatedListing.price) < Number(existing.price)) await alerts.priceDropped(updatedListing, existing.price).catch(e => console.error("[price alert]", e.message));
     setFlash(req, "success", resubmit ? "Listing updated and sent for review again." : "Listing updated");
     res.redirect(`/listings/${updatedListing._id}`);
 }));
