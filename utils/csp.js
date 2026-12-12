@@ -13,7 +13,9 @@ const isProd = process.env.NODE_ENV === "production";
 const CSP_MODE = process.env.CSP_MODE === "report-only" ? "report-only" : "enforce";
 // Cloudflare Turnstile (bot check) is allowed only when its keys are set
 const TURNSTILE = (process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY) ? ["https://challenges.cloudflare.com"] : [];
-const SCRIPT_HOSTS = ["https://cdn.jsdelivr.net", "https://checkout.razorpay.com", "https://*.razorpay.com", ...TURNSTILE];
+// Vercel's preview toolbar (vercel.live) is allowed on Preview deployments only, never in Production
+const VERCEL_LIVE = process.env.VERCEL_ENV === "preview" ? ["https://vercel.live"] : [];
+const SCRIPT_HOSTS = ["https://cdn.jsdelivr.net", "https://checkout.razorpay.com", "https://*.razorpay.com", ...TURNSTILE, ...VERCEL_LIVE];
 const nonceSrc = (req, res) => `'nonce-${res.locals.cspNonce}'`;
 const cspDirectives = (strict) => ({
     defaultSrc: ["'self'"],
@@ -22,8 +24,9 @@ const cspDirectives = (strict) => ({
     styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com"],
     fontSrc: ["'self'", "data:", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"],
     imgSrc: ["'self'", "data:", "blob:", "https:"],
-    connectSrc: ["'self'", "https://*.razorpay.com"],
-    frameSrc: ["https://maps.google.com", "https://www.google.com", "https://*.razorpay.com", ...TURNSTILE],
+    // The service worker (public/sw.js) caches the Bootstrap / Font Awesome files from the CDNs, which needs connect-src
+    connectSrc: ["'self'", "https://*.razorpay.com", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com", ...VERCEL_LIVE],
+    frameSrc: ["https://maps.google.com", "https://www.google.com", "https://*.razorpay.com", ...TURNSTILE, ...VERCEL_LIVE],
     workerSrc: ["'self'"],
     manifestSrc: ["'self'"],
     objectSrc: ["'none'"],
