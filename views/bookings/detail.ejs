@@ -31,7 +31,7 @@
     <div class="bd-main">
 
       <section class="ap-card bd-stay">
-        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" onerror="this.style.display='none'"><% } %>
+        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" data-img-fallback="hide"><% } %>
         <div>
           <h3><a href="/listings/<%= b.listing %>"><%= snap.title %></a></h3>
           <p class="ap-mute"><i class="fa-solid fa-location-dot"></i> <%= [snap.location, snap.country].filter(Boolean).join(', ') %></p>
@@ -152,7 +152,7 @@
     </div>
   </form>
 </dialog>
-<script>
+<script nonce="<%= cspNonce %>">
 (function () {
   var d = document.getElementById("bdDialog"), o = document.getElementById("bdCancelOpen");
   if (!d || !o) return;

@@ -2,7 +2,7 @@
 <div class="ap">
   <div class="sx-pagehead ad-head">
     <div><h1>Admin</h1><p>Platform overview.</p></div>
-    <div class="hd-actions"><a class="sx-btn" href="/admin/support"><i class="fa-regular fa-life-ring"></i> Support requests</a><a class="sx-btn sx-btn-ghost" href="/admin/security"><i class="fa-solid fa-user-shield"></i> Security log</a><a class="sx-btn sx-btn-ghost" href="/admin/bookings.csv"><i class="fa-solid fa-file-csv"></i> Download bookings (CSV)</a></div>
+    <div class="hd-actions"><a class="sx-btn" href="/admin/support"><i class="fa-regular fa-life-ring"></i> Support requests</a><% if (can("security.view")) { %><a class="sx-btn sx-btn-ghost" href="/admin/security"><i class="fa-solid fa-user-shield"></i> Security log</a><% } %><% if (can("ops.view")) { %><a class="sx-btn sx-btn-ghost" href="/admin/operations"><i class="fa-solid fa-heart-pulse"></i> Operations</a><% } %><% if (can("roles.manage")) { %><a class="sx-btn sx-btn-ghost" href="/admin/roles"><i class="fa-solid fa-user-gear"></i> Admin roles</a><% } %><% if (can("bookings.export")) { %><a class="sx-btn sx-btn-ghost" href="/admin/bookings.csv"><i class="fa-solid fa-file-csv"></i> Download bookings (CSV)</a><% } %></div>
   </div>
   <div class="hd-stats">
     <div class="hd-stat"><span>Users</span><b><%= stats.users %></b></div>

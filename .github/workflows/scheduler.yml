@@ -1,0 +1,37 @@
+name: Scheduler
+
+# Vercel Hobby runs its own cron only once a day. This calls /internal/cron every 15 minutes, so reconciliation,
+# expired-hold sweeps, email retries and reminders run on time. Each run is idempotent and the server takes a
+# database lease, so overlapping with the Vercel cron is safe.
+#
+# Needs two repository secrets (GitHub > Settings > Secrets and variables > Actions):
+#   STAYORA_URL   e.g. https://stayora-two.vercel.app   (no trailing slash)
+#   CRON_SECRET   the same value as CRON_SECRET in Vercel
+# Without them the job does nothing. Scheduled workflows run only from the default branch (main).
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scheduler
+  cancel-in-progress: false
+
+jobs:
+  cron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call /internal/cron
+        env:
+          STAYORA_URL: ${{ secrets.STAYORA_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$STAYORA_URL" ] || [ -z "$CRON_SECRET" ]; then echo "STAYORA_URL / CRON_SECRET not set: skipping"; exit 0; fi
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$STAYORA_URL/internal/cron")
+          echo "HTTP $code"
+          # Print only the counts, never the response headers or the secret
+          head -c 2000 /tmp/out.json; echo
+          [ "$code" = "200" ]

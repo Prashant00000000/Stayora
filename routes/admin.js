@@ -18,6 +18,13 @@ const WebhookEvent = require("../Models/paymentWebhookEvent.js");
 const payments = require("../services/payments.js");
 const refunds = require("../services/refunds.js");
 const bookingSvc = require("../services/bookingService.js");
+const RefundApproval = require("../Models/refundApproval.js");
+const refundGuard = require("../services/refundGuard.js");
+const reconcile = require("../services/reconcile.js");
+const monitor = require("../utils/monitor.js");
+const roles = require("../utils/roles.js");
+const OpsEvent = require("../Models/opsEvent.js");
+const jobLock = require("../utils/jobLock.js");
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -36,7 +43,8 @@ const couponSchema = Joi.object({
 const reasonSchema = Joi.object({ reason: Joi.string().trim().min(5).max(300).required().messages({ "string.min": "Write a reason (at least 5 characters)", "string.empty": "Write a reason", "any.required": "Write a reason" }) });
 const actSchema = Joi.object({ action: Joi.string().valid("dismiss", "remove", "hide", "warn").required(), reason: Joi.string().trim().allow("").max(300).default("") });
 
-module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }) {
+module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }) {
+    const perm = requirePermission;
     const router = express.Router();
     router.use("/admin", isLoggedIn, requireAdmin);
     // Every admin change goes in the security log (who, what, when). GET pages are not logged.
@@ -44,7 +52,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     const parse = (schema, src) => schema.validate(src, { abortEarly: true, stripUnknown: true });
     const idOr404 = (id, what) => { if (!mongoose.isValidObjectId(id)) throw new Expresserror(what + " not found", 404); };
 
-    router.get("/admin", wrapAsync(async (req, res) => {
+    router.get("/admin", perm("admin.view"), wrapAsync(async (req, res) => {
         const [users, listings, confirmed, gmv, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, supportOpen, supportUrgent, failedRefunds, annList] = await Promise.all([
             User.estimatedDocumentCount(), Listing.estimatedDocumentCount(),
             Booking.countDocuments({ status: "confirmed" }),
@@ -78,7 +86,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     }));
 
     // ---------- Users ----------
-    router.post("/admin/users/:id/toggle", wrapAsync(async (req, res) => {
+    router.post("/admin/users/:id/toggle", perm("users.suspend"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "User");
         if (String(req.params.id) === String(req.user._id)) { setFlash(req, "error", "You can't suspend yourself."); return res.redirect("/admin#users"); }
         const u = await User.findById(req.params.id).select("disabled role username");
@@ -98,7 +106,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         return u;
     }
 
-    router.post("/admin/users/:id/warn", wrapAsync(async (req, res) => {
+    router.post("/admin/users/:id/warn", perm("users.warn"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "User");
         const { error, value } = parse(reasonSchema, req.body);
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/admin#users"); }
@@ -109,7 +117,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     }));
 
     // ---------- Bookings CSV ----------
-    router.get("/admin/bookings.csv", wrapAsync(async (req, res) => {
+    router.get("/admin/bookings.csv", perm("bookings.export"), wrapAsync(async (req, res) => {
         const rows = await Booking.find({ status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ createdAt: -1 }).limit(20000).lean();
         const now = new Date();
         sendCsv(res, `stayora-bookings-${pricing.toISO(now)}.csv`,
@@ -121,7 +129,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     }));
 
     // ---------- Coupons ----------
-    router.post("/admin/coupons", wrapAsync(async (req, res) => {
+    router.post("/admin/coupons", perm("coupons.manage"), wrapAsync(async (req, res) => {
         const { error, value } = parse(couponSchema, req.body);
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/admin#coupons"); }
         const until = value.validUntil ? pricing.parseISODate(value.validUntil) : null;
@@ -141,7 +149,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         res.redirect("/admin#coupons");
     }));
 
-    router.post("/admin/coupons/:id/toggle", wrapAsync(async (req, res) => {
+    router.post("/admin/coupons/:id/toggle", perm("coupons.manage"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Coupon");
         const c = await Coupon.findById(req.params.id);
         if (!c) throw new Expresserror("Coupon not found", 404);
@@ -152,7 +160,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     }));
 
     // ---------- Reports (flags) ----------
-    router.post("/admin/reports/:id", wrapAsync(async (req, res) => {
+    router.post("/admin/reports/:id", perm("reports.handle"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Report");
         const { error, value } = parse(actSchema, req.body);
         if (error) { setFlash(req, "error", "Choose an action."); return res.redirect("/admin#reports"); }
@@ -210,7 +218,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         refunded: { status: { $in: ["refunded", "partial_refund"] } }, cancelled: { status: "cancelled" },
         duplicate: { duplicateOf: { $exists: true } }, problem: { failureReason: /^Refund/ }
     };
-    router.get("/admin/payments", wrapAsync(async (req, res) => {
+    router.get("/admin/payments", perm("payments.view"), wrapAsync(async (req, res) => {
         const q = { q: String(req.query.q || "").trim().slice(0, 80), status: String(req.query.status || ""), page: Math.max(1, Math.min(200, parseInt(req.query.page, 10) || 1)) };
         const filter = { ...(PAY_FILTERS[q.status] || {}) };
         if (q.q) {
@@ -249,7 +257,12 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             failed: count.failed || 0, pending: (count.created || 0) + (count.pending || 0) + (count.authorized || 0),
             refunds: (refundedSum[0] && refundedSum[0].n) || 0, refundedSum: (refundedSum[0] && refundedSum[0].sum) || 0, refundsFailed
         };
-        res.render("admin/payments.ejs", { pageTitle: "Payments", q, items, found, pages: Math.max(1, Math.ceil(found / PER)), stats, count, hooksFailed,
+        // Open refund requests first, then the last few decided ones
+        const approvals = [
+            ...await RefundApproval.find({ status: { $in: ["pending", "approved"] } }).sort({ createdAt: 1 }).limit(50).lean(),
+            ...await RefundApproval.find({ status: { $nin: ["pending", "approved"] } }).sort({ updatedAt: -1 }).limit(10).lean()
+        ];
+        res.render("admin/payments.ejs", { pageTitle: "Payments", approvals, approvalThreshold: refundGuard.threshold(), q, items, found, pages: Math.max(1, Math.ceil(found / PER)), stats, count, hooksFailed,
             LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, gateway: { mode: payments.MODE, test: payments.TEST, live: payments.LIVE, liveRefused: payments.LIVE_KEY_REFUSED, unavailable: payments.UNAVAILABLE, webhook: !!process.env.RAZORPAY_WEBHOOK_SECRET } });
     }));
 
@@ -267,7 +280,31 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             res.redirect("/login");
         });
     };
-    router.post("/admin/payments/:id/refund", recentForMoney, wrapAsync(async (req, res) => {
+    // What the refund button would do for this payment right now, and how much it would send back
+    const refundPlan = (pay, b) => {
+        const main = !!b && String(b.payment || "") === String(pay._id);
+        if (pay.status === "paid" && (pay.duplicateOf || (b && b.payment && !main))) return { action: "duplicate", amount: pay.amount };
+        if (main && b.status === "confirmed" && pay.status === "paid") return { action: "cancel", amount: pay.amount };
+        if (main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && b.cancel.refundAmount > 0) return { action: "retry", amount: b.cancel.refundAmount };
+        return null;
+    };
+    // Send it. Returns { ok, msg }. Every path below claims the payment / booking first, so it can't run twice.
+    async function runRefund(plan, pay, b, reason, actor) {
+        if (plan.action === "duplicate") {
+            const r = await bookingSvc.refundDuplicate(pay, reason);
+            if (!r) return { ok: false, msg: "The refund could not be sent. " + ((await Payment.findById(pay._id).lean()).failureReason || "It may already be in progress.") };
+            return { ok: true, msg: `Refund of ₹${pay.amount.toLocaleString("en-IN")} sent to the payment provider (${r.refunds.at(-1).providerRefundId}).` };
+        }
+        if (plan.action === "cancel") {
+            const r = await bookingSvc.cancelBooking({ bookingId: b._id, actor, role: "admin", reason });
+            const c = (r.booking && r.booking.cancel) || {};
+            return { ok: c.refundStatus !== "failed", msg: `Booking ${b.code} cancelled. Refund: ${refunds.LABELS[c.refundStatus] || c.refundStatus}${c.refundId ? " (" + c.refundId + ")" : ""}.` };
+        }
+        const r = await refunds.start(b._id, { amount: b.cancel.refundAmount, paymentId: pay._id, full: b.cancel.refundAmount >= b.total });
+        return { ok: !!r && r.cancel.refundStatus !== "failed", msg: r ? `Refund sent again: ${refunds.LABELS[r.cancel.refundStatus]}.` : "The refund is already being handled." };
+    }
+
+    router.post("/admin/payments/:id/refund", perm("refunds.issue"), recentForMoney, wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Payment");
         const { error, value } = parse(reasonSchema, req.body);
         const back = String(req.body.back || "").startsWith("/admin/payments") ? String(req.body.back).slice(0, 300) : "/admin/payments";
@@ -275,32 +312,139 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const pay = await Payment.findById(req.params.id);
         if (!pay) throw new Expresserror("Payment not found", 404);
         const b = await Booking.findById(pay.booking);
-        const main = !!b && String(b.payment || "") === String(pay._id);
-        let msg;
-        if (pay.status === "paid" && (pay.duplicateOf || (b && b.payment && !main))) {
-            const r = await bookingSvc.refundDuplicate(pay, value.reason);
-            msg = r ? `Refund of ₹${pay.amount.toLocaleString("en-IN")} sent to the payment provider (${r.refunds.at(-1).providerRefundId}).` : null;
-            if (!r) { setFlash(req, "error", "The refund could not be sent. " + ((await Payment.findById(pay._id).lean()).failureReason || "It may already be in progress.")); return res.redirect(back); }
-        } else if (main && b.status === "confirmed" && pay.status === "paid") {
-            const r = await bookingSvc.cancelBooking({ bookingId: b._id, actor: req.user, role: "admin", reason: value.reason });
-            const c = (r.booking && r.booking.cancel) || {};
-            msg = `Booking ${b.code} cancelled. Refund: ${refunds.LABELS[c.refundStatus] || c.refundStatus}${c.refundId ? " (" + c.refundId + ")" : ""}.`;
-        } else if (main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && b.cancel.refundAmount > 0) {
-            const r = await refunds.start(b._id, { amount: b.cancel.refundAmount, paymentId: pay._id, full: b.cancel.refundAmount >= b.total });
-            msg = r ? `Refund sent again: ${refunds.LABELS[r.cancel.refundStatus]}.` : "The refund is already being handled.";
-        } else {
-            setFlash(req, "error", "There is nothing to refund on this payment.");
+        const plan = refundPlan(pay, b);
+        if (!plan) { setFlash(req, "error", "There is nothing to refund on this payment."); return res.redirect(back); }
+        // Maker-checker: a large refund waits for a second admin
+        if (refundGuard.needsApproval(plan.amount)) {
+            try {
+                await RefundApproval.create({ payment: pay._id, booking: b && b._id, bookingCode: b && b.code, action: plan.action, amount: plan.amount, reason: value.reason, requestedBy: req.user._id, requestedName: req.user.username });
+            } catch (e) {
+                if (e.code === 11000) { setFlash(req, "error", "A refund request for this payment is already waiting for approval."); return res.redirect(back); }
+                throw e;
+            }
+            security.log(req, "refund_requested", { user: req.user, meta: { payment: String(pay._id), amount: plan.amount, action: plan.action } });
+            await monitor.alert("refund-approval", "A refund is waiting for approval", `${req.user.username} asked to refund ₹${plan.amount.toLocaleString("en-IN")} (${plan.action}${b ? ", " + b.code : ""}). Another finance or super admin must approve it in Admin > Payments.`, { area: "refund" });
+            setFlash(req, "success", `This refund (₹${plan.amount.toLocaleString("en-IN")}) is at or above ₹${refundGuard.threshold().toLocaleString("en-IN")}, so it needs a second admin's approval. Nothing has been sent yet.`);
             return res.redirect(back);
         }
-        setFlash(req, "success", msg + (pay.test ? " Test mode: no real money moved." : ""));
+        const r = await runRefund(plan, pay, b, value.reason, req.user);
+        setFlash(req, r.ok ? "success" : "error", r.msg + (pay.test ? " Test mode: no real money moved." : ""));
         res.redirect(back);
     }));
 
-    router.post("/admin/listings/:id/approve", wrapAsync((req, res) => decide(req, res, true)));
-    router.post("/admin/listings/:id/reject", wrapAsync((req, res) => decide(req, res, false)));
+    // ---------- Refund approvals (maker-checker) ----------
+    // Approve: only a different admin than the one who asked. The request is claimed (pending -> approved) before
+    // anything is sent, so two approvers clicking together send it once. If the payment changed since it was asked
+    // (already refunded, booking cancelled by the guest...), nothing is sent.
+    router.post("/admin/refund-approvals/:id/approve", perm("refunds.approve"), recentForMoney, wrapAsync(async (req, res) => {
+        idOr404(req.params.id, "Refund request");
+        const back = "/admin/payments#approvals";
+        const a = await RefundApproval.findOneAndUpdate({ _id: req.params.id, status: "pending", requestedBy: { $ne: req.user._id } },
+            { $set: { status: "approved", decidedBy: req.user._id, decidedName: req.user.username, decidedAt: new Date() } }, { returnDocument: "after" });
+        if (!a) {
+            const x = await RefundApproval.findById(req.params.id).lean();
+            setFlash(req, "error", !x ? "Refund request not found." : String(x.requestedBy) === String(req.user._id) && x.status === "pending" ? "You asked for this refund, so a different admin has to approve it." : "This request was already decided.");
+            return res.redirect(back);
+        }
+        const pay = await Payment.findById(a.payment);
+        const b = pay && await Booking.findById(pay.booking);
+        const plan = pay && refundPlan(pay, b);
+        let r;
+        if (!plan || plan.action !== a.action || plan.amount !== a.amount) r = { ok: false, msg: "The payment changed since this refund was requested, so nothing was sent. Check it and ask again if needed." };
+        else r = await runRefund(plan, pay, b, a.reason, req.user);
+        await RefundApproval.updateOne({ _id: a._id, status: "approved" }, { $set: { status: r.ok ? "executed" : "failed", result: r.msg.slice(0, 300) } });
+        security.log(req, "refund_approved", { user: req.user, meta: { approval: String(a._id), amount: a.amount, ok: r.ok } });
+        setFlash(req, r.ok ? "success" : "error", r.msg + (pay && pay.test ? " Test mode: no real money moved." : ""));
+        res.redirect(back);
+    }));
+    // Reject (an approver) or withdraw (the admin who asked)
+    router.post("/admin/refund-approvals/:id/reject", perm("refunds.issue"), wrapAsync(async (req, res) => {
+        idOr404(req.params.id, "Refund request");
+        const note = String(req.body.note || "").trim().slice(0, 300);
+        const a = await RefundApproval.findById(req.params.id).lean();
+        if (!a) throw new Expresserror("Refund request not found", 404);
+        const own = String(a.requestedBy) === String(req.user._id);
+        if (!own && !roles.can(req.user, "refunds.approve")) throw new Expresserror("Your admin role doesn't include this.", 403);
+        const upd = await RefundApproval.updateOne({ _id: a._id, status: "pending" },
+            { $set: { status: own ? "cancelled" : "rejected", decidedBy: req.user._id, decidedName: req.user.username, decidedAt: new Date(), decisionNote: note } });
+        setFlash(req, upd.modifiedCount ? "success" : "error", upd.modifiedCount ? (own ? "Refund request withdrawn." : "Refund request rejected. Nothing was sent.") : "This request was already decided.");
+        res.redirect("/admin/payments#approvals");
+    }));
+
+    // ---------- Operations: errors, scheduled jobs, reconciliation ----------
+    const OPS_AREAS = OpsEvent.schema.path("area").enumValues, OPS_LEVELS = OpsEvent.schema.path("level").enumValues;
+    router.get("/admin/operations", perm("ops.view"), wrapAsync(async (req, res) => {
+        const f = { area: OPS_AREAS.includes(req.query.area) ? req.query.area : "", level: OPS_LEVELS.includes(req.query.level) ? req.query.level : "" };
+        const filter = { ...(f.area ? { area: f.area } : {}), ...(f.level ? { level: f.level } : {}) };
+        const since = new Date(Date.now() - 24 * 3600 * 1000);
+        const [events, open, runs, counts, jobStats] = await Promise.all([
+            OpsEvent.find(filter).sort({ at: -1 }).limit(100).lean(),
+            reconcile.unresolved(),
+            jobLock.lastRuns(),
+            OpsEvent.aggregate([{ $match: { at: { $gte: since } } }, { $group: { _id: "$level", n: { $sum: 1 } } }]),
+            require("../services/jobs.js").stats()
+        ]);
+        const env = (k) => !!String(process.env[k] || "").trim();
+        res.render("admin/operations.ejs", {
+            pageTitle: "Operations", f, events, open, runs, jobStats, AREAS: OPS_AREAS, LEVELS: OPS_LEVELS,
+            last24: Object.fromEntries(counts.map(c => [c._id, c.n])),
+            // Only whether each setting is present, never its value
+            config: [
+                ["Error tracking (SENTRY_DSN)", env("SENTRY_DSN"), "Optional. Without it, errors are still kept here and in the server log."],
+                ["Ops alert email (OPS_ALERT_EMAIL or SUPPORT_NOTIFY_EMAIL)", env("OPS_ALERT_EMAIL") || env("SUPPORT_NOTIFY_EMAIL"), "Where alerts are emailed. Admins also get a bell notification."],
+                ["Scheduler secret (CRON_SECRET)", env("CRON_SECRET"), "Needed for /internal/cron (reconciliation, reminders)."],
+                ["Razorpay webhook secret", env("RAZORPAY_WEBHOOK_SECRET"), "Without webhooks, reconciliation is the only way late payments get confirmed."],
+                ["Content Security Policy", true, "Mode: " + (process.env.CSP_MODE === "report-only" ? "report-only (old policy enforced, strict one reported)" : "enforce (strict, nonce-based)")],
+                ["Large refund approval", true, "Refunds of ₹" + refundGuard.threshold().toLocaleString("en-IN") + " or more need a second admin."],
+                ["Bot check (TURNSTILE_SECRET_KEY)", env("TURNSTILE_SECRET_KEY") && env("TURNSTILE_SITE_KEY"), "Optional. Shown only to risky login / signup attempts."]
+            ]
+        });
+    }));
+    router.post("/admin/operations/reconcile", perm("reconcile.run"), wrapAsync(async (req, res) => {
+        const r = await reconcile.run();
+        if (r && r.skipped) setFlash(req, "error", "A reconciliation run is already in progress. Try again in a few minutes.");
+        else setFlash(req, "success", `Reconciliation done. Payments: ${r.payments.checked} checked, ${r.payments.confirmed} confirmed, ${r.payments.discrepancies} need you. Refunds: ${r.refunds.checked} checked, ${r.refunds.resolved + r.refunds.updated} updated, ${r.refunds.discrepancies} need you.${r.payments.errors + r.refunds.errors ? " Some checks couldn't reach the gateway and will be retried." : ""}`);
+        res.redirect("/admin/operations");
+    }));
+    router.post("/admin/operations/payments/:id/resolve", perm("reconcile.run"), wrapAsync(async (req, res) => {
+        idOr404(req.params.id, "Payment");
+        const { error, value } = parse(reasonSchema, { reason: req.body.note });
+        if (error) { setFlash(req, "error", "Write what you checked and decided (at least 5 characters)."); return res.redirect("/admin/operations#open"); }
+        const p = await reconcile.markResolved(req.params.id, req.user, value.reason);
+        setFlash(req, p ? "success" : "error", p ? "Marked as resolved. Nothing was charged or refunded by this." : "This item was already resolved.");
+        res.redirect("/admin/operations#open");
+    }));
+
+    // ---------- Admin roles (super admins only) ----------
+    router.get("/admin/roles", perm("roles.manage"), wrapAsync(async (req, res) => {
+        const admins = await User.find({ role: "admin" }).select("username email adminRole totpEnabled createdAt").sort({ username: 1 }).limit(200).lean();
+        res.render("admin/roles.ejs", { pageTitle: "Admin roles", admins, ROLES: roles.ROLES, LABELS: roles.LABELS, PERMISSIONS: roles.PERMISSIONS, roleOf: roles.roleOf });
+    }));
+    router.post("/admin/roles/:id", perm("roles.manage"), recentForMoney, wrapAsync(async (req, res) => {
+        idOr404(req.params.id, "User");
+        const role = String(req.body.adminRole || "");
+        if (!roles.ROLES.includes(role)) { setFlash(req, "error", "Choose a role."); return res.redirect("/admin/roles"); }
+        // You can't change your own role: a super admin can't lock themselves (or the last super admin) out by mistake
+        if (String(req.params.id) === String(req.user._id)) { setFlash(req, "error", "You can't change your own role. Ask another super admin."); return res.redirect("/admin/roles"); }
+        const u = await User.findOne({ _id: req.params.id, role: "admin" }).select("username adminRole role");
+        if (!u) throw new Expresserror("Admin not found", 404);
+        const before = roles.roleOf(u);
+        if (before === "super" && role !== "super") {
+            const supers = await User.countDocuments({ role: "admin", $or: [{ adminRole: "super" }, { adminRole: { $exists: false } }, { adminRole: null }] });
+            if (supers <= 1) { setFlash(req, "error", "There must always be at least one super admin."); return res.redirect("/admin/roles"); }
+        }
+        u.adminRole = role;
+        await u.save();
+        security.log(req, "admin_role_changed", { user: req.user, meta: { target: String(u._id), from: before, to: role } });
+        setFlash(req, "success", `${u.username} is now: ${roles.LABELS[role]}.`);
+        res.redirect("/admin/roles");
+    }));
+
+    router.post("/admin/listings/:id/approve", perm("listings.review"), wrapAsync((req, res) => decide(req, res, true)));
+    router.post("/admin/listings/:id/reject", perm("listings.review"), wrapAsync((req, res) => decide(req, res, false)));
 
     // Mark a listing as a sample (demo) or a real property. Demo listings can't be booked when real payments are on.
-    router.post("/admin/listings/:id/demo", wrapAsync(async (req, res) => {
+    router.post("/admin/listings/:id/demo", perm("listings.moderate"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Listing");
         const demo = req.body.demo === "yes";
         const r = await Listing.updateOne({ _id: req.params.id }, { $set: { demo } });
@@ -310,14 +454,14 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         res.redirect(`/listings/${req.params.id}#demo`);
     }));
 
-    router.post("/admin/listings/:id/unhide", wrapAsync(async (req, res) => {
+    router.post("/admin/listings/:id/unhide", perm("listings.moderate"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Listing");
         await Listing.updateOne({ _id: req.params.id }, { $set: { hidden: false }, $unset: { hiddenReason: 1 } });
         setFlash(req, "success", "Listing is visible again.");
         res.redirect("/admin#reports");
     }));
 
-    router.post("/admin/messages/:id/delete", wrapAsync(async (req, res) => {
+    router.post("/admin/messages/:id/delete", perm("messages.handle"), wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Message");
         await ContactMessage.deleteOne({ _id: req.params.id });
         setFlash(req, "success", "Message deleted.");

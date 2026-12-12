@@ -10,7 +10,7 @@ const TYPES = ["login", "login_failed", "login_locked", "account_locked", "login
     "password_changed", "password_reset", "reset_requested", "recovery_codes_made", "recovery_code_used", "recovery_code_failed",
     "oauth_connected", "oauth_removed", "oauth_failed", "session_ended", "sessions_ended", "logout", "admin_action"];
 
-module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash }) {
+module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }) {
     const router = express.Router();
 
     // End one of my sessions (only my own; another user's id just isn't found)
@@ -34,7 +34,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, requireA
     }));
 
     // Admin: recent security events (failed logins, lockouts, changes)
-    router.get("/admin/security", isLoggedIn, requireAdmin, wrapAsync(async (req, res) => {
+    router.get("/admin/security", isLoggedIn, requireAdmin, requirePermission("security.view"), wrapAsync(async (req, res) => {
         const type = TYPES.includes(req.query.type) ? req.query.type : "";
         const failed = req.query.failed === "1";
         const q = { ...(type ? { type } : {}), ...(failed ? { ok: false } : {}) };

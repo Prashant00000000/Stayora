@@ -6,3 +6,7 @@ node_modules/
 backup_before_install/
 install.sh
 *.log
+
+# Database backups (encrypted, but never commit them)
+backups/
+*.stybk

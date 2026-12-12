@@ -51,7 +51,7 @@
            const pimg = (typeof imgOf === 'function') ? imgOf({ image: pl.image, images: pl.images }) : '';
       %>
         <a class="hm-place" href="/listings?q=<%= encodeURIComponent(pl.name) %>">
-          <% if (pimg) { %><img src="<%= pimg %>" alt="" loading="lazy" onerror="this.remove()"><% } %>
+          <% if (pimg) { %><img src="<%= pimg %>" alt="" loading="lazy" data-img-fallback="remove"><% } %>
           <span class="hm-place-txt"><strong><%= pl.name %></strong><small><%= pl.count %> stay<%= pl.count > 1 ? 's' : '' %></small></span>
         </a>
       <% }) %>

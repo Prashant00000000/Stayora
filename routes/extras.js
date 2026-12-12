@@ -138,7 +138,13 @@ module.exports = function ({ Listing, User, wrapAsync, Expresserror, isLoggedIn,
         // Refunds stuck with the bank too long, and support requests past their response target
         const lateRefunds = await require("../services/refunds.js").sweepLate().catch(e => { console.error("[cron refunds]", e.message); return 0; });
         const escalated = await require("../services/supportSla.js").sweep().catch(e => { console.error("[cron support]", e.message); return 0; });
-        res.json({ ok: true, lateRefunds, escalated, ...(out || { skipped: true }) });
+        // Payments and refunds whose final state we never heard about: ask Razorpay (read-only) and settle them.
+        // Runs under a database lease, so two schedulers calling at once don't both do it.
+        const monitor = require("../utils/monitor.js");
+        const recon = await require("../services/reconcile.js").run().catch(e => { monitor.capture(e, { req, area: "reconcile" }); return { error: true }; });
+        const jobsRun = await require("../services/jobs.js").runDue({ limit: 50 }).catch(e => { monitor.capture(e, { req, area: "job" }); return { error: true }; });
+        require("../utils/jobLock.js").markRun("cron").catch(() => { });
+        res.json({ ok: true, lateRefunds, escalated, recon, jobs: jobsRun, ...(out || { skipped: true }) });
     }));
 
     return router;

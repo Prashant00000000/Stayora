@@ -12,7 +12,7 @@
         <a class="sx-btn" href="/profile#twofa">Done</a>
       </div>
     </section>
-    <script>
+    <script nonce="<%= cspNonce %>">
       document.getElementById("tfCopy").addEventListener("click", function () {
         var t = Array.prototype.map.call(document.querySelectorAll("#tfCodes code"), function (c) { return c.textContent; }).join("\n");
         (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { this.textContent = "Copied"; }.bind(this), function () { alert(t); });

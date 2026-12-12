@@ -321,3 +321,10 @@
     window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () { /* app bina iske bhi chalti hai */ }); });
   }
 })();
+
+// "Go back" buttons (error page): back in history if there is one, else the given page. (No onclick="": the CSP blocks it.)
+document.addEventListener("click", function (e) {
+  var b = e.target && e.target.closest && e.target.closest("[data-go-back]");
+  if (!b) return;
+  if (history.length > 1) history.back(); else location.assign(b.getAttribute("data-go-back") || "/");
+});

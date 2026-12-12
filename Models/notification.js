@@ -3,7 +3,7 @@
 const mongoose = require("mongoose");
 const { Schema } = mongoose;
 
-const KINDS = ["booking", "refund", "support", "listing", "payment", "account"];
+const KINDS = ["booking", "refund", "support", "listing", "payment", "account", "system"];
 
 const notificationSchema = new Schema({
     user: { type: Schema.Types.ObjectId, ref: "User", required: true },

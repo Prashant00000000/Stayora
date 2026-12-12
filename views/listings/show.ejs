@@ -85,7 +85,7 @@
         <button type="button" class="sy-hero-cell" data-i="<%= i %>" aria-label="Open photo <%= i + 1 %> of <%= _photos.length %>: <%= _lbl(p.category) %>">
           <img src="<%= _sz(p.url, i === 0 ? 1400 : 640) %>"<% if (_set) { %> srcset="<%= _set %>" sizes="<%= i === 0 ? '(max-width: 760px) 100vw, 60vw' : '(max-width: 760px) 100vw, 22vw' %>"<% } %>
             alt="<%= listing.title %>: <%= _lbl(p.category) %>" decoding="async" draggable="false"
-            <%- i === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"' %> onerror="this.classList.add('sy-broken')">
+            <%- i === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"' %> data-img-fallback="class:sy-broken">
         </button>
       <% }) %>
     </div>
@@ -126,7 +126,7 @@
         <div class="sy-map" id="syLeaflet" role="region" aria-label="Map of <%= listing.location %>" data-lat="<%= geo.lat %>" data-lng="<%= geo.lng %>"></div>
         <p class="sy-fine" style="margin-top:8px">Approximate area shown. The exact address is shared after you book.</p>
         <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-        <script>
+        <script nonce="<%= cspNonce %>">
         (function () {
           var el = document.getElementById("syLeaflet"); if (!el || !window.L) return;
           var lat = Number(el.dataset.lat), lng = Number(el.dataset.lng);
@@ -396,7 +396,7 @@
     </div>
   </form>
 </dialog>
-<script>
+<script nonce="<%= cspNonce %>">
 (function () {
   var d = document.getElementById("rpDialog");
   if (!d) return;
@@ -414,7 +414,7 @@
 </script>
 <% } %>
 
-<script>
+<script nonce="<%= cspNonce %>">
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var root = $("syRoot");

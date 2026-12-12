@@ -34,5 +34,14 @@ module.exports = function ({ setFlash, Expresserror }) {
         } catch (e) { next(e); }
     };
 
-    return { requireVerified, requireAdmin, needVerified, adminMfaOn };
+    // Least privilege inside the admin area: requireAdmin first, then the admin's role must include this permission
+    // (utils/roles.js). An unknown permission name is always denied.
+    const roles = require("./roles.js");
+    const requirePermission = (permission) => (req, res, next) => {
+        if (roles.can(req.user, permission)) return next();
+        try { require("../services/security.js").log(req, "admin_denied", { user: req.user, ok: false, meta: { reason: permission, path: req.path.slice(0, 120) } }); } catch (e) { /* logging must not block */ }
+        next(new Expresserror("Your admin role doesn't include this. Ask a super admin if you need it.", 403));
+    };
+
+    return { requireVerified, requireAdmin, requirePermission, needVerified, adminMfaOn };
 };

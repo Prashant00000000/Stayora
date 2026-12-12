@@ -1,0 +1,26 @@
+{
+  // Gradual TypeScript: no build step and no .ts files yet. Only files that start with "// @ts-check" are
+  // type-checked (JSDoc types in plain JavaScript), starting with the money and reliability code.
+  // External packages are typed loosely (types/loose-modules.d.ts) so the check needs no extra installs.
+  // Run: npm run typecheck   (downloads TypeScript once with npx; it is not an app dependency)
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "types": [],
+    "baseUrl": ".",
+    "paths": { "mongoose": ["types/loose-module.d.ts"] }
+  },
+  "include": [
+    "types/*.d.ts",
+    "utils/roles.js",
+    "utils/jobLock.js",
+    "services/refundGuard.js",
+    "services/jobs.js"
+  ]
+}

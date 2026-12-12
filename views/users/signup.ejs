@@ -31,6 +31,7 @@
 
       <p class="sa-hint" id="saPwHelp">Your password must meet every point in the list. Tip: a short sentence like <i>Blue-Train-at-7pm!</i> is strong and easy to remember.</p>
 
+      <% if (botSiteKey) { %><div class="cf-turnstile my-2" data-sitekey="<%= botSiteKey %>"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><% } %>
       <button type="submit" class="sa-btn" id="saBtn">Create account</button>
     </form>
 
@@ -38,7 +39,7 @@
   </div>
 </div>
 
-<script>
+<script nonce="<%= cspNonce %>">
 (function () {
   var f = document.getElementById("saForm"), err = document.getElementById("saErr"), btn = document.getElementById("saBtn");
   var pass = document.getElementById("saPass"), eye = document.getElementById("saEye");
