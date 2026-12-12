@@ -1366,7 +1366,7 @@ describe("razorpay test mode: orders, verification, webhooks, duplicates, paymen
     const rows = await Payment.find({ booking: bid });
     assert.equal(rows.length, 1); assert.equal(rows[0].amount, b.total); assert.equal(rows[0].test, true); assert.equal(rows[0].status, "created");
     orderId = rows[0].providerOrderId;
-    assert.ok(page.includes(orderId) && page.includes("Razorpay test mode") && page.includes("success@razorpay") && page.includes("failure@razorpay"));
+    assert.ok(page.includes(orderId) && page.includes("Razorpay test mode") && page.includes("test bank page") && !page.includes("success@razorpay"));
     assert.ok(page.includes("Netbanking") && page.includes("UPI"), "payment methods listed");
   });
 
