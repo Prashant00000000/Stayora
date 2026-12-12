@@ -23,7 +23,6 @@ jobs:
         ports:
           - 27017:27017
     env:
-      NODE_ENV: test
       # Tests never use real services: memory sessions, no Razorpay keys (built-in test checkout),
       # no SMTP (emails go to the console), no Sentry, no Turnstile.
       MONGO_URL_TEST: mongodb://127.0.0.1:27017/stayora_test
