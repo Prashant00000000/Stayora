@@ -58,7 +58,7 @@ async function start(bookingId, { amount, paymentId, full }) {
     const pay = await Payment.findById(paymentId || b.payment);
     if (!pay || !pay.providerPaymentId) return fail(b, "No payment found to refund");
     try {
-        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R` });
+        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R`, testPayment: !!pay.test });
         await Payment.updateOne({ _id: pay._id }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status, reason: (b.cancel && b.cancel.reason) || "Booking cancelled" } } });
         const set = { "cancel.refundId": r.id, "cancel.refundTest": !!r.test, "cancel.refundInitiatedAt": now, "cancel.refundUpdatedAt": now, "cancel.refundAmount": amount,
             paymentStatus: full ? "refunded" : "partially_refunded" };
@@ -107,7 +107,8 @@ async function check(b) {
     const c = b.cancel || {};
     let changed = null, asked = false, error = null;
     // Stayora's own sandbox refunds have nothing to ask; Razorpay test-mode refunds are asked like real ones
-    if (c.refundId && !/^rfnd_sbx_/.test(c.refundId) && ["initiated", "processing", "attention", "pending"].includes(c.refundStatus)) {
+    // After going live, Razorpay's live API can't be asked about a refund made with test keys
+    if (c.refundId && !/^rfnd_sbx_/.test(c.refundId) && !(c.refundTest && payments.LIVE) && ["initiated", "processing", "attention", "pending"].includes(c.refundStatus)) {
         try {
             const r = await payments.fetchRefund(c.refundId);
             if (r) { asked = true; changed = await applyGateway(r); }
@@ -154,7 +155,7 @@ async function tell(b) {
 
 // Daily: refunds stuck in "initiated" for too long go to an admin (and the guest is told we are checking)
 async function sweepLate(now = new Date()) {
-    const late = await Booking.find({ "cancel.refundStatus": "initiated", "cancel.refundInitiatedAt": { $lt: new Date(now - LATE_DAYS * 86400000) } }).limit(200);
+    const late = await Booking.find({ "cancel.refundStatus": "initiated", "cancel.refundInitiatedAt": { $lt: new Date(now - LATE_DAYS * 86400000) }, ...(payments.LIVE ? { "cancel.refundTest": { $ne: true } } : {}) }).limit(200);
     let n = 0;
     for (const b of late) {
         const r = await check(b);

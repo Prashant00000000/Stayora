@@ -1557,3 +1557,101 @@ describe("real (live) payments switch and demo listings", () => {
     payments.LIVE = false;
   });
 });
+
+describe("security hardening before real payments", () => {
+  const payments = require("../services/payments.js");
+  const security = require("../services/security.js");
+  const Payment = require("../Models/payment.js");
+  const crypto = require("crypto");
+  const { execFileSync } = require("child_process");
+  const { MongoRateLimitStore, COLLECTION } = require("../utils/rateLimitStore.js");
+  const realUnavailable = payments.UNAVAILABLE;
+  before(() => { process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_sec"; });
+  after(() => { payments.UNAVAILABLE = realUnavailable; delete process.env.RAZORPAY_WEBHOOK_SECRET; });
+  const node = (code, env) => JSON.parse(execFileSync(process.execPath, ["-e", code],
+    { env: { ...process.env, RAZORPAY_KEY_SECRET: "x", ...env }, stdio: ["ignore", "pipe", "ignore"] }).toString().trim().split("\n").at(-1));
+  const stay = (n) => pricing.validateStay(day(n), day(n + 2));
+
+  it("1. RAZORPAY_LIVE=on without live keys switches bookings and payments off (no silent test checkout)", () => {
+    const probe = "const p=require('./services/payments.js');console.log(JSON.stringify({m:p.MODE,live:p.LIVE,u:p.UNAVAILABLE}))";
+    assert.deepEqual(node(probe, { RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_LIVE: "on" }), { m: "razorpay", live: false, u: true });
+    assert.deepEqual(node(probe, { RAZORPAY_KEY_ID: "", RAZORPAY_LIVE: "on" }), { m: "sandbox", live: false, u: true });
+    assert.deepEqual(node(probe, { RAZORPAY_KEY_ID: "rzp_live_abc", RAZORPAY_LIVE: "on" }), { m: "razorpay", live: true, u: false });
+    assert.deepEqual(node(probe, { RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_LIVE: "" }), { m: "razorpay", live: false, u: false });
+  });
+
+  it("2. while payments are off: no new bookings, no checkout, no sandbox payment, and a captured webhook confirms nothing", async () => {
+    const g = await User.findById(guestU._id);
+    payments.UNAVAILABLE = false;
+    const b = await svc.createBooking({ listing: await Listing.findById(lid), user: g, stay: stay(300), guests: 1 });
+    await Payment.create({ booking: b._id, user: g._id, provider: "razorpay", providerOrderId: "order_SEC1", amount: b.total, status: "created", test: true });
+    payments.UNAVAILABLE = true;
+    try {
+      await assert.rejects(svc.createBooking({ listing: await Listing.findById(lid), user: g, stay: stay(305), guests: 1 }), /paused/);
+      assert.equal(loc(await guest.get(`/bookings/${b._id}/checkout`)), `/bookings/${b._id}`);
+      assert.equal((await guest.post(`/bookings/${b._id}/pay/sandbox`, { method: "card", number: "4111111111111111", expiry: "12/40", cvv: "123", name: "Test" })).status, 404);
+      const raw = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: { id: "pay_SEC1", order_id: "order_SEC1", amount: b.total * 100, currency: "INR", status: "captured", method: "upi" } } } });
+      const r = await fetch(base + "/webhooks/razorpay", { method: "POST", body: raw, headers: { "content-type": "application/json", "x-razorpay-event-id": "evt_sec1",
+        "x-razorpay-signature": crypto.createHmac("sha256", "whsec_sec").update(raw).digest("hex") } });
+      assert.equal(r.status, 200);
+      assert.equal((await Booking.findById(b._id)).status, "pending_payment", "not confirmed");
+      assert.ok((await (await admin.get("/admin/payments")).text()).includes("bookings and payments are switched off"), "admin is told why");
+    } finally { payments.UNAVAILABLE = false; }
+  });
+
+  it("3. after going live, an old test-mode payment is refunded as a test (no call to the live API)", () => {
+    const out = node("require('./services/payments.js').refund({provider:'razorpay',paymentId:'pay_old',amountRupees:500,testPayment:true}).then(r=>console.log(JSON.stringify(r)))",
+      { RAZORPAY_KEY_ID: "rzp_live_abc", RAZORPAY_LIVE: "on" });
+    assert.equal(out.test, true); assert.match(out.id, /^rfnd_sbx_/); assert.equal(out.amountPaise, 50000);
+  });
+
+  it("4. a payment in another currency or for another amount or order never confirms a booking", () => {
+    const d = { status: "captured", orderId: "order_X", amountPaise: 100000 };
+    assert.equal(payments.isCapturedFor({ ...d, currency: "INR" }, { orderId: "order_X", amountRupees: 1000 }), true);
+    assert.equal(payments.isCapturedFor({ ...d, currency: "USD" }, { orderId: "order_X", amountRupees: 1000 }), false);
+    assert.equal(payments.isCapturedFor({ ...d, amountPaise: 100 }, { orderId: "order_X", amountRupees: 1000 }), false);
+    assert.equal(payments.isCapturedFor({ ...d, orderId: "order_Y" }, { orderId: "order_X", amountRupees: 1000 }), false);
+    assert.equal(payments.isCapturedFor({ ...d, status: "authorized" }, { orderId: "order_X", amountRupees: 1000 }), false);
+    assert.equal(payments.describePayment({ amount: 100, currency: "inr", status: "captured", order_id: "o" }).currency, "INR");
+  });
+
+  it("5. form fields that are MongoDB operators ($ne, $gt) are dropped: no login with them", async () => {
+    const c = client();
+    const r = await c.post("/login", { "username[$ne]": "x", "password[$ne]": "x" });
+    assert.notEqual(r.status, 500);
+    assert.ok(!loc(r) || !/listings/.test(loc(r)), "not logged in");
+    assert.equal((await c.get("/trips")).status, 302, "still logged out");
+  });
+
+  it("6. an admin refund needs a login from the last 30 minutes", async () => {
+    const g = await User.findById(guestU._id);
+    const b = await svc.createBooking({ listing: await Listing.findById(lid), user: g, stay: stay(310), guests: 1 });
+    const pay = await svc.recordPayment({ booking: b, user: g, provider: "sandbox", orderId: "order_sbx_SEC6", paymentId: "pay_sbx_SEC6", method: "card", status: "paid" });
+    await svc.confirmPaid(b._id, pay);
+    const realRecent = security.recentAuth;
+    security.recentAuth = () => false;   // as if the admin logged in hours ago
+    try {
+      const stale = client(); Object.assign(stale.jar, admin.jar);
+      const r = await stale.post(`/admin/payments/${pay._id}/refund`, { reason: "Old session trying to refund" });
+      assert.equal(loc(r), "/login");
+      assert.equal((await Booking.findById(b._id)).status, "confirmed", "no refund");
+    } finally { security.recentAuth = realRecent; }
+  });
+
+  it("7. rate-limit counts kept in MongoDB are shared by every server and start again after the window", async () => {
+    const a = new MongoRateLimitStore("sec-test"), b2 = new MongoRateLimitStore("sec-test");   // two "servers"
+    a.init({ windowMs: 400 }); b2.init({ windowMs: 400 });
+    await a.resetKey("1.2.3.4");
+    assert.equal((await a.increment("1.2.3.4")).totalHits, 1);
+    assert.equal((await b2.increment("1.2.3.4")).totalHits, 2, "the other server sees the same count");
+    const many = await Promise.all(Array.from({ length: 10 }, () => a.increment("1.2.3.4")));
+    assert.equal(Math.max(...many.map(x => x.totalHits)), 12, "requests at the same moment are all counted");
+    await a.decrement("1.2.3.4");
+    assert.equal((await a.increment("1.2.3.4")).totalHits, 12);
+    await new Promise(r => setTimeout(r, 450));
+    const fresh = await a.increment("1.2.3.4");
+    assert.equal(fresh.totalHits, 1, "new window"); assert.ok(fresh.resetTime > new Date());
+    const ttl = (await mongoose.connection.collection(COLLECTION).indexes()).find(i => i.key && i.key.resetAt);
+    assert.equal(ttl.expireAfterSeconds, 0, "old counts are deleted by MongoDB");
+  });
+});

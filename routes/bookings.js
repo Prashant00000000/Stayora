@@ -107,6 +107,10 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
         const { b } = await loadBooking(req, { guestOnly: true });
         if (b.status === "confirmed") return res.redirect(`/bookings/${b._id}`);
+        if (payments.UNAVAILABLE) {
+            setFlash(req, "error", "Payments are paused for a moment while we fix a problem. No money has been taken. Please try again later.");
+            return res.redirect(`/bookings/${b._id}`);
+        }
         if (pricing.stageOf(b) !== "pending_payment") {
             await svc.sweepExpired();
             setFlash(req, "error", "Your hold on these dates expired. Please choose your dates again.");
@@ -141,7 +145,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
 
     // Sandbox (test) payment
     router.post("/bookings/:id/pay/sandbox", isLoggedIn, payLimiter, wrapAsync(async (req, res) => {
-        if (payments.MODE !== "sandbox") throw new Expresserror("Not found", 404);
+        if (payments.MODE !== "sandbox" || payments.UNAVAILABLE) throw new Expresserror("Not found", 404);
         const { b } = await loadBooking(req, { guestOnly: true });
         const { error, value } = parse(V.sandboxPay, req.body);
         const rerender = (msg, status = 400) => res.status(status).render("bookings/checkout.ejs", {
@@ -168,6 +172,8 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
     // Signature sirf ye batata hai ki payment Razorpay ki hai; paisa sach mein capture hua ya nahi, ye alag se check hota hai.
     // Return: confirmPaid ka result, ya null (abhi capture nahi hua / match nahi hua: booking pending rehti hai).
     async function settleRazorpay({ orderId, paymentId, details }) {
+        // RAZORPAY_LIVE=on with test keys: these are test payments, so they must not confirm real bookings
+        if (payments.UNAVAILABLE) { console.error("[razorpay] payments are switched off (RAZORPAY_LIVE is on without live keys); not confirming", orderId); return null; }
         const order = await Payment.findOne({ provider: "razorpay", providerOrderId: orderId }).sort({ createdAt: 1 }).lean();
         if (!order) return null;
         details = details || await payments.fetchPayment(paymentId);
