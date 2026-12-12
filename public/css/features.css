@@ -472,7 +472,13 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 
 /* ---------- Payments: checkout methods, payment history, admin payments ---------- */
 .pm-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; margin:6px 0 16px; }
-.pm-m { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--sx-line); border-radius:12px; padding:12px; background:#fff; }
+.pm-m { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--sx-line); border-radius:12px; padding:12px; background:#fff; font:inherit; color:inherit; text-align:left; width:100%; cursor:pointer; transition:border-color .15s, box-shadow .15s, background .15s; }
+.pm-m > div { flex:1; min-width:0; }
+.pm-m:hover { border-color:#b0b0b0; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+.pm-m:focus-visible { outline:2px solid var(--sx-ink); outline-offset:2px; }
+.pm-m.on { border-color:var(--sx-accent); background:#fff5f7; box-shadow:0 0 0 1px var(--sx-accent) inset; }
+.pm-m > .pm-go { color:#b0b0b0; font-size:.8rem; align-self:center; width:auto; margin:0; }
+.pm-m.on > .pm-go, .pm-m:hover > .pm-go { color:var(--sx-accent); }
 .pm-m > i { color:var(--sx-accent); font-size:1.15rem; width:22px; text-align:center; margin-top:2px; }
 .pm-m strong { display:block; font-size:.95rem; }
 .pm-m span { display:block; font-size:.8rem; color:var(--sx-mute); line-height:1.35; }
