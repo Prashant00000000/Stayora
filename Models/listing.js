@@ -49,6 +49,9 @@ const listingSchema = new Schema({
     // A new listing from a host waits for an admin: "pending" until approved, "rejected" if turned down.
     // Listings from before this field (no value) count as approved.
     approval:     { type: String, enum: ["pending", "approved", "rejected"] },
+    // A sample listing (not a real property). When real payments are on (Razorpay live), it can't be booked.
+    // Marked on start-up for the seed listings (their photos come from Unsplash); an admin can change it.
+    demo:         { type: Boolean },
     rejectReason: { type: String, maxlength: 300 },
     reviewedAt:   Date
 }, { timestamps: true });

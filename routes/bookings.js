@@ -109,6 +109,10 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             setFlash(req, "error", "Your hold on these dates expired. Please choose your dates again.");
             return res.redirect(`/listings/${b.listing}`);
         }
+        if (payments.LIVE && await Listing.exists({ _id: b.listing, demo: true })) {
+            setFlash(req, "error", "This is a demo listing, so it can't be booked with real money. Please choose another place.");
+            return res.redirect(`/listings/${b.listing}`);
+        }
         let order = null;
         if (payments.MODE === "razorpay") {
             // One order per booking and amount: a reload or a retry after a failed attempt reuses it (Razorpay lets the

@@ -12,6 +12,8 @@
 
   <% if (isOwner) { %>
     <div class="bw-own"><i class="fa-solid fa-house-user"></i> This is your listing. Guests book it from here.<br><a href="/host">Open your host dashboard</a></div>
+  <% } else if (listing.demo && typeof PAYMENTS_LIVE !== 'undefined' && PAYMENTS_LIVE) { %>
+    <div class="bw-own"><i class="fa-solid fa-circle-info"></i> <b>Demo listing, not bookable.</b> This is a sample place to show how Stayora works, so it can't be booked or paid for.</div>
   <% } else if (!listing.owner) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-info"></i> This is a demo listing and can't be booked.</div>
   <% } else if (listing.ownerSuspended || listing.hidden) { %>

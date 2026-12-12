@@ -9,16 +9,23 @@
 const crypto = require("crypto");
 const { randomToken, safeEqual } = require("../utils/crypto.js");
 
-// Stayora runs Razorpay in TEST MODE ONLY. Live keys (rzp_live_...) are refused, so no real customer can be charged:
-// the site falls back to its own test checkout and logs why.
+// Live payments (real money) need TWO things, so they can't be switched on by mistake:
+//   1. live keys (rzp_live_...) in RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET, and
+//   2. RAZORPAY_LIVE=on.
+// Live keys without RAZORPAY_LIVE=on are refused: the site uses its own test checkout and logs why.
+// rzp_test_ keys always run Razorpay's test mode (no real money), whatever RAZORPAY_LIVE says.
 const RAW_KEY_ID = process.env.RAZORPAY_KEY_ID || "";
-const LIVE_KEY_REFUSED = /^rzp_live_/.test(RAW_KEY_ID);
-if (LIVE_KEY_REFUSED) console.error("[payments] RAZORPAY_KEY_ID is a LIVE key. Stayora only runs Razorpay in test mode, so payments use the built-in test checkout. Put your rzp_test_ keys in RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
+const LIVE_KEY = /^rzp_live_/.test(RAW_KEY_ID);
+const LIVE_SWITCH = String(process.env.RAZORPAY_LIVE || "").trim().toLowerCase() === "on";
+const LIVE_KEY_REFUSED = LIVE_KEY && !LIVE_SWITCH;
+if (LIVE_KEY_REFUSED) console.error("[payments] RAZORPAY_KEY_ID is a LIVE key but RAZORPAY_LIVE is not \"on\", so real payments stay off and the built-in test checkout is used. Set RAZORPAY_LIVE=on to take real money, or use rzp_test_ keys.");
 const KEY_ID = LIVE_KEY_REFUSED ? "" : RAW_KEY_ID;
 const KEY_SECRET = LIVE_KEY_REFUSED ? "" : process.env.RAZORPAY_KEY_SECRET;
 const MODE = (KEY_ID && KEY_SECRET) ? "razorpay" : "sandbox";
-// Every payment and refund is a test one: Stayora's sandbox, or Razorpay with rzp_test_ keys (no real money moves)
-const TEST = MODE === "sandbox" || /^rzp_test_/.test(KEY_ID);
+// LIVE: real money moves. TEST: Stayora's sandbox or Razorpay test keys (no real money).
+const LIVE = MODE === "razorpay" && LIVE_KEY && LIVE_SWITCH;
+const TEST = !LIVE;
+if (LIVE) console.log("[payments] Razorpay LIVE mode: real payments and refunds are on.");
 const API = "https://api.razorpay.com/v1";
 const auth = () => "Basic " + Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString("base64");
 
@@ -174,4 +181,4 @@ function sandboxCharge(input) {
     return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
 }
 
-module.exports = { MODE, TEST, LIVE_KEY_REFUSED, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };
+module.exports = { MODE, TEST, LIVE, LIVE_KEY_REFUSED, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };

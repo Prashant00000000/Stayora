@@ -322,6 +322,19 @@
       </div>
     </section>
   <% } %>
+
+  <% if (_adminView && _appr !== 'pending') { %>
+    <section class="ap-card sy-decide" id="demo">
+      <h3><%= listing.demo ? 'Demo listing' : 'Real property' %></h3>
+      <p class="ap-mute"><%= listing.demo
+        ? 'This is marked as a sample listing. ' + (typeof PAYMENTS_LIVE !== 'undefined' && PAYMENTS_LIVE ? 'Real payments are on, so guests can\'t book it.' : 'It can be booked now because payments are in test mode; it stops taking bookings when real payments are switched on.')
+        : 'Guests can book and pay for it. Mark it as a demo if it is not a real place.' %></p>
+      <form method="POST" action="/admin/listings/<%= listing._id %>/demo">
+        <input type="hidden" name="demo" value="<%= listing.demo ? 'no' : 'yes' %>">
+        <button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-<%= listing.demo ? 'house-circle-check' : 'flask' %>"></i> <%= listing.demo ? 'Mark as a real property' : 'Mark as a demo listing' %></button>
+      </form>
+    </section>
+  <% } %>
 </div>
 
 <!-- Delete dialog (sirf owner ko) -->
