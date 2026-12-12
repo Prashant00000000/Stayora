@@ -34,7 +34,7 @@ const alerts = require("./services/alerts.js");
 const pricing = require("./utils/pricing.js");
 const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
 const photoUtil = require("./utils/photos.js");
-const { applyDemoGalleries } = require("./init/galleries.js");
+const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
@@ -290,6 +290,7 @@ app.use((req, res, next) => {
         });
     }
     res.locals.currentUser = req.user || null;
+    res.locals.PAYMENTS_LIVE = require("./services/payments.js").LIVE;
     res.locals.flash = req.session.flash || null;
     res.locals.lang = i18n.langOf(req);
     res.locals.currentPath = req.method === "GET" ? safePath(req.originalUrl.slice(0, 500)) : "/";
@@ -404,6 +405,8 @@ async function migratePhotos() {
     } } } }]);
     const g = await applyDemoGalleries(Listing);
     if (r.modifiedCount || g) { console.log(`[photos] ${r.modifiedCount} listings converted, ${g} demo galleries added`); clearCache(); }
+    const d = await markDemoListings(Listing);
+    if (d) console.log(`[listings] ${d} sample listings marked as demo (not bookable when real payments are on)`);
 }
 
 // Public jagah (home, search, suggestions) sirf ye listings dikhti hain

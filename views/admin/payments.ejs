@@ -17,17 +17,19 @@
   </div>
 
   <div class="ap-card pa-mode">
-    <% if (gateway.mode === 'razorpay') { %>
+    <% if (gateway.live) { %>
+      <span><i class="fa-solid fa-plug-circle-check"></i> Gateway: <b>Razorpay</b> <span class="chip bad">LIVE: real money</span> Payments and refunds move real money. Demo listings can't be booked.</span>
+    <% } else if (gateway.mode === 'razorpay') { %>
       <span><i class="fa-solid fa-plug-circle-check"></i> Gateway: <b>Razorpay</b> <span class="chip warn">Test mode</span></span>
     <% } else { %>
       <span><i class="fa-solid fa-flask"></i> Gateway: <b>Stayora test checkout</b> <span class="chip warn">Test mode</span> Razorpay test keys are not set, so payments use the built-in simulator.</span>
     <% } %>
-    <% if (gateway.liveRefused) { %><span class="chip bad">Live Razorpay keys were found and refused: Stayora runs in test mode only.</span><% } %>
+    <% if (gateway.liveRefused) { %><span class="chip bad">Live Razorpay keys were found, but RAZORPAY_LIVE is not "on", so real payments are off.</span><% } %>
     <span>Webhook: <span class="chip <%= gateway.webhook ? 'ok' : 'done' %>"><%= gateway.webhook ? 'secret set' : 'not set' %></span></span>
   </div>
 
   <div class="hd-stats">
-    <a class="hd-stat" href="/admin/payments?status=all"><span>Test transactions</span><b><%= stats.total %></b><small>all attempts</small></a>
+    <a class="hd-stat" href="/admin/payments?status=all"><span>Transactions</span><b><%= stats.total %></b><small>all attempts</small></a>
     <a class="hd-stat" href="/admin/payments?status=paid"><span>Captured</span><b><%= stats.captured %></b><small><%= rs(stats.capturedSum) %></small></a>
     <a class="hd-stat" href="/admin/payments?status=pending"><span>Pending</span><b><%= stats.pending %></b><small>created or authorized</small></a>
     <a class="hd-stat<%= stats.failed ? ' hd-stat-bad' : '' %>" href="/admin/payments?status=failed"><span>Failed</span><b><%= stats.failed %></b></a>
@@ -66,7 +68,7 @@
         <span class="pa-main">
           <b><%= rs(p.amount) %></b>
           <span class="chip <%= TONE[p.status] || 'done' %>"><%= LABEL[p.status] || p.status %></span>
-          <% if (p.test) { %><span class="chip warn">Test</span><% } %>
+          <% if (p.test) { %><span class="chip warn">Test</span><% } else { %><span class="chip bad">Real money</span><% } %>
           <% if (p.duplicateOf || (!main && p.refundReason)) { %><span class="chip bad">Duplicate</span><% } %>
           <% if (refund) { %><span class="chip <%= refund.tone %>"><%= refund.label %></span><% } %>
         </span>

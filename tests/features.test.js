@@ -1499,3 +1499,59 @@ describe("razorpay test mode: orders, verification, webhooks, duplicates, paymen
     assert.deepEqual(run("rzp_test_abc"), { m: "razorpay", t: true, l: false });
   });
 });
+
+describe("real (live) payments switch and demo listings", () => {
+  const payments = require("../services/payments.js");
+  const { markDemoListings } = require("../init/galleries.js");
+  const { execFileSync } = require("child_process");
+  const realLive = payments.LIVE;
+  after(() => { payments.LIVE = realLive; });
+  let demoL, realL;
+
+  it("1. live keys work only together with RAZORPAY_LIVE=on; test keys never take real money", () => {
+    const run = (id, live) => JSON.parse(execFileSync(process.execPath, ["-e", "const p=require('./services/payments.js');console.log(JSON.stringify({m:p.MODE,live:p.LIVE,t:p.TEST,r:p.LIVE_KEY_REFUSED}))"],
+      { env: { ...process.env, RAZORPAY_KEY_ID: id, RAZORPAY_KEY_SECRET: "x", RAZORPAY_LIVE: live }, stdio: ["ignore", "pipe", "ignore"] }).toString().trim().split("\n").at(-1));
+    assert.deepEqual(run("rzp_live_abc", ""), { m: "sandbox", live: false, t: true, r: true });
+    assert.deepEqual(run("rzp_live_abc", "on"), { m: "razorpay", live: true, t: false, r: false });
+    assert.deepEqual(run("rzp_test_abc", "on"), { m: "razorpay", live: false, t: true, r: false });
+  });
+
+  it("2. sample listings (Unsplash photos) are marked demo on start-up; uploaded ones and an admin's choice are kept", async () => {
+    const base = { description: "A place for this test", price: 2000, location: "Pune", country: "India", owner: hostU._id, approval: "approved", guests: 4 };
+    demoL = await Listing.create({ ...base, title: "Sample Hill Cabin", image: { url: "https://images.unsplash.com/photo-123?w=800" } });
+    realL = await Listing.create({ ...base, title: "Real Garden Room", image: { url: "https://res.cloudinary.com/demo/image/upload/v1/room.jpg" } });
+    const chosen = await Listing.create({ ...base, title: "Admin Said Real", image: { url: "https://images.unsplash.com/photo-456" }, demo: false });
+    await markDemoListings(Listing);
+    assert.equal((await Listing.findById(demoL._id)).demo, true);
+    assert.notEqual((await Listing.findById(realL._id)).demo, true);
+    assert.equal((await Listing.findById(chosen._id)).demo, false, "admin's choice kept");
+  });
+
+  it("3. with real payments on, a demo listing can't be booked or paid; real listings can; an admin can change it", async () => {
+    const stay = (n) => pricing.validateStay(day(n), day(n + 2));
+    const g = await User.findById(guestU._id);
+    // Test mode: demo listings still work, so the site can be tried out
+    payments.LIVE = false;
+    const pend = await svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(345), guests: 1 });
+    assert.ok(!(await (await guest.get(`/listings/${demoL._id}`)).text()).includes("Demo listing, not bookable"));
+    payments.LIVE = true;
+    await assert.rejects(svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(350), guests: 1 }), /demo listing/);
+    assert.ok((await (await guest.get(`/listings/${demoL._id}`)).text()).includes("Demo listing, not bookable"));
+    // A booking made earlier can't be paid with real money either
+    const r = await guest.get(`/bookings/${pend._id}/checkout`);
+    assert.equal(loc(r), `/listings/${demoL._id}`);
+    const ok = await svc.createBooking({ listing: await Listing.findById(realL._id), user: g, stay: stay(350), guests: 1 });
+    assert.equal(ok.status, "pending_payment");
+    // Admin marks it real -> bookable; guests can't change it
+    assert.notEqual((await guest.post(`/admin/listings/${demoL._id}/demo`, { demo: "no" })).status, 302);
+    assert.equal((await Listing.findById(demoL._id)).demo, true);
+    assert.equal(loc(await admin.post(`/admin/listings/${demoL._id}/demo`, { demo: "no" })), `/listings/${demoL._id}#demo`);
+    assert.equal((await Listing.findById(demoL._id)).demo, false);
+    assert.ok((await (await admin.get(`/listings/${demoL._id}`)).text()).includes("Mark as a demo listing"));
+    assert.ok((await (await admin.get(`/listings/${realL._id}`)).text()).includes("Real property"));
+    const now = await svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(355), guests: 1 });
+    assert.equal(now.status, "pending_payment");
+    assert.ok((await (await admin.get("/admin/payments")).text()).includes("LIVE: real money"), "admin sees that real money is on");
+    payments.LIVE = false;
+  });
+});

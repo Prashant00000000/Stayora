@@ -324,4 +324,14 @@ async function applyDemoGalleries(Listing) {
     return n;
 }
 
-module.exports = { GALLERIES, applyDemoGalleries, galleryFor, PHOTO };
+// Seed (sample) listings have Unsplash photos; listings from real hosts have uploaded photos (Cloudinary / uploads).
+// Only listings never checked before (no demo value) are marked, so an admin's choice is kept.
+async function markDemoListings(Listing) {
+    const unsplash = /^https:\/\/images\.unsplash\.com\//;
+    const r = await Listing.collection.updateMany(
+        { demo: { $exists: false }, $or: [{ image: unsplash }, { "image.url": unsplash }, { "images.0.url": unsplash }] },
+        { $set: { demo: true } });
+    return r.modifiedCount;
+}
+
+module.exports = { GALLERIES, applyDemoGalleries, markDemoListings, galleryFor, PHOTO };

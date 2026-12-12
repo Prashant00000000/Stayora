@@ -250,7 +250,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             refunds: (refundedSum[0] && refundedSum[0].n) || 0, refundedSum: (refundedSum[0] && refundedSum[0].sum) || 0, refundsFailed
         };
         res.render("admin/payments.ejs", { pageTitle: "Payments", q, items, found, pages: Math.max(1, Math.ceil(found / PER)), stats, count, hooksFailed,
-            LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, gateway: { mode: payments.MODE, test: payments.TEST, liveRefused: payments.LIVE_KEY_REFUSED, webhook: !!process.env.RAZORPAY_WEBHOOK_SECRET } });
+            LABEL: Payment.STATUS_LABEL, TONE: Payment.STATUS_TONE, gateway: { mode: payments.MODE, test: payments.TEST, live: payments.LIVE, liveRefused: payments.LIVE_KEY_REFUSED, webhook: !!process.env.RAZORPAY_WEBHOOK_SECRET } });
     }));
 
     // Refund one payment (test mode). What happens depends on the payment, never on what the form says:
@@ -288,6 +288,17 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
 
     router.post("/admin/listings/:id/approve", wrapAsync((req, res) => decide(req, res, true)));
     router.post("/admin/listings/:id/reject", wrapAsync((req, res) => decide(req, res, false)));
+
+    // Mark a listing as a sample (demo) or a real property. Demo listings can't be booked when real payments are on.
+    router.post("/admin/listings/:id/demo", wrapAsync(async (req, res) => {
+        idOr404(req.params.id, "Listing");
+        const demo = req.body.demo === "yes";
+        const r = await Listing.updateOne({ _id: req.params.id }, { $set: { demo } });
+        if (!r.matchedCount) throw new Expresserror("Listing not found", 404);
+        clearCache();
+        setFlash(req, "success", demo ? "Marked as a demo listing. It can't be booked while real payments are on." : "Marked as a real property. It can be booked.");
+        res.redirect(`/listings/${req.params.id}#demo`);
+    }));
 
     router.post("/admin/listings/:id/unhide", wrapAsync(async (req, res) => {
         idOr404(req.params.id, "Listing");
