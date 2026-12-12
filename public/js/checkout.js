@@ -66,7 +66,15 @@
     var show = function (m) { err.hidden = !m; err.textContent = m || ""; };
     var label = rz.innerHTML;
     var reset = function () { rz.disabled = false; rz.innerHTML = label; };
-    rz.addEventListener("click", function () {
+    // Razorpay shows the chosen method first (its "config.display" blocks); the other methods stay below it
+    var NAMES = { upi: "UPI", card: "Cards", netbanking: "Netbanking", wallet: "Wallets" };
+    var displayFor = function (m) {
+      if (!NAMES[m]) return undefined;
+      return { display: { blocks: { chosen: { name: "Pay with " + NAMES[m], instruments: [{ method: m }] } }, sequence: ["block.chosen"], preferences: { show_default_blocks: true } } };
+    };
+    var chosen = null;
+    var open = function () {
+      if (rz.disabled) return;
       show("");
       rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Opening secure checkout…';
       var opts = {
@@ -82,6 +90,8 @@
         },
         modal: { ondismiss: function () { if (rz.innerHTML.indexOf("Confirming") < 0) { reset(); if (!err.textContent) show("Payment cancelled. No money was taken. You can try again while your dates are held."); } } }
       };
+      var cfg = displayFor(chosen);
+      if (cfg) opts.config = cfg;
       try {
         var inst = new window.Razorpay(opts);
         // The bank said no. The guest can try again in the same window; the server is told by Razorpay's webhook.
@@ -89,9 +99,20 @@
         inst.open();
         rz.innerHTML = label;
       } catch (e) { show("The payment window could not open. Please check your connection and try again."); reset(); }
+    };
+    rz.addEventListener("click", open);
+    // Method tiles: pick one and the Razorpay window opens on it
+    document.querySelectorAll(".pm-m[data-method]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        chosen = b.dataset.method;
+        document.querySelectorAll(".pm-m[data-method]").forEach(function (x) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        open();
+      });
     });
   } else if (rz) {
     // Razorpay's script did not load (offline or blocked by an extension)
-    rz.addEventListener("click", function () { var e = $("ckRzpErr"); e.hidden = false; e.textContent = "The secure payment window could not load. Check your internet connection or turn off ad blockers for this page, then reload."; });
+    var noScript = function () { var e = $("ckRzpErr"); e.hidden = false; e.textContent = "The secure payment window could not load. Check your internet connection or turn off ad blockers for this page, then reload."; };
+    rz.addEventListener("click", noScript);
+    document.querySelectorAll(".pm-m[data-method]").forEach(function (b) { b.addEventListener("click", noScript); });
   }
 })();

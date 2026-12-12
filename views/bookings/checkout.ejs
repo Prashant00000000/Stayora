@@ -72,12 +72,12 @@
           <p>No real money is charged. In the Razorpay window use its official test details: UPI ID <b>success@razorpay</b> for a successful payment or <b>failure@razorpay</b> for a failed one. For cards, netbanking and wallets, follow the test screens Razorpay shows, or the <a href="https://razorpay.com/docs/payments/payments/test-card-details/" target="_blank" rel="noopener noreferrer">Razorpay test card list</a>. Never enter a real card, UPI PIN or OTP here.</p></div></div>
         <% } %>
         <h3>Pay securely</h3>
-        <p class="ap-mute">Razorpay opens in a secure window and shows the methods enabled on Stayora's account. Usually:</p>
-        <div class="pm-grid" aria-label="Payment methods">
-          <div class="pm-m"><i class="fa-solid fa-mobile-screen-button"></i><div><strong>UPI</strong><span>Google Pay, PhonePe, Paytm, BHIM or any UPI app, by UPI ID or QR code</span></div></div>
-          <div class="pm-m"><i class="fa-regular fa-credit-card"></i><div><strong>Cards</strong><span>Debit and credit cards: Visa, Mastercard, RuPay and more</span></div></div>
-          <div class="pm-m"><i class="fa-solid fa-building-columns"></i><div><strong>Netbanking</strong><span>SBI, HDFC, ICICI, Axis, Kotak and other banks</span></div></div>
-          <div class="pm-m"><i class="fa-solid fa-wallet"></i><div><strong>Wallets</strong><span>Only the wallets Razorpay lists for this account</span></div></div>
+        <p class="ap-mute">Choose how you want to pay. Razorpay opens in a secure window on that method, and you can still switch to another one there.</p>
+        <div class="pm-grid" role="group" aria-label="Payment methods">
+          <button type="button" class="pm-m" data-method="upi" aria-pressed="false"><i class="fa-solid fa-mobile-screen-button"></i><div><strong>UPI</strong><span>Google Pay, PhonePe, Paytm, BHIM or any UPI app, by UPI ID or QR code</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+          <button type="button" class="pm-m" data-method="card" aria-pressed="false"><i class="fa-regular fa-credit-card"></i><div><strong>Cards</strong><span>Debit and credit cards: Visa, Mastercard, RuPay and more</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+          <button type="button" class="pm-m" data-method="netbanking" aria-pressed="false"><i class="fa-solid fa-building-columns"></i><div><strong>Netbanking</strong><span>SBI, HDFC, ICICI, Axis, Kotak and other banks</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+          <button type="button" class="pm-m" data-method="wallet" aria-pressed="false"><i class="fa-solid fa-wallet"></i><div><strong>Wallets</strong><span>Only the wallets Razorpay lists for this account</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
         </div>
         <button type="button" class="sx-btn ck-submit" id="ckRzp" data-key="<%= order.keyId %>" data-order="<%= order.id %>" data-amount="<%= order.amountPaise %>"
                 data-name="<%= (currentUser && (currentUser.name || currentUser.username)) || '' %>" data-email="<%= (currentUser && currentUser.email) || '' %>"
