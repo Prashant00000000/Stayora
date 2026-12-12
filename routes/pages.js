@@ -16,9 +16,10 @@ const GST_TEXT = `GST depends on the nightly price: none below ${inr(R.GST_EXEMP
 const REVIEWS_OPEN = process.env.REVIEW_POLICY === "open";
 const router = express.Router();
 
-const SUPPORT_EMAIL = "support@stayora.example";   // <-- apna asli email yahan daalo
+// Public support email: set STAYORA_SUPPORT_EMAIL in the server settings (Vercel). Without it the pages point to the
+// contact form instead of showing a made-up address.
+const SUPPORT_EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(String(process.env.STAYORA_SUPPORT_EMAIL || "").trim()) ? String(process.env.STAYORA_SUPPORT_EMAIL).trim() : "";
 const UPDATED = "9 December 2026";
-const DEMO_NOTE = "Stayora is a learning project built to practise full-stack development. This page explains how the app works and is not a legal contract.";
 
 // express-rate-limit install hai to use karo (contact form par spam rokne ke liye)
 let rateLimit = null;
@@ -143,7 +144,8 @@ const PAGES = {
     sub: "Send us a message. We usually reply within 2 working days.",
     blocks: [
       { type: "cards", items: [
-        { icon: "fa-headset", h: "General support", p: SUPPORT_EMAIL, href: "mailto:" + SUPPORT_EMAIL },
+        SUPPORT_EMAIL ? { icon: "fa-headset", h: "General support", p: SUPPORT_EMAIL, href: "mailto:" + SUPPORT_EMAIL }
+          : { icon: "fa-headset", h: "General support", p: "Use the form below. We usually reply within 2 working days.", href: "#pgContact" },
         { icon: "fa-house", h: "Hosting help", p: "Learn how to list your place.", href: "/hosting" },
         { icon: "fa-circle-question", h: "Quick answers", p: "Browse the Help Center.", href: "/help" }
       ]},
@@ -236,7 +238,7 @@ const PAGES = {
       ]},
       { type: "heading", h: "Open roles" },
       { type: "empty", icon: "fa-inbox", h: "No open positions right now", p: "We are not hiring at the moment, but we like meeting curious people." },
-      { type: "cta", text: "Tell us what you build", label: "Email us", href: "mailto:" + SUPPORT_EMAIL + "?subject=Careers" }
+      { type: "cta", text: "Tell us what you build", label: SUPPORT_EMAIL ? "Email us" : "Contact us", href: SUPPORT_EMAIL ? "mailto:" + SUPPORT_EMAIL + "?subject=Careers" : "/contact" }
     ]
   },
 
@@ -260,7 +262,7 @@ const PAGES = {
   privacy: {
     title: "Privacy Policy", icon: "fa-user-shield", eyebrow: "Legal", toc: true,
     sub: "What we collect, why we collect it, and how we look after it.",
-    updated: UPDATED, note: DEMO_NOTE,
+    updated: UPDATED,
     blocks: [
       { type: "section", h: "What we collect", list: [
         "Account details: your username, email address, optional display name and a hashed password.",
@@ -340,7 +342,7 @@ const PAGES = {
   terms: {
     title: "Terms of Service", icon: "fa-file-contract", eyebrow: "Legal", toc: true,
     sub: "The simple rules for using Stayora.",
-    updated: UPDATED, note: DEMO_NOTE,
+    updated: UPDATED,
     blocks: [
       { type: "section", h: "Your account", list: [
         "Give accurate details and keep your password private.",

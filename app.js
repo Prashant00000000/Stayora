@@ -197,6 +197,8 @@ app.locals.LANGS = i18n.LANGS;
 app.locals.unreadMessages = 0;
 app.locals.supportUnread = 0;
 // WhatsApp support button: sirf tab dikhe jab SUPPORT_WHATSAPP (sirf digits, jaise 919876543210) set ho
+// Name in the footer: the business name from KYC/GST (STAYORA_LEGAL_NAME, also printed on invoices)
+app.locals.LEGAL_NAME = String(process.env.STAYORA_LEGAL_NAME || "").trim().slice(0, 120) || "Stayora";
 app.locals.SUPPORT_WHATSAPP = String(process.env.SUPPORT_WHATSAPP || "").replace(/\D/g, "").slice(0, 15) || null;
 app.locals.asset = require("./utils/assets.js").assetHelper(path.join(__dirname, "public"));   // /css/x.css?v=<hash>
 app.locals.HOST_DUTIES = require("./utils/duties.js").HOST_DUTIES;

@@ -653,6 +653,48 @@ describe("booking widget, JSON errors, help pages", () => {
     assert.ok((await (await guest.get("/terms")).text()).includes("Bookings and payments"));
   });
 
+  it("legal pages don't call the site a learning project; footer name and support email come from settings", async () => {
+    for (const p of ["/terms", "/privacy", "/refund-policy", "/contact"]) {
+      const html = await (await fetch(base + p)).text();
+      assert.ok(!/learning project|not a legal contract|Private Limited|stayora\.example/i.test(html), p + " has no demo wording");
+      assert.ok(html.includes("&copy; 2026 Stayora<"), p + " footer uses the default name");
+    }
+    const contact = await (await fetch(base + "/contact")).text();
+    assert.ok(contact.includes("Use the form below"), "no made-up email: the contact form is offered instead");
+    // With the settings, the real email is shown (checked in a fresh process: the setting is read at start-up)
+    const { execFileSync } = require("child_process");
+    const probe = "const ejs=require('ejs'),path=require('path');const r=require('./routes/pages.js');" +
+      "const layer=r.stack.find(l=>l.route&&l.route.path==='/contact');const res={status(){return this},render(v,o){console.log(JSON.stringify(o.page.blocks[0].items[0]))}};layer.route.stack[0].handle({},res)";
+    const card = JSON.parse(execFileSync(process.execPath, ["-e", probe], { env: { ...process.env, STAYORA_SUPPORT_EMAIL: "help@example.com" } }).toString().trim().split("\n").at(-1));
+    assert.equal(card.href, "mailto:help@example.com");
+    const bad = JSON.parse(execFileSync(process.execPath, ["-e", probe], { env: { ...process.env, STAYORA_SUPPORT_EMAIL: "not an email" } }).toString().trim().split("\n").at(-1));
+    assert.equal(bad.href, "#pgContact", "a broken setting falls back to the form");
+  });
+
+  it("PDF tickets and invoices only carry a test notice for test payments", async () => {
+    const { buildSlip, buildInvoice } = require("../utils/pdf.js");
+    const zlib = require("zlib");
+    const textOf = (buf) => {   // pdfkit compresses page streams: inflate each one and join the text
+      const s = buf.toString("latin1"); let out = "", i = 0;
+      while ((i = s.indexOf(">>\nstream\n", i)) !== -1) {
+        const start = i + 10, e = s.indexOf("\nendstream", start);
+        if (e === -1) break;
+        try { out += zlib.inflateSync(Buffer.from(s.slice(start, e), "latin1")).toString("latin1"); } catch (x) { }
+        i = e + 10;
+      }
+      // Text is written as [<hex> kerning <hex> ...] TJ: join the hex pieces of each line back into words
+      return (out.match(/\[[^\]]*\] TJ/g) || []).map(tj => (tj.match(/<([0-9a-f]+)>/gi) || []).map(h => Buffer.from(h.slice(1, -1), "hex").toString("latin1")).join("")).join("\n");
+    };
+    const b = { code: "STY-PDF001", checkIn: new Date(), checkOut: new Date(Date.now() + 86400000), nights: 1, guests: 1, subtotal: 1000, tax: 50, serviceFee: 80, total: 1130, taxRate: 0.05,
+      status: "confirmed", paymentStatus: "paid", guestName: "Test Guest", snapshot: { title: "Room", location: "Pune", country: "India" }, createdAt: new Date() };
+    for (const build of [buildSlip, buildInvoice]) {
+      const test = textOf(await build(b, { test: true, method: "card", amount: 1130 }, { baseUrl: "http://x" }));
+      const real = textOf(await build(b, { test: false, method: "card", amount: 1130 }, { baseUrl: "http://x" }));
+      assert.ok(/Test mode/.test(test), build.name + ": test payment is marked");
+      assert.ok(!/Test mode|learning project/.test(real), build.name + ": real payment has no test notice");
+    }
+  });
+
   it("the cancellation and refund policy is public, uses the real refund rules and is linked from every page", async () => {
     const anon = await fetch(base + "/refund-policy", { redirect: "manual" });
     assert.equal(anon.status, 200, "no login needed (payment providers check it)");
