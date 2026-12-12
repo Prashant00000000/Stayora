@@ -119,7 +119,7 @@ function adminFilter(src, extra = {}) {
     return f;
 }
 
-module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash, makeLimiter, safePath }) {
+module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter, safePath }) {
     const router = express.Router();
     const createLimiter = makeLimiter(10, 60 * 60 * 1000);     // ek ghante mein 10 naye ticket / IP (college/office Wi-Fi share one IP; each user also has MAX_OPEN_PER_USER)
     const replyLimiter = makeLimiter(30, 10 * 60 * 1000);
@@ -382,7 +382,8 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     });
 
     // ---------------- Admin ----------------
-    const admin = [isLoggedIn, requireAdmin];
+    const admin = [isLoggedIn, requireAdmin, requirePermission("support.handle")];
+    const annAdmin = [isLoggedIn, requireAdmin, requirePermission("announcements.manage")];
 
     router.get("/admin/support", ...admin, wrapAsync(async (req, res) => {
         await sla.sweep().catch(e => console.error("[support sweep]", e.message));
@@ -532,6 +533,9 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const c = b.cancel;
         if (req.body && req.body.action === "retry") {
             if (c.refundStatus !== "failed" || !(c.refundAmount > 0) || !b.payment) { setFlash(req, "error", "Only a failed refund can be retried."); return res.redirect(back); }
+            // Sending money needs the refunds permission; a large one goes through approval on Admin > Payments
+            if (!require("../utils/roles.js").can(req.user, "refunds.issue")) { setFlash(req, "error", "Your admin role can't send refunds. Ask a finance admin to retry it from Admin > Payments."); return res.redirect(back); }
+            if (require("../services/refundGuard.js").needsApproval(c.refundAmount)) { setFlash(req, "error", "This refund is large, so it needs a second admin's approval. Request it from Admin > Payments."); return res.redirect(back); }
             const upd = await refunds.start(b._id, { amount: c.refundAmount, paymentId: b.payment, full: c.refundAmount >= b.total });
             const st = upd && upd.cancel ? refunds.LABELS[upd.cancel.refundStatus] : "unchanged";
             await SupportTicket.updateOne({ _id: t._id }, { $push: { notes: { author: req.user._id, authorName: req.user.username, body: `Retried the refund: ${st}.`, at: new Date() } } });
@@ -616,7 +620,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     }));
 
     // ---------- Announcements (sabko ek saath, har page ke upar) ----------
-    router.post("/admin/announcements", ...admin, wrapAsync(async (req, res) => {
+    router.post("/admin/announcements", ...annAdmin, wrapAsync(async (req, res) => {
         const { error, value } = parse(annSchema, req.body);
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/admin#announcements"); }
         await Announcement.create({
@@ -628,7 +632,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         res.redirect("/admin#announcements");
     }));
 
-    router.post("/admin/announcements/:id/toggle", ...admin, wrapAsync(async (req, res) => {
+    router.post("/admin/announcements/:id/toggle", ...annAdmin, wrapAsync(async (req, res) => {
         if (!mongoose.isValidObjectId(req.params.id)) throw new Expresserror("Announcement not found", 404);
         const a = await Announcement.findById(req.params.id);
         if (!a) throw new Expresserror("Announcement not found", 404);

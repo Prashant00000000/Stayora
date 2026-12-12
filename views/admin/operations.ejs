@@ -1,0 +1,93 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const rs = (n) => '₹' + (Number(n) || 0).toLocaleString('en-IN');
+  const tone = { info: 'done', warning: 'warn', error: 'bad', critical: 'bad' };
+  const qs = (o) => new URLSearchParams(Object.assign({}, { area: f.area, level: f.level }, o)).toString();
+%>
+<div class="ap">
+  <div class="sx-pagehead ad-head">
+    <div><h1>Operations</h1><p>Errors, scheduled jobs, and payments or refunds that need a person. Nothing on this page moves money by itself.</p></div>
+    <% if (can('reconcile.run')) { %>
+      <form method="POST" action="/admin/operations/reconcile" data-busy="Checking…">
+        <button class="sx-btn" type="submit"><i class="fa-solid fa-rotate"></i> Run reconciliation now</button>
+      </form>
+    <% } %>
+  </div>
+
+  <div class="hd-stats">
+    <% ['critical', 'error', 'warning', 'info'].forEach(l => { %>
+      <a class="hd-stat<%= (l === 'critical' || l === 'error') && last24[l] ? ' hd-stat-bad' : '' %>" href="/admin/operations?<%= qs({ level: l }) %>"><span><%= l[0].toUpperCase() + l.slice(1) %></span><b><%= last24[l] || 0 %></b><small>last 24 hours</small></a>
+    <% }) %>
+  </div>
+
+  <section class="ap-card" id="open">
+    <h3><i class="fa-solid fa-scale-balanced"></i> Needs a person</h3>
+    <p class="ap-mute">Reconciliation asks Razorpay (read-only) about payments and refunds whose result never reached us. What it can't settle safely stays here. It never charges, captures or refunds by itself.</p>
+    <% if (!open.payments.length && !open.refunds.length && !open.duplicates.length) { %><p class="ap-mute">Nothing needs you right now.</p><% } %>
+    <ul class="list-unstyled">
+      <% open.payments.forEach(p => { %>
+        <li class="mb-3">
+          <span class="chip bad">Payment mismatch</span> <b><%= rs(p.amount) %></b> · order <span class="pm-id"><%= p.providerOrderId %></span>
+          <br><small class="ap-mute"><%= p.recon && p.recon.note %></small>
+          <% if (can('reconcile.run')) { %>
+            <form method="POST" action="/admin/operations/payments/<%= p._id %>/resolve" class="d-flex gap-2 mt-1">
+              <input type="text" name="note" required minlength="5" maxlength="250" placeholder="What you checked and decided" class="form-control form-control-sm">
+              <button class="sx-btn sx-btn-ghost" type="submit">Mark resolved</button>
+            </form>
+          <% } %>
+        </li>
+      <% }) %>
+      <% open.refunds.forEach(b => { %>
+        <li class="mb-3">
+          <span class="chip bad">Refund <%= b.cancel.refundStatus %></span> <b><%= rs(b.cancel.refundAmount) %></b> · <%= b.code %> · <%= b.guestName %>
+          <br><small class="ap-mute"><%= b.cancel.refundError || 'Waiting too long at the bank.' %></small>
+          <% if (can('payments.view')) { %><br><a href="/admin/payments?q=<%= encodeURIComponent(b.code) %>">Open in Payments</a><% } %>
+        </li>
+      <% }) %>
+      <% open.duplicates.forEach(p => { %>
+        <li class="mb-3">
+          <span class="chip bad">Duplicate not refunded</span> <b><%= rs(p.amount) %></b> · <span class="pm-id"><%= p.providerPaymentId %></span>
+          <br><small class="ap-mute"><%= p.failureReason %></small>
+          <% if (can('payments.view')) { %><br><a href="/admin/payments?q=<%= encodeURIComponent(p.providerPaymentId || '') %>">Open in Payments</a><% } %>
+        </li>
+      <% }) %>
+    </ul>
+  </section>
+
+  <section class="ap-card">
+    <h3><i class="fa-solid fa-clock"></i> Scheduled jobs</h3>
+    <p>Background jobs (email retries): <span class="chip warn">queued <%= jobStats.queued || 0 %></span> <span class="chip warn">running <%= jobStats.running || 0 %></span> <span class="chip ok">done <%= jobStats.done || 0 %></span> <span class="chip <%= jobStats.dead ? 'bad' : 'done' %>">gave up <%= jobStats.dead || 0 %></span></p>
+    <% if (!runs.length) { %><p class="ap-mute">No job has run yet. Set CRON_SECRET and a scheduler (see STAYORA_DEPLOYMENT_CHECKLIST.md).</p><% } %>
+    <ul class="list-unstyled">
+      <% runs.forEach(r => { %>
+        <li><b><%= r._id %></b> · last started <%= r.lastStartedAt ? fmtDateTime(r.lastStartedAt) : '—' %> · finished <%= r.lastFinishedAt ? fmtDateTime(r.lastFinishedAt) : '—' %><% if (r.until && new Date(r.until) > new Date()) { %> <span class="chip warn">running</span><% } %></li>
+      <% }) %>
+    </ul>
+  </section>
+
+  <section class="ap-card">
+    <h3><i class="fa-solid fa-gear"></i> Monitoring setup</h3>
+    <p class="ap-mute">Shows only whether each setting is present, never its value.</p>
+    <ul class="list-unstyled">
+      <% config.forEach(([name, ok, note]) => { %>
+        <li class="mb-2"><span class="chip <%= ok ? 'ok' : 'done' %>"><%= ok ? 'on' : 'not set' %></span> <b><%= name %></b><br><small class="ap-mute"><%= note %></small></li>
+      <% }) %>
+    </ul>
+  </section>
+
+  <section class="ap-card" id="events">
+    <h3><i class="fa-solid fa-list"></i> Recent events</h3>
+    <form method="GET" action="/admin/operations" class="ap-inline d-flex gap-2 mb-2">
+      <select name="area" class="form-select form-select-sm"><option value="">All areas</option><% AREAS.forEach(a => { %><option value="<%= a %>" <%= f.area === a ? 'selected' : '' %>><%= a %></option><% }) %></select>
+      <select name="level" class="form-select form-select-sm"><option value="">All levels</option><% LEVELS.forEach(l => { %><option value="<%= l %>" <%= f.level === l ? 'selected' : '' %>><%= l %></option><% }) %></select>
+      <button class="sx-btn sx-btn-ghost" type="submit">Filter</button>
+    </form>
+    <% if (!events.length) { %><p class="ap-mute">No events.</p><% } %>
+    <ul class="list-unstyled">
+      <% events.forEach(e => { %>
+        <li class="mb-2"><span class="chip <%= tone[e.level] || 'done' %>"><%= e.level %></span> <span class="chip done"><%= e.area %></span> <%= e.message %>
+          <br><small class="ap-mute"><%= fmtDateTime(e.at) %><% if (e.requestId) { %> · ref <code><%= e.requestId %></code><% } %><% if (e.meta && e.meta.path) { %> · <%= e.meta.method || '' %> <%= e.meta.path %><% } %></small></li>
+      <% }) %>
+    </ul>
+  </section>
+</div>

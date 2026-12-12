@@ -18,7 +18,7 @@
     <a class="sa-btn" href="/profile#recovery">I've saved them</a>
   </div>
 </div>
-<script>
+<script nonce="<%= cspNonce %>">
 (function () {
   var text = Array.prototype.map.call(document.querySelectorAll("#rcCodes code"), function (c) { return c.textContent; }).join("\n");
   var head = "Stayora recovery codes (each works once)\n\n";

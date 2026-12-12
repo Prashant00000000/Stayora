@@ -42,7 +42,7 @@
             <div class="lf-ex<%= i === 0 ? ' cover' : '' %>">
               <input type="hidden" name="imageOrder[]" value="<%= p.url %>">
               <div class="lf-ex-media">
-                <img src="<%= _sz(p.url) %>" alt="Photo <%= i + 1 %>" loading="lazy" onerror="this.style.visibility='hidden'">
+                <img src="<%= _sz(p.url) %>" alt="Photo <%= i + 1 %>" loading="lazy" data-img-fallback="invisible">
                 <span class="lf-ex-cover">Cover</span>
                 <label class="lf-ex-x"><input type="checkbox" name="removeImages[]" value="<%= p.url %>"> <i class="fa-solid fa-trash-can"></i> Remove</label>
                 <button type="button" class="lf-move" aria-label="Move photo <%= i + 1 %> left"><i class="fa-solid fa-arrow-left"></i></button>

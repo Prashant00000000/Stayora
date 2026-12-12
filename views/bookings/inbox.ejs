@@ -7,7 +7,7 @@
   <div class="ib-list">
     <% rows.forEach(r => { const snap = r.b.snapshot || {}; %>
       <a class="ib-row<%= r.unread ? ' unread' : '' %>" href="/bookings/<%= r.b._id %>#chat">
-        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><% } else { %><span class="ib-ph"><i class="fa-solid fa-house"></i></span><% } %>
+        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" data-img-fallback="invisible"><% } else { %><span class="ib-ph"><i class="fa-solid fa-house"></i></span><% } %>
         <span class="ib-main">
           <b><%= r.withName %> <small>· <%= r.asGuest ? 'host' : 'guest' %> · <%= snap.title %></small></b>
           <span class="ib-last"><%= r.mine ? 'You: ' : '' %><%= String(r.last.body).slice(0, 140) %></span>

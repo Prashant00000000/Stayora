@@ -18,7 +18,7 @@
     <a class="lc-track" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true" draggable="false">
       <% if (!_ph.length) { %><span class="lc-slide lc-none"><i class="fa-solid fa-house"></i></span><% } %>
       <% _ph.forEach((p, i) => { const _set = _ss(p.url); %>
-        <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="lazy" decoding="async" draggable="false" onerror="this.classList.add('lc-broken')"></span>
+        <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="lazy" decoding="async" draggable="false" data-img-fallback="class:lc-broken"></span>
       <% }) %>
     </a>
     <% if (_ph.length > 1) { %>

@@ -18,8 +18,9 @@
     <p class="pg-sub"><%= msg %></p>
     <div class="pg-actions">
       <a class="pg-btn" href="/listings">Browse listings</a>
-      <button type="button" class="pg-btn-ghost" onclick="history.length > 1 ? history.back() : location.assign('/listings')">Go back</button>
+      <button type="button" class="pg-btn-ghost" data-go-back="/listings">Go back</button>
       <a class="pg-btn-ghost" href="/help">Help Center</a>
     </div>
+    <% if (code >= 500 && _e.requestId) { %><p class="pg-sub small">Reference: <code><%= _e.requestId %></code> (quote this if you contact support)</p><% } %>
   </header>
 </div>
