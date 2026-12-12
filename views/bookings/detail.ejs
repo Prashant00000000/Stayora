@@ -59,7 +59,8 @@
         <% if (stage === 'cancelled' && b.cancel) { %>
           <div class="ap-note ap-note-warn"><i class="fa-solid fa-ban"></i><div><strong>Cancelled on <%= fmtDateTime(b.cancel.at) %></strong>
             <p>By <%= b.cancel.byRole %>.<% if (b.cancel.reason) { %> Reason: <%= b.cancel.reason %>.<% } %>
-            <% if (b.cancel.refundAmount) { %> Refund: <b><%= inr(b.cancel.refundAmount) %></b> (<%= b.cancel.refundPercent %>%) <%= b.cancel.refundStatus === 'processed' ? 'processed. It reaches your account in 5 to 7 working days.' : b.cancel.refundStatus === 'failed' ? 'is pending. Our team will complete it soon.' : '' %><% } else { %> No refund applies.<% } %></p></div></div>
+            <% if (b.cancel.refundAmount) { %> Refund: <b><%= inr(b.cancel.refundAmount) %></b> (<%= b.cancel.refundPercent %>%)<% if (typeof refundInfo !== 'undefined' && refundInfo) { %> · <span class="chip <%= refundInfo.tone %>"><%= refundInfo.label %></span> <%= refundInfo.next %><% if (refundInfo.test) { %> <%= refundInfo.timeline %><% } %><% } %><% } else { %> No refund applies.<% } %></p>
+            <% if (b.cancel.refundAmount && role === 'guest') { %><p><a href="/refunds#b-<%= b._id %>">Track your refund</a></p><% } %></div></div>
         <% } %>
       </section>
 
@@ -120,9 +121,9 @@
 
       <section class="ap-card">
         <h3>Need help with this booking?</h3>
-        <p class="ap-mute">Payment, refund or any other problem: write to Stayora support. We reply on the site and by email.</p>
+        <p class="ap-mute">Payment, refund, check-in or any other problem: we already know this booking's details, so you won't have to type them.</p>
+        <a class="sx-btn sx-btn-ghost" href="/support/new?booking=<%= b._id %>"><i class="fa-regular fa-life-ring"></i> Get help with this booking</a>
         <a class="sx-btn sx-btn-ghost" href="/support#assistant"><i class="fa-regular fa-comment-dots"></i> Get an instant answer</a>
-        <a class="sx-btn sx-btn-ghost" href="/support/new?booking=<%= b._id %>"><i class="fa-regular fa-life-ring"></i> Contact support</a>
       </section>
 
       <% if (cancellable) { %>
@@ -141,6 +142,8 @@
 <dialog class="sy-dialog" id="bdDialog">
   <h4>Cancel this booking?</h4>
   <p><%= refundNow ? refundNow.label : '' %><% if (refundNow && refundNow.amount) { %>: <b><%= inr(refundNow.amount) %></b> will be refunded<% } %>. This can't be undone.</p>
+  <% if (refundNow && refundNow.amount) { %><p class="ap-mute">The refund goes back to the way you paid. You can follow every step on your Refunds page.</p><% } %>
+  <p class="ap-mute"><a href="/support/new?booking=<%= b._id %>&category=cancellation">Problem cancelling? Get help</a></p>
   <form method="POST" action="/bookings/<%= b._id %>/cancel">
     <label class="ap-form" style="display:block;margin-bottom:14px">Reason (optional)<input type="text" name="reason" maxlength="300" placeholder="Change of plans"></label>
     <div class="sy-row">

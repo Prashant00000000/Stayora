@@ -40,6 +40,13 @@ function whenText(d, now = new Date()) {
     return `${day} around ${time}`;
 }
 
+// Is the support team working right now (inside SUPPORT_HOURS, IST)?
+function isOpenNow(now = new Date()) {
+    const { open, close } = hours();
+    const h = new Date(now.getTime() + IST_MS).getUTCHours();
+    return h >= open && h < close;
+}
+
 const waiting = () => SupportTicket.countDocuments({ category: "callback", status: "open" });
 
 async function positionOf(t) {
@@ -47,4 +54,4 @@ async function positionOf(t) {
     return 1 + await SupportTicket.countDocuments({ category: "callback", status: "open", _id: { $lt: t._id } });
 }
 
-module.exports = { estimate, whenText, waiting, positionOf, hoursText, BUSY_AT };
+module.exports = { estimate, whenText, waiting, positionOf, hoursText, isOpenNow, BUSY_AT };

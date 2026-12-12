@@ -548,8 +548,12 @@ describe("help & support, bulk reply, announcements", () => {
     const one = await SupportTicket.findOne({ userName: "bulk7" });
     assert.equal(one.messages.at(-1).bulk, true);
     // selected ids only + resolve
+    // Solving needs a written resolution, not just a click
     await admin.post("/admin/support/bulk", { scope: "selected", ids: String(one._id), action: "resolve" });
-    assert.equal((await SupportTicket.findById(one._id)).status, "resolved");
+    assert.equal((await SupportTicket.findById(one._id)).status, "answered", "no resolution, nothing solved");
+    await admin.post("/admin/support/bulk", { scope: "selected", ids: String(one._id), action: "resolve", body: "Payments were fixed at 3 PM; please book again." });
+    const solved = await SupportTicket.findById(one._id);
+    assert.equal(solved.status, "resolved"); assert.match(solved.resolution, /Payments were fixed/);
     assert.equal(await SupportTicket.countDocuments({ category: "booking", status: "resolved" }), 1);
   });
 
@@ -748,7 +752,7 @@ describe("call alerts, queue, busy mode, call outcomes", () => {
     let r = await admin.post(`/admin/support/${first._id}/called`, { outcome: "no_answer" });
     assert.equal(loc(r), `/admin/support/${second._id}`, "jumps to the next person in line");
     let t = await SupportTicket.findById(first._id);
-    assert.equal(t.status, "answered"); assert.equal(t.unreadUser, true); assert.match(t.messages.at(-1).body, /couldn't reach you/);
+    assert.equal(t.status, "waiting_user"); assert.equal(t.unreadUser, true); assert.match(t.messages.at(-1).body, /couldn't reach you/);
     r = await admin.post(`/admin/support/${second._id}/called`, { outcome: "reached", note: "Explained the refund timeline." });
     t = await SupportTicket.findById(second._id);
     assert.equal(t.status, "resolved"); assert.match(t.messages.at(-1).body, /We called you on .*Explained the refund timeline/s);
@@ -1079,5 +1083,235 @@ describe("new listings need admin approval", () => {
     const old = await Listing.create({ title: "Old Seed Cabin", description: "Listed before approvals", price: 900, location: "Ooty", country: "India" });
     assert.equal(old.approval, undefined);
     assert.equal((await nobody.get(`/listings/${old._id}`)).status, 200);
+  });
+});
+
+describe("customer care: refunds, notifications, support workflow", () => {
+  const SupportTicket = require("../Models/supportTicket.js");
+  const Notification = require("../Models/notification.js");
+  const payments = require("../services/payments.js");
+  const refunds = require("../services/refunds.js");
+  const sla = require("../services/supportSla.js");
+  const { notify } = require("../services/notify.js");
+  const crypto = require("crypto");
+  const real = { refund: payments.refund, fetchRefund: payments.fetchRefund };
+  after(() => { Object.assign(payments, real); delete process.env.RAZORPAY_WEBHOOK_SECRET; delete process.env.SUPPORT_HOURS; });
+  let n = 150;
+  // A paid booking far in the future (full refund if cancelled)
+  const paidBooking = async () => {
+    n += 7;
+    const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(n), checkOut: day(n + 2), guests: "1" });
+    assert.match(loc(r), /\/checkout$/, "booked");
+    const id = loc(r).split("/")[2];
+    assert.equal(loc(await payBooking(guest, id)), `/bookings/${id}?paid=1`);
+    return id;
+  };
+  const cancel = (id) => guest.post(`/bookings/${id}/cancel`, { reason: "Plans changed" });
+  const notes = (u, re) => Notification.countDocuments({ user: u._id, title: re });
+  const webhook = (event, entity) => {
+    const raw = JSON.stringify({ event, payload: { refund: { entity } } });
+    const sig = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET).update(raw).digest("hex");
+    return fetch(base + "/webhooks/razorpay", { method: "POST", headers: { "content-type": "application/json", "x-razorpay-signature": sig }, body: raw });
+  };
+
+  it("1. cancelling a refundable booking in test mode: simulated refund, clearly labelled, guest told once", async () => {
+    const id = await paidBooking();
+    const r = await cancel(id);
+    assert.equal(loc(r), `/bookings/${id}`);
+    const b = await Booking.findById(id);
+    assert.equal(b.cancel.refundStatus, "processed"); assert.equal(b.cancel.refundTest, true); assert.match(b.cancel.refundId, /^rfnd_sbx_/);
+    assert.equal(b.cancel.refundAmount, b.total);
+    const page = await (await guest.get("/refunds")).text();
+    assert.ok(page.includes(b.code) && page.includes("Test mode") && page.includes("No real money"), "refund page says it is simulated");
+    assert.ok(!page.includes("5 to 7 working days"), "no provider timeline for a test refund");
+    assert.equal(await notes(guestU, /^Test refund done$/), 1);
+    assert.equal(await notes(guestU, /^Booking cancelled$/), 1);
+    const mail = mailsTo("fguest@example.com", /Booking cancelled/).at(-1);
+    assert.ok(mail && /Test mode/.test(mail.text) && !/5 to 7/.test(mail.text), "cancel email doesn't promise a timeline");
+  });
+
+  it("2 + 14. gateway accepts the refund (initiated); the processed webhook arriving twice changes it once", async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_test";
+    payments.refund = async () => ({ id: "rfnd_LIVE1", status: "pending", test: false });
+    const id = await paidBooking();
+    await cancel(id);
+    let b = await Booking.findById(id);
+    assert.equal(b.cancel.refundStatus, "initiated"); assert.equal(b.cancel.refundId, "rfnd_LIVE1"); assert.ok(b.cancel.refundInitiatedAt);
+    assert.equal(mailsTo("fguest@example.com", /refund has been initiated/).length, 1);
+    const page = await (await guest.get("/refunds")).text();
+    assert.ok(page.includes("rfnd_LIVE1") && page.includes("Refund initiated") && page.includes("Razorpay says"));
+    // A bad signature is refused and changes nothing
+    const bad = await fetch(base + "/webhooks/razorpay", { method: "POST", headers: { "content-type": "application/json", "x-razorpay-signature": "nope" }, body: JSON.stringify({ event: "refund.processed", payload: { refund: { entity: { id: "rfnd_LIVE1", status: "processed" } } } }) });
+    assert.equal(bad.status, 400);
+    assert.equal((await Booking.findById(id)).cancel.refundStatus, "initiated");
+    const ent = { id: "rfnd_LIVE1", status: "processed", amount: b.total * 100, acquirer_data: { arn: "ARN123456" } };
+    assert.equal((await webhook("refund.processed", ent)).status, 200);
+    assert.equal((await webhook("refund.processed", ent)).status, 200);
+    b = await Booking.findById(id);
+    assert.equal(b.cancel.refundStatus, "processed"); assert.equal(b.cancel.refundArn, "ARN123456");
+    assert.equal(mailsTo("fguest@example.com", /refund has been processed/).length, 1, "one email for two webhooks");
+    assert.equal(await notes(guestU, /^Refund processed$/), 1);
+    // A late "created" webhook can't move it backwards
+    await webhook("refund.created", { id: "rfnd_LIVE1", status: "pending" });
+    assert.equal((await Booking.findById(id)).cancel.refundStatus, "processed");
+  });
+
+  it("3 + 5. a refund stuck with the bank is flagged; 'My refund hasn't arrived' asks the provider and shows the answer", async () => {
+    payments.refund = async () => ({ id: "rfnd_SLOW", status: "pending", test: false });
+    const id = await paidBooking();
+    await cancel(id);
+    await Booking.updateOne({ _id: id }, { $set: { "cancel.refundInitiatedAt": new Date(Date.now() - 12 * 86400000) } });
+    payments.fetchRefund = async () => ({ id: "rfnd_SLOW", status: "pending", test: false });
+    assert.equal(await refunds.sweepLate(), 1);
+    assert.equal((await Booking.findById(id)).cancel.refundStatus, "attention");
+    assert.equal(await notes(guestU, /checking your refund/), 1);
+    assert.ok((await (await guest.get("/refunds")).text()).includes("Raise a support request"), "delay: one click to support");
+    // Now the provider has processed it
+    payments.fetchRefund = async () => ({ id: "rfnd_SLOW", status: "processed", arn: "ARN999", test: false });
+    const r = await guest.post(`/refunds/${id}/check`, {});
+    assert.equal(loc(r), `/refunds?checked=${id}#b-${id}`);
+    const b = await Booking.findById(id);
+    assert.equal(b.cancel.refundStatus, "processed"); assert.equal(b.cancel.refundArn, "ARN999"); assert.ok(b.cancel.refundCheckedAt);
+    // Provider can't be reached: an honest message, status unchanged
+    await Booking.updateOne({ _id: id }, { $set: { "cancel.refundStatus": "initiated" } });
+    payments.fetchRefund = async () => { throw new Error("timeout"); };
+    await guest.post(`/refunds/${id}/check`, {});
+    assert.match(await (await guest.get("/refunds")).text(), /couldn(&#39;|')t reach the payment provider/);
+    assert.equal((await Booking.findById(id)).cancel.refundStatus, "initiated");
+  });
+
+  it("4 + 6. a failed refund is never shown as done; the guest raises a request with everything filled in; admin retries", async () => {
+    payments.refund = async () => { throw new Error("Razorpay 502"); };
+    const id = await paidBooking();
+    const r = await cancel(id);
+    let b = await Booking.findById(id);
+    assert.equal(b.cancel.refundStatus, "failed"); assert.match(b.cancel.refundError, /502/);
+    assert.equal(mailsTo("fguest@example.com", /refund needs our help/).length >= 1, true);
+    const flash = await (await guest.get(loc(r))).text();
+    assert.ok(/could not be sent yet/.test(flash) && !/has been processed/.test(flash));
+    const c = await guest.post(`/refunds/${id}/complain`, {});
+    const t = await SupportTicket.findOne({ booking: id, category: "refund" });
+    assert.equal(loc(c), `/support/${t._id}`);
+    assert.equal(t.priority, "urgent", "failed refund = urgent");
+    assert.match(t.messages[0].body, new RegExp(`${b.code}[\\s\\S]*Refund failed`));
+    assert.ok(mailsTo("fguest@example.com", /Update regarding your Stayora refund/).length >= 1, "refund delay email");
+    // Admin retries; the gateway accepts it this time
+    payments.refund = async () => ({ id: "rfnd_RETRY", status: "pending", test: false });
+    await admin.post(`/admin/support/${t._id}/refund`, { action: "retry" });
+    b = await Booking.findById(id);
+    assert.equal(b.cancel.refundStatus, "initiated"); assert.equal(b.cancel.refundId, "rfnd_RETRY");
+    assert.equal((await guest.post(`/admin/support/${t._id}/refund`, { action: "retry" })).status, 403);
+  });
+
+  it("6-10. ticket: admin reply reaches the user, status/notes/assign, resolve needs a resolution, user reopens", async () => {
+    const r = await guest2.post("/support", { category: "technical", subject: "Map page is blank", body: "The map does not load on my phone." });
+    const t = await SupportTicket.findOne({ user: guest2U._id, category: "technical" });
+    assert.equal(loc(r), `/support/${t._id}`);
+    assert.equal(t.priority, "low");
+    assert.equal(mailsTo("fguest2@example.com", /We received your support request/).length, 1);
+    assert.equal(await Notification.countDocuments({ user: guest2U._id, key: `support:${t._id}:created` }), 1);
+    // Admin replies -> bell + email, live view has it, first response time saved
+    await admin.post(`/admin/support/${t._id}/reply`, { body: "Thanks, please send a screenshot.", status: "waiting_user" });
+    let x = await SupportTicket.findById(t._id);
+    assert.equal(x.status, "waiting_user"); assert.ok(x.firstResponseAt);
+    assert.equal(await notes(guest2U, /^Stayora support replied$/), 1);
+    const live = await (await guest2.get(`/support/${t._id}/live`)).json();
+    assert.equal(live.ok, true); assert.equal(live.label, "Waiting for your reply"); assert.equal(live.messages.at(-1).body, "Thanks, please send a screenshot.");
+    // Status, priority, assign, internal note: the user never sees the note
+    await admin.post(`/admin/support/${t._id}/update`, { status: "waiting_provider", priority: "high", assign: "me" });
+    await admin.post(`/admin/support/${t._id}/note`, { body: "SECRET-NOTE checked server logs" });
+    x = await SupportTicket.findById(t._id).select("+notes");
+    assert.equal(x.status, "waiting_provider"); assert.equal(x.priority, "high"); assert.equal(String(x.assignedTo), String(adminU._id));
+    assert.ok(x.notes.some(nn => /SECRET-NOTE/.test(nn.body)));
+    const userPage = await (await guest2.get(`/support/${t._id}`)).text();
+    const liveText = JSON.stringify(await (await guest2.get(`/support/${t._id}/live`)).json());
+    assert.ok(!userPage.includes("SECRET-NOTE") && !liveText.includes("SECRET-NOTE"), "internal note hidden from the user");
+    assert.ok((await (await admin.get(`/admin/support/${t._id}`)).text()).includes("SECRET-NOTE"));
+    // A user can't use admin routes to change their own ticket
+    assert.equal((await guest2.post(`/admin/support/${t._id}/update`, { priority: "urgent" })).status, 403);
+    // Resolve: a bare click is refused; a written resolution works and the user is told
+    await admin.post(`/admin/support/${t._id}/resolve`, { resolution: "ok" });
+    assert.equal((await SupportTicket.findById(t._id)).status, "waiting_provider");
+    await admin.post(`/admin/support/${t._id}/resolve`, { resolution: "Fixed the map script for older phones; please refresh." });
+    x = await SupportTicket.findById(t._id);
+    assert.equal(x.status, "resolved"); assert.match(x.resolution, /map script/);
+    assert.equal(mailsTo("fguest2@example.com", /support request is solved/).length, 1);
+    assert.ok((await (await guest2.get(`/support/${t._id}`)).text()).includes("Not solved, reopen"));
+    // Reopen
+    await guest2.post(`/support/${t._id}/reopen`, { body: "Still blank on my phone." });
+    x = await SupportTicket.findById(t._id);
+    assert.equal(x.status, "open"); assert.equal(x.reopenCount, 1); assert.equal(x.messages.at(-1).body, "Still blank on my phone.");
+    assert.equal(mailsTo("fguest2@example.com", /open again/).length, 1);
+    assert.match(loc(await guest2.post(`/support/${t._id}/reopen`, {})), new RegExp(`/support/${t._id}`), "already open: nothing happens");
+    assert.equal((await SupportTicket.findById(t._id)).reopenCount, 1);
+  });
+
+  it("11. money deducted but booking not confirmed is urgent; overdue requests are escalated once", async () => {
+    const pend = await guest2.post(`/listings/${lid}/book`, { checkIn: day(330), checkOut: day(332), guests: "1" });
+    const bid = loc(pend).split("/")[2];
+    await guest2.post("/support", { category: "payment_deducted", booking: bid, subject: "Money taken, no booking", body: "₹4,000 was taken from my bank but the booking says not paid." });
+    const t = await SupportTicket.findOne({ user: guest2U._id, category: "payment_deducted" });
+    assert.equal(t.priority, "urgent"); assert.equal(t.urgent, true); assert.ok(t.bookingCode);
+    const ctx = await (await guest2.get(`/support/new?booking=${bid}`)).text();
+    assert.ok(ctx.includes("About this booking") && ctx.includes("Not paid") && ctx.includes("Money deducted, booking not confirmed"), "booking details shown, not asked");
+    // Waiting longer than the urgent target (2 h by default)
+    await SupportTicket.updateOne({ _id: t._id }, { $set: { lastMessageAt: new Date(Date.now() - 3 * 3600000) } });
+    assert.ok((await (await admin.get("/admin/support?status=overdue")).text()).includes("Money taken, no booking"));
+    let e = await SupportTicket.findById(t._id);
+    assert.equal(e.status, "escalated", "the admin page runs the sweep");
+    assert.equal(await sla.sweep(), 0, "not escalated twice");
+    assert.equal(await notes(guest2U, /^Support request escalated$/), 1);
+    // Admin changes the targets
+    await admin.post("/admin/support/targets", { urgent: "1", high: "4", normal: "12", low: "24" });
+    assert.equal((await sla.targets()).urgent, 1);
+    const page = await (await admin.get("/admin/support")).text();
+    assert.ok(page.includes("Refund complaints") && page.includes("First response") && page.includes("Overdue"));
+  });
+
+  it("12. nobody can open another user's ticket, refund or notification", async () => {
+    const t = await SupportTicket.findOne({ user: guest2U._id, category: "technical" });
+    const b = await Booking.findOne({ guest: guestU._id, "cancel.refundId": "rfnd_RETRY" });
+    assert.equal((await guest.get(`/support/${t._id}`)).status, 404);
+    assert.equal((await guest.get(`/support/${t._id}/live`)).status, 404);
+    assert.equal((await guest.post(`/support/${t._id}/reopen`, {})).status, 404);
+    assert.equal((await guest2.post(`/refunds/${b._id}/check`, {})).status, 404);
+    assert.equal((await guest2.post(`/refunds/${b._id}/complain`, {})).status, 404);
+    const theirs = await Notification.findOne({ user: guestU._id });
+    assert.equal((await guest2.post(`/notifications/${theirs._id}/open`, {})).status, 404);
+    assert.ok(!(await (await guest2.get("/refunds")).text()).includes(b.code));
+    assert.match(loc(await anon.get("/refunds")), /^\/login/);
+  });
+
+  it("13. the same event never makes two notifications or two emails", async () => {
+    assert.equal(await notify(guestU._id, "test:same-event", { title: "Hello" }), true);
+    assert.equal(await notify(guestU._id, "test:same-event", { title: "Hello" }), false);
+    assert.equal(await Notification.countDocuments({ user: guestU._id, key: "test:same-event" }), 1);
+    const id = await (async () => { const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(340), checkOut: day(342), guests: "1" }); return loc(r).split("/")[2]; })();
+    const b = await Booking.findById(id);
+    const before = mailsTo("fguest@example.com", /Payment not completed/).length;
+    await svc.notifyPaymentFailed(b, "Card declined"); await svc.notifyPaymentFailed(b, "Card declined");
+    assert.equal(mailsTo("fguest@example.com", /Payment not completed/).length - before, 1);
+    // Bell page + mark all read
+    assert.ok((await (await guest.get("/notifications")).text()).includes("Payment not completed"));
+    await guest.post("/notifications/read-all", {});
+    assert.equal(await Notification.countDocuments({ user: guestU._id, readAt: null }), 0);
+    // Failed card payment message is specific and honest
+    const pay = await guest.post(`/bookings/${id}/pay/sandbox`, { method: "card", number: "4000 0000 0000 0002", expiry: "12/34", cvv: "123", name: "Test" });
+    const txt = await pay.text();
+    assert.equal(pay.status, 402);
+    assert.ok(/no booking has been confirmed/.test(txt) && /no real money was charged/.test(txt));
+  });
+
+  it("15. when support is offline the chat says so, and messages still go through", async () => {
+    const h = Number(new Date(Date.now() + 5.5 * 3600000).getUTCHours());
+    process.env.SUPPORT_HOURS = h < 23 ? `${h + 1}-24` : "0-23";
+    const t = await SupportTicket.findOne({ user: guest2U._id, category: "technical" });
+    const page = await (await guest2.get(`/support/${t._id}`)).text();
+    assert.ok(page.includes("Our support team is currently unavailable. Leave us a message and we will get back to you."));
+    assert.equal((await (await guest2.get(`/support/${t._id}/live`)).json()).online, false);
+    await guest2.post(`/support/${t._id}/reply`, { body: "Leaving a message while you are away." });
+    assert.equal((await SupportTicket.findById(t._id)).messages.at(-1).body, "Leaving a message while you are away.");
+    delete process.env.SUPPORT_HOURS;
+    for (const p of ["/refunds", "/notifications", "/support", "/help"]) assert.equal((await guest.get(p)).status, 200, p);
   });
 });

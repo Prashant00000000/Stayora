@@ -1,0 +1,50 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap ap-narrow">
+  <div class="sx-pagehead">
+    <h1>Your refunds</h1>
+    <p>Every cancelled booking you paid for, with the latest status from our payment provider.</p>
+  </div>
+  <% if (!items.length) { %>
+    <section class="ap-card rf-empty">
+      <i class="fa-solid fa-receipt" aria-hidden="true"></i>
+      <h3>No refunds yet</h3>
+      <p class="ap-mute">When you cancel a booking you paid for, its refund appears here so you can follow every step.</p>
+      <a class="sx-btn sx-btn-ghost" href="/trips">Go to my trips</a>
+    </section>
+  <% } %>
+  <% items.forEach(({ b, pay, info }) => { const c = b.cancel || {}; %>
+    <section class="ap-card rf-card<%= checked === String(b._id) ? ' rf-checked' : '' %>" id="b-<%= b._id %>">
+      <div class="rf-head">
+        <div><h3><%= (b.snapshot && b.snapshot.title) || 'Your stay' %></h3><small class="ap-mute">Booking <b><%= b.code %></b> · <%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %></small></div>
+        <span class="chip <%= info.tone %> rf-status"><%= info.label %></span>
+      </div>
+      <% if (info.test) { %><div class="ap-note rf-test"><i class="fa-solid fa-flask"></i><div><strong>Test mode</strong><p><%= info.timeline %></p></div></div><% } %>
+      <dl class="rf-grid">
+        <div><dt>Amount paid</dt><dd><%= inr((pay && pay.amount) || b.total) %></dd></div>
+        <div><dt>Refund amount</dt><dd><%= inr(c.refundAmount || 0) %><% if (c.refundPercent != null) { %> <small>(<%= c.refundPercent %>%)</small><% } %></dd></div>
+        <div><dt>Refund reference</dt><dd><%= c.refundId || '—' %></dd></div>
+        <% if (c.refundArn) { %><div><dt>Bank reference (ARN)</dt><dd><%= c.refundArn %></dd></div><% } %>
+        <div><dt>Cancelled on</dt><dd><%= c.at ? fmtDateTime(c.at) : '—' %></dd></div>
+        <div><dt>Refund initiated</dt><dd><%= c.refundInitiatedAt ? fmtDateTime(c.refundInitiatedAt) : '—' %></dd></div>
+        <% if (c.refundProcessedAt) { %><div><dt>Processed</dt><dd><%= fmtDateTime(c.refundProcessedAt) %></dd></div><% } %>
+        <div><dt>Last update</dt><dd><%= c.refundUpdatedAt ? fmtDateTime(c.refundUpdatedAt) : (c.at ? fmtDateTime(c.at) : '—') %></dd></div>
+      </dl>
+      <% if (info.next) { %><p class="rf-next"><%= info.next %></p><% } %>
+      <% if (info.timeline && !info.test) { %><p class="ap-mute rf-time"><i class="fa-regular fa-clock"></i> <%= info.timeline %></p><% } %>
+      <% if (c.refundAmount > 0 && !info.test) { %>
+        <div class="rf-actions">
+          <form method="POST" action="/refunds/<%= b._id %>/check" data-busy="Checking…"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-rotate"></i> My refund hasn't arrived</button></form>
+          <% if (checked === String(b._id) || info.canComplain) { %>
+            <form method="POST" action="/refunds/<%= b._id %>/complain" data-busy="Opening…"><button class="sx-btn" type="submit"><i class="fa-regular fa-life-ring"></i> Raise a support request</button></form>
+          <% } %>
+        </div>
+        <% if (checked === String(b._id) && !info.canComplain && ['initiated', 'processed'].includes(info.status)) { %>
+          <p class="ap-mute rf-hint">Your refund is still within the usual time. You can raise a support request anyway if something looks wrong.</p>
+        <% } %>
+      <% } %>
+      <p class="rf-links"><a href="/bookings/<%= b._id %>">Open booking</a></p>
+    </section>
+  <% }) %>
+  <p class="ap-mute rf-foot"><i class="fa-solid fa-lock"></i> Stayora never asks for your card number, CVV, OTP or UPI PIN, and never stores them.</p>
+</div>
+<script src="<%= asset('/js/care.js') %>" defer></script>

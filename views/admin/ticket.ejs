@@ -1,31 +1,85 @@
 <% layout('layouts/boilerplate') %>
+<% const active = !['resolved', 'closed'].includes(tk.status); %>
 <div class="ap">
   <p><a href="/admin/support" class="sx-back"><i class="fa-solid fa-arrow-left"></i> Support requests</a></p>
   <div class="sx-pagehead">
     <h1><%= tk.subject %></h1>
-    <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><% if (tk.urgent) { %> <span class="chip bad">urgent</span><% } %> · <span class="chip <%= tk.status === 'resolved' ? 'ok' : tk.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[tk.status] %></span> · opened <%= fmtDateTime(tk.createdAt) %></p>
+    <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %> · <span class="chip <%= tk.priority === 'urgent' ? 'bad' : tk.priority === 'high' ? 'warn' : 'done' %>"><%= PRIORITIES[tk.priority] || 'Normal' %></span> · <span class="chip <%= TONE[tk.status] || 'warn' %>"><%= STATUSES[tk.status] %></span> · opened <%= fmtDateTime(tk.createdAt) %><% if (tk.assignedName) { %> · handled by <b><%= tk.assignedName %></b><% } %><% if (tk.reopenCount) { %> · reopened <%= tk.reopenCount %>×<% } %></p>
   </div>
   <div class="bd-grid">
     <div>
       <section class="ap-card">
         <%- include('../includes/support-messages.ejs', { tk, admin: true }) %>
+        <% if (tk.status === 'closed') { %>
+          <p class="ap-mute">This request is closed.</p>
+        <% } else { %>
         <form method="POST" action="/admin/support/<%= tk._id %>/reply" class="ap-form sp-reply">
           <div class="sp-canned">
             <% CANNED.forEach(c => { %><button type="button" class="chip done" data-canned="<%= c.text %>"><%= c.label %></button><% }) %>
           </div>
-          <label>Reply to <%= tk.userName %><textarea name="body" maxlength="2000" rows="4" placeholder="The user sees this on Stayora and gets an email"></textarea></label>
+          <label>Reply to <%= tk.userName %><textarea name="body" maxlength="2000" rows="4" required placeholder="The user sees this on Stayora and gets an email"></textarea></label>
           <div class="ap-inline">
             <label>Then<select name="status">
-              <option value="answered">Wait for the user</option>
-              <option value="resolved">Mark solved</option>
-              <option value="open">Keep it with us</option>
+              <option value="waiting_user">Wait for the user</option>
+              <option value="in_progress">Keep working on it</option>
+              <option value="waiting_provider">Waiting for payment provider</option>
+              <option value="resolved">This reply solves it (saved as the resolution)</option>
             </select></label>
             <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send</button>
           </div>
         </form>
+        <% } %>
+      </section>
+
+      <% if (active) { %>
+      <section class="ap-card" id="resolve">
+        <h3>Resolve</h3>
+        <p class="ap-mute">Write what was done. The user gets it as the answer and can reopen the request if the problem isn't fixed.</p>
+        <form method="POST" action="/admin/support/<%= tk._id %>/resolve" class="ap-form">
+          <label>Resolution<textarea name="resolution" rows="3" minlength="10" maxlength="1000" required placeholder="e.g. Refund of ₹4,200 re-sent to the original card on 12 Dec (ref rfnd_...)"></textarea></label>
+          <button class="sx-btn" type="submit"><i class="fa-solid fa-check"></i> Mark resolved</button>
+        </form>
+      </section>
+      <% } else if (tk.resolution) { %>
+      <section class="ap-card"><h3>Resolution</h3><p><%= tk.resolution %></p><small class="ap-mute"><%= fmtDateTime(tk.resolvedAt) %></small></section>
+      <% } %>
+
+      <section class="ap-card" id="notes">
+        <h3><i class="fa-solid fa-lock"></i> Internal notes</h3>
+        <p class="ap-mute">Only admins see these. Never shown to the user.</p>
+        <% (tk.notes || []).forEach(n => { %>
+          <div class="sp-note"><b><%= n.authorName || 'Admin' %></b> <small><%= fmtDateTime(n.at) %></small><p><%= n.body %></p></div>
+        <% }) %>
+        <form method="POST" action="/admin/support/<%= tk._id %>/note" class="ap-form">
+          <label>Add a note<textarea name="body" rows="2" minlength="2" maxlength="2000" required></textarea></label>
+          <button class="sx-btn sx-btn-ghost" type="submit">Save note</button>
+        </form>
       </section>
     </div>
     <aside class="bd-side">
+      <section class="ap-card">
+        <h3>Handle this request</h3>
+        <form method="POST" action="/admin/support/<%= tk._id %>/update" class="ap-form sp-update">
+          <label>Status<select name="status">
+            <option value="">Keep: <%= STATUSES[tk.status] %></option>
+            <% ADMIN_SET.forEach(s => { if (s !== tk.status) { %><option value="<%= s %>"><%= STATUSES[s] %></option><% } }) %>
+            <% if (tk.status !== 'closed') { %><option value="closed">Closed (no further action)</option><% } %>
+          </select></label>
+          <label>Priority<select name="priority">
+            <% Object.entries(PRIORITIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= tk.priority === k ? ' selected' : '' %>><%= v %></option><% }) %>
+          </select></label>
+          <label>Handled by<select name="assign">
+            <option value="">Keep: <%= tk.assignedName || 'nobody' %></option>
+            <option value="me">Me</option>
+            <% admins.forEach(a => { %><option value="<%= a._id %>"><%= a.username %></option><% }) %>
+            <% if (tk.assignedTo) { %><option value="none">Nobody</option><% } %>
+          </select></label>
+          <button class="sx-btn sx-btn-ghost" type="submit">Save</button>
+        </form>
+        <% if (active && tk.status !== 'escalated') { %>
+          <form method="POST" action="/admin/support/<%= tk._id %>/update"><input type="hidden" name="status" value="escalated"><button class="sx-btn sx-btn-ghost sy-rejectbtn" type="submit"><i class="fa-solid fa-arrow-up"></i> Escalate</button></form>
+        <% } %>
+      </section>
       <% if (tk.category === "callback") { %>
         <section class="ap-card cb-admin">
           <h3><i class="fa-solid fa-phone"></i> Call this user</h3>
@@ -33,7 +87,7 @@
             <p><a class="sx-btn" href="tel:<%= callPhone %>"><i class="fa-solid fa-phone"></i> <%= callPhone %></a></p>
           <% } else { %><p class="ap-mute">Number not available.</p><% } %>
           <p>Language: <b><%= CALL_LANGS[tk.callbackLang] || "English" %></b></p>
-          <% if (tk.status !== "resolved") { %>
+          <% if (active) { %>
             <form method="POST" action="/admin/support/<%= tk._id %>/called" class="cb-called">
               <input type="text" name="note" maxlength="500" placeholder="Short note (optional, the user sees it)" aria-label="Note">
               <div class="cb-actions">
@@ -59,11 +113,20 @@
       <% if (booking) { const c = booking.cancel || {}; %>
         <section class="ap-card">
           <h3>Booking <%= booking.code %></h3>
-          <p><small><%= booking.snapshot && booking.snapshot.title %><br><%= fmtDate(booking.checkIn) %> to <%= fmtDate(booking.checkOut) %></small></p>
+          <p><small><%= booking.snapshot && booking.snapshot.title %><br><%= fmtDate(booking.checkIn) %> to <%= fmtDate(booking.checkOut) %> · booked <%= fmtDateTime(booking.createdAt) %></small></p>
           <p>Status: <b><%= booking.status %></b><br>Payment: <b><%= booking.paymentStatus %></b><br>Total: <b><%= inr(booking.total) %></b></p>
+          <% if (pay) { %>
+            <p class="ap-mute">Paid with <b><%= pay.provider %></b><%= pay.provider === 'sandbox' ? ' (test, no real money)' : '' %> · <%= pay.method %><%= pay.brand ? ' ' + pay.brand : '' %><%= pay.last4 ? ' •••• ' + pay.last4 : '' %><br>Payment <%= pay.status %><%= pay.providerPaymentId ? ' · ' + pay.providerPaymentId : '' %><%= pay.failureReason ? ' · ' + pay.failureReason : '' %></p>
+          <% } %>
           <% if (booking.status === 'cancelled') { %>
-            <p>Refund: <b><%= inr(c.refundAmount || 0) %></b> · <span class="chip <%= c.refundStatus === 'failed' ? 'bad' : c.refundStatus === 'processed' ? 'ok' : 'done' %>"><%= c.refundStatus || 'none' %></span><br><small>cancelled by <%= c.byRole || '?' %> on <%= fmtDateTime(c.at) %></small></p>
-            <% if (c.refundStatus === 'failed') { %><p class="ap-mute">The automatic refund failed. Refund it from the Razorpay dashboard, then reply here.</p><% } %>
+            <p>Refund: <b><%= inr(c.refundAmount || 0) %></b><% if (refundInfo) { %> · <span class="chip <%= refundInfo.tone %>"><%= refundInfo.label %></span><% } %><br>
+            <small>cancelled by <%= c.byRole || '?' %> on <%= fmtDateTime(c.at) %><%= c.refundId ? ' · ' + c.refundId : '' %><%= c.refundArn ? ' · ARN ' + c.refundArn : '' %><%= c.refundError ? ' · error: ' + c.refundError : '' %></small></p>
+            <% if (c.refundAmount > 0) { %>
+              <div class="ap-inline">
+                <form method="POST" action="/admin/support/<%= tk._id %>/refund"><input type="hidden" name="action" value="check"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-rotate"></i> Check with provider</button></form>
+                <% if (c.refundStatus === 'failed') { %><form method="POST" action="/admin/support/<%= tk._id %>/refund"><input type="hidden" name="action" value="retry"><button class="sx-btn" type="submit" data-confirm="Send this refund to the payment provider again?">Retry refund</button></form><% } %>
+              </div>
+            <% } %>
           <% } %>
           <a class="sx-btn sx-btn-ghost" href="/bookings/<%= booking._id %>">Open booking</a>
         </section>

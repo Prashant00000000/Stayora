@@ -20,6 +20,8 @@ const payments = require("./payments.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
 const coupons = require("./coupons.js");
+const refunds = require("./refunds.js");
+const { notify } = require("./notify.js");
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const freeNow = () => ({ $or: [{ expireAt: { $exists: false } }, { expireAt: null }, { expireAt: { $gt: new Date() } }] });
@@ -228,19 +230,10 @@ async function confirmPaid(bookingId, payment) {
 }
 
 async function autoRefund(booking, payment, reason) {
-    // Browser aur webhook dono yahan pahunch sakte hain: payment ko pehle atomically "refunded" mark karo,
-    // jo request ye jeete wahi gateway ko refund bhejegi (ek payment ka do baar refund nahi)
-    const claimed = await Payment.findOneAndUpdate({ _id: payment._id, status: "paid" }, { status: "refunded" });
-    if (!claimed) return;
-    try {
-        const r = await payments.refund({ provider: payment.provider, paymentId: payment.providerPaymentId, amountRupees: booking.total });
-        await Payment.updateOne({ _id: payment._id }, { $push: { refunds: { providerRefundId: r.id, amount: booking.total, status: r.status } } });
-        await Booking.updateOne({ _id: booking._id }, { paymentStatus: "refunded", "cancel.refundStatus": "processed" });
-    } catch (e) {
-        console.error("[refund] auto refund fail:", booking.code, reason, e.message);
-        await Payment.updateOne({ _id: payment._id }, { status: "paid" });   // claim chhodo taaki dobara try ho sake
-        await Booking.updateOne({ _id: booking._id }, { "cancel.refundStatus": "failed" });
-    }
+    // Browser aur webhook dono yahan pahunch sakte hain: refunds.start booking ko pehle claim karta hai,
+    // isliye ek payment ka do baar refund nahi hota. Status wahi jo gateway bataye.
+    const r = await refunds.start(booking._id, { amount: booking.total, paymentId: payment._id, full: true });
+    if (r && r.cancel && r.cancel.refundStatus === "failed") console.error("[refund] auto refund fail:", booking.code, reason);
 }
 
 // Guest/host/admin cancel. role: "guest" | "host" | "admin"
@@ -265,16 +258,9 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
     await coupons.releaseFor({ _id: b._id });
 
     if (b.paymentStatus === "paid" && refund.amount > 0 && b.payment) {
-        const pay = await Payment.findById(b.payment);
-        try {
-            const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: refund.amount });
-            const full = refund.amount >= b.total;
-            await Payment.updateOne({ _id: pay._id }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount: refund.amount, status: r.status } } });
-            await Booking.updateOne({ _id: b._id }, { paymentStatus: full ? "refunded" : "partially_refunded", "cancel.refundStatus": "processed" });
-        } catch (e) {
-            console.error("[refund] fail:", b.code, e.message);
-            await Booking.updateOne({ _id: b._id }, { "cancel.refundStatus": "failed" });
-        }
+        await refunds.start(b._id, { amount: refund.amount, paymentId: b.payment, full: refund.amount >= b.total });
+    } else if (b.paymentStatus === "paid") {
+        await Booking.updateOne({ _id: b._id, "cancel.refundStatus": "none" }, { $set: { "cancel.refundStatus": "not_eligible" } });
     }
     const fresh = await Booking.findById(b._id);
     notifyCancelled(fresh, role).catch(e => console.error("[notify]", e.message));
@@ -292,6 +278,10 @@ async function notifyConfirmed(bookingId) {
         b.payment ? Payment.findById(b.payment) : null
     ]);
     const link = `${baseUrl()}/bookings/${b._id}`;
+    // Bell: once per booking (browser + webhook can both get here)
+    const first = await notify(b.guest, `booking:${b._id}:confirmed`, { kind: "booking", title: "Booking confirmed", body: `${b.code} · ${b.snapshot && b.snapshot.title || "your stay"}`, link: `/bookings/${b._id}` });
+    if (b.host) await notify(b.host, `booking:${b._id}:new`, { kind: "booking", title: "New booking", body: `${b.code} · ${b.guestName || "a guest"}`, link: `/bookings/${b._id}` });
+    if (!first) return;   // emails already went out for this booking
     let pdf;
     try { pdf = await buildSlip(b, pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl() }); } catch (e) { console.error("[pdf]", e.message); }
     const gm = templates.bookingConfirmed(b, link);
@@ -303,11 +293,22 @@ async function notifyConfirmed(bookingId) {
     }
 }
 
+// Payment did not go through: bell + one email per booking (card retries and webhook repeats don't send more)
+async function notifyPaymentFailed(b, reason) {
+    const fresh = await notify(b.guest, `payment:${b._id}:failed`, { kind: "payment", title: "Payment not completed", body: `${b.code}: no booking was confirmed. If money was deducted, contact support.`, link: `/bookings/${b._id}` });
+    if (!fresh) return;
+    const guest = await User.findById(b.guest).select("email").lean();
+    const to = (guest && guest.email) || b.guestEmail;
+    if (to) await sendMail({ to, ...templates.paymentFailed(b, reason, `${baseUrl()}/bookings/${b._id}`) });
+}
+
 async function notifyCancelled(b, role) {
+    await notify(b.guest, `booking:${b._id}:cancelled`, { kind: "booking", title: "Booking cancelled", body: `${b.code} · ${b.snapshot && b.snapshot.title || "your stay"}${b.cancel && b.cancel.refundAmount ? " · refund ₹" + Number(b.cancel.refundAmount).toLocaleString("en-IN") : ""}`, link: `/bookings/${b._id}` });
+    if (b.host && role !== "host") await notify(b.host, `booking:${b._id}:cancelled`, { kind: "booking", title: "Booking cancelled", body: `${b.code} was cancelled by ${role === "guest" ? "the guest" : "Stayora"}`, link: `/bookings/${b._id}` });
     const [guest, host] = await Promise.all([User.findById(b.guest).select("email"), b.host ? User.findById(b.host).select("email") : null]);
     const m = templates.bookingCancelled(b, role === "guest" ? "the guest" : role === "host" ? "the host" : "Stayora", `${baseUrl()}/bookings/${b._id}`);
     if (guest && guest.email) await sendMail({ to: guest.email, ...m });
     if (host && host.email && role === "guest") await sendMail({ to: host.email, ...m });
 }
 
-module.exports = { coupons, sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };
+module.exports = { notifyPaymentFailed, coupons, sweepExpired, clearStaleHolds, nightsFree, unavailableNights, lockNights, createBooking, recordPayment, confirmPaid, cancelBooking, notifyConfirmed, freeNow };

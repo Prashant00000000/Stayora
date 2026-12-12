@@ -1,8 +1,9 @@
 <% layout('layouts/boilerplate') %>
 <% const qs = (o) => new URLSearchParams(Object.assign({}, q, o)).toString(); %>
+<% const hrs = (h) => h == null ? '—' : h < 1 ? Math.round(h * 60) + ' min' : h + ' h'; %>
 <div class="ap">
   <div class="sx-pagehead ad-head">
-    <div><h1>Support requests</h1><p>Urgent (payment, refund, safety) first, then oldest first.</p></div>
+    <div><h1>Support requests</h1><p>Urgent first (money stuck, check-in, safety), then oldest first.</p></div>
     <a class="sx-btn sx-btn-ghost" href="/admin#announcements"><i class="fa-solid fa-bullhorn"></i> Message everyone (banner)</a>
   </div>
 
@@ -14,29 +15,46 @@
   </div>
 
   <div class="hd-stats">
-    <a class="hd-stat" href="/admin/support?<%= qs({ status: 'open', page: 1 }) %>"><span>Waiting for us</span><b><%= counts.open || 0 %></b></a>
-    <a class="hd-stat" href="/admin/support?<%= qs({ status: 'answered', page: 1 }) %>"><span>Replied</span><b><%= counts.answered || 0 %></b></a>
-    <a class="hd-stat" href="/admin/support?<%= qs({ status: 'resolved', page: 1 }) %>"><span>Solved</span><b><%= counts.resolved || 0 %></b></a>
+    <a class="hd-stat" href="/admin/support?status=all"><span>Total requests</span><b><%= stats.total %></b></a>
+    <a class="hd-stat" href="/admin/support?status=open"><span>Open (new)</span><b><%= stats.open %></b></a>
+    <a class="hd-stat" href="/admin/support"><span>Unresolved</span><b><%= stats.unresolved %></b></a>
+    <a class="hd-stat" href="/admin/support?category=urgent"><span>High priority</span><b><%= stats.high %></b></a>
+    <a class="hd-stat" href="/admin/support?category=refund"><span>Refund complaints</span><b><%= stats.refunds %></b></a>
+    <a class="hd-stat<%= stats.overdue ? ' hd-stat-bad' : '' %>" href="/admin/support?status=overdue"><span>Overdue</span><b><%= stats.overdue %></b><small>past response target</small></a>
+    <div class="hd-stat"><span>First response</span><b><%= hrs(stats.firstResponseHours) %></b><small>average, 30 days</small></div>
+    <div class="hd-stat"><span>Resolution time</span><b><%= hrs(stats.resolutionHours) %></b><small>average, 30 days</small></div>
   </div>
 
   <form method="GET" action="/admin/support" class="ap-card ap-inline sp-filter">
     <label>Status<select name="status">
-      <option value="">Open and replied</option>
-      <% Object.entries(STATUSES).forEach(([k, v]) => { %><option value="<%= k %>"<%= q.status === k ? ' selected' : '' %>><%= v %></option><% }) %>
+      <option value="">All unresolved</option>
+      <option value="overdue"<%= q.status === 'overdue' ? ' selected' : '' %>>Overdue</option>
+      <% Object.entries(STATUSES).forEach(([k, v]) => { %><option value="<%= k %>"<%= q.status === k ? ' selected' : '' %>><%= v %><%= counts[k] ? ' (' + counts[k] + ')' : '' %></option><% }) %>
+      <option value="all"<%= q.status === 'all' ? ' selected' : '' %>>Everything</option>
     </select></label>
     <label>Type<select name="category">
       <option value="">All types</option>
-      <option value="urgent"<%= q.category === 'urgent' ? ' selected' : '' %>>Urgent only</option>
+      <option value="urgent"<%= q.category === 'urgent' ? ' selected' : '' %>>High priority only</option>
       <% Object.entries(CATEGORIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= q.category === k ? ' selected' : '' %>><%= v %><%= catCounts[k] ? ' (' + catCounts[k] + ' open)' : '' %></option><% }) %>
     </select></label>
-    <label>Search<input type="search" name="q" value="<%= q.q %>" maxlength="80" placeholder="SR-, STY-, name, email, subject"></label>
+    <label>Priority<select name="priority">
+      <option value="">Any</option>
+      <% Object.entries(PRIORITIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= q.priority === k ? ' selected' : '' %>><%= v %></option><% }) %>
+    </select></label>
+    <label>Handled by<select name="assigned">
+      <option value="">Anyone</option>
+      <option value="me"<%= q.assigned === 'me' ? ' selected' : '' %>>Me</option>
+      <option value="none"<%= q.assigned === 'none' ? ' selected' : '' %>>Nobody yet</option>
+      <% admins.forEach(a => { %><option value="<%= a._id %>"<%= q.assigned === String(a._id) ? ' selected' : '' %>><%= a.username %></option><% }) %>
+    </select></label>
+    <label>Search<input type="search" name="q" value="<%= q.q %>" maxlength="80" placeholder="SR-, STY- booking, name, email"></label>
     <button class="sx-btn" type="submit">Filter</button>
   </form>
 
   <form method="POST" action="/admin/support/bulk" class="ap-card sp-bulk" id="spBulk">
-    <input type="hidden" name="status" value="<%= q.status %>"><input type="hidden" name="category" value="<%= q.category %>"><input type="hidden" name="q" value="<%= q.q %>">
+    <input type="hidden" name="status" value="<%= q.status %>"><input type="hidden" name="category" value="<%= q.category %>"><input type="hidden" name="priority" value="<%= q.priority %>"><input type="hidden" name="q" value="<%= q.q %>">
     <h3>Reply to many at once</h3>
-    <p class="ap-mute">Use this when many people have the same problem (for example payments failing for an hour). Everyone gets the reply in their request and sees a badge on Stayora. Email goes to the first <%= BULK_EMAIL_CAP %> only.</p>
+    <p class="ap-mute">Use this when many people have the same problem (for example payments failing for an hour). Everyone gets the reply in their request and sees a badge on Stayora. Email goes to the first <%= BULK_EMAIL_CAP %> only. To mark requests solved, the message is saved as the resolution.</p>
     <div class="sp-canned">
       <% CANNED.forEach(c => { %><button type="button" class="chip done" data-canned="<%= c.text %>"><%= c.label %></button><% }) %>
     </div>
@@ -49,7 +67,7 @@
       <label>Then<select name="action">
         <option value="reply">Reply (keep open)</option>
         <option value="reply_resolve">Reply and mark solved</option>
-        <option value="resolve">Only mark solved (no reply)</option>
+        <option value="resolve">Mark solved (message = resolution)</option>
       </select></label>
       <label class="sp-check"><input type="checkbox" name="notifyEmail" value="1" checked> Also email (first <%= BULK_EMAIL_CAP %>)</label>
       <label class="sp-check" title="Use when the problem is fixed, so people waiting for a call get the answer instead"><input type="checkbox" name="closeCallbacks" value="1"> Also close all waiting call requests with this reply</label>
@@ -62,9 +80,9 @@
       <% tickets.forEach(t => { %>
         <div class="sp-row<%= t.unreadAdmin ? ' unread' : '' %>">
           <input type="checkbox" name="ids" value="<%= t._id %>" aria-label="Tick <%= t.ref %>">
-          <span><a href="/admin/support/<%= t._id %>"><b><%= t.subject %></b></a><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small><% if (t.urgent) { %> <span class="chip bad">urgent</span><% } %><% if (t.callbackLang) { %> <span class="chip warn"><i class="fa-solid fa-phone"></i> <%= t.callbackLang === "hi" ? "Hindi" : "English" %></span><% } %></span>
+          <span><a href="/admin/support/<%= t._id %>"><b><%= t.subject %></b></a><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %><%= t.assignedName ? ' · ' + t.assignedName : '' %></small><% if (t.priority === 'urgent' || t.priority === 'high') { %> <span class="chip <%= t.priority === 'urgent' ? 'bad' : 'warn' %>"><%= PRIORITIES[t.priority].toLowerCase() %></span><% } else if (t.urgent) { %> <span class="chip bad">urgent</span><% } %><% if (t.callbackLang) { %> <span class="chip warn"><i class="fa-solid fa-phone"></i> <%= t.callbackLang === "hi" ? "Hindi" : "English" %></span><% } %></span>
           <span><%= t.userName %><small><%= t.userEmail %></small></span>
-          <span><span class="chip <%= t.status === 'resolved' ? 'ok' : t.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[t.status] %></span></span>
+          <span><span class="chip <%= TONE[t.status] || 'warn' %>"><%= STATUSES[t.status] %></span></span>
           <span><small><%= fmtDateTime(t.lastMessageAt) %></small></span>
         </div>
       <% }) %>
@@ -78,5 +96,16 @@
       <% if (page < pages) { %><a class="sx-btn sx-btn-ghost" href="/admin/support?<%= qs({ page: page + 1 }) %>">Next</a><% } %>
     </nav>
   <% } %>
+
+  <form method="POST" action="/admin/support/targets" class="ap-card sp-targets" id="targets">
+    <h3>Response targets and escalation</h3>
+    <p class="ap-mute">How many hours a request may wait for a reply from us. After that it counts as overdue, is escalated automatically, and the user is told a senior team member has it. Refunds still with the bank after <%= 10 %> days are flagged for admin attention.</p>
+    <div class="ap-inline">
+      <% Object.entries(PRIORITIES).forEach(([k, v]) => { %>
+        <label><%= v %> (hours)<input type="number" name="<%= k %>" min="1" max="720" required value="<%= stats.targets[k] %>"></label>
+      <% }) %>
+      <button class="sx-btn sx-btn-ghost" type="submit">Save targets</button>
+    </div>
+  </form>
 </div>
 <script src="<%= asset('/js/support.js') %>" defer></script>

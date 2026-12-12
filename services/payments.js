@@ -76,13 +76,33 @@ function describePayment(j) {
     return { method, brand: j.card && j.card.network ? String(j.card.network).toLowerCase() : (method === "upi" ? "upi" : method), last4: j.card && j.card.last4 || "", amountPaise: j.amount, status: j.status, orderId: j.order_id };
 }
 
-async function refund({ provider, paymentId, amountRupees }) {
+// Refund. status is exactly what the gateway said ("pending" = accepted, still with the bank; "processed"; "failed").
+// receipt (our booking code) shows on the Razorpay dashboard, to match refunds to bookings.
+// Sandbox: a test refund, marked test: true (no real money moves).
+async function refund({ provider, paymentId, amountRupees, receipt }) {
     const amountPaise = Math.round(amountRupees * 100);
     if (provider === "razorpay" && MODE === "razorpay") {
-        const r = await rp(`/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal" });
-        return { id: r.id, status: r.status || "processed" };
+        const r = await rp(`/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", ...(receipt ? { receipt: String(receipt).slice(0, 40) } : {}) });
+        return describeRefund(r);
     }
-    return { id: "rfnd_sbx_" + randomToken(8), status: "processed" };
+    return { id: "rfnd_sbx_" + randomToken(8), status: "processed", test: true, amountPaise };
+}
+
+// Razorpay refund object (API or webhook) -> our small format
+function describeRefund(j) {
+    if (!j || typeof j !== "object") return {};
+    const status = ["pending", "processed", "failed"].includes(j.status) ? j.status : "pending";
+    const arn = j.acquirer_data && (j.acquirer_data.arn || j.acquirer_data.rrn || j.acquirer_data.utr);
+    return { id: j.id, status, arn: arn ? String(arn).slice(0, 60) : "", paymentId: j.payment_id, amountPaise: j.amount, test: false };
+}
+
+// Latest refund status from Razorpay. Sandbox / no keys: null (nothing more to ask).
+async function fetchRefund(refundId) {
+    if (MODE !== "razorpay" || !refundId || /^rfnd_sbx_/.test(refundId)) return null;
+    const r = await fetch(`${API}/refunds/${encodeURIComponent(refundId)}`, { headers: { Authorization: auth() }, signal: AbortSignal.timeout(8000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.description) || ("Razorpay " + r.status));
+    return describeRefund(j);
 }
 
 // ---------------- Sandbox (test) checkout ----------------
@@ -145,4 +165,4 @@ function sandboxCharge(input) {
     return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
 }
 
-module.exports = { MODE, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, sandboxCharge, luhn, cardBrand };
+module.exports = { MODE, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };
