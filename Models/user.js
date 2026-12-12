@@ -46,6 +46,8 @@ const userSchema = new Schema({
 
     // ----- Authorization -----
     role: { type: String, enum: ["user", "admin"], default: "user", index: true },
+    // Which admin pages and actions (utils/roles.js). Empty on an admin = "super" (admins from before roles existed).
+    adminRole: { type: String, enum: ["super", "finance", "support", "operations"] },
     disabled: { type: Boolean, default: false },          // admin ne suspend kiya
 
     // ----- Email verification (token ka sirf SHA-256 hash save hota hai) -----

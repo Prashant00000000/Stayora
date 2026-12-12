@@ -134,7 +134,16 @@ async function refundDuplicate(payment, reason) {
     if (!pay || !pay.providerPaymentId) return null;
     const b = await Booking.findById(pay.booking).select("code guest guestEmail snapshot").lean();
     try {
-        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: pay.amount, receipt: `${(b && b.code) || "STY"}-D`, testPayment: !!pay.test });
+        const receipt = `${(b && b.code) || "STY"}-D`;
+        let r = null;
+        // An earlier attempt failed with an error: it may still have reached Razorpay (a timeout after Razorpay accepted
+        // it). Ask first, and record that refund instead of sending a second one.
+        if (pay.failureReason) {
+            const list = await payments.fetchPaymentRefunds(pay.provider === "razorpay" && !(pay.test && payments.LIVE) ? pay.providerPaymentId : null)
+                .catch((e) => { throw new Error("couldn't check whether the earlier refund went through, so nothing was sent (" + String(e.message).slice(0, 60) + ")"); });
+            r = (list || []).find(x => x.receipt === receipt && x.status !== "failed") || null;
+        }
+        if (!r) r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: pay.amount, receipt, testPayment: !!pay.test });
         if (r.status === "failed") throw new Error("The payment provider refused the refund");
         const upd = await Payment.findOneAndUpdate({ _id: pay._id },
             { $set: { status: "refunded" }, $unset: { failureReason: 1 }, $push: { refunds: { providerRefundId: r.id, amount: pay.amount, status: r.status, reason: pay.refundReason } } },
@@ -149,6 +158,7 @@ async function refundDuplicate(payment, reason) {
                 if (to) await sendMail({ to, ...templates.duplicateRefund(user || { username: "there" }, b, upd, r, `${baseUrl()}/payments`) }).catch(e => console.error("[mail]", e.message));
             }
         }
+        await require("./refundGuard.js").watch();   // surge alert (never throws)
         return upd;
     } catch (e) {
         console.error("[refund] duplicate payment refund failed:", pay.providerPaymentId, e.message);

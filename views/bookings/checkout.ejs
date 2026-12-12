@@ -96,7 +96,7 @@
     <!-- RIGHT: summary -->
     <aside class="ap-card ck-sum">
       <div class="ck-prop">
-        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" onerror="this.style.display='none'"><% } %>
+        <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" data-img-fallback="hide"><% } %>
         <div><strong><%= snap.title %></strong><span><%= [snap.location, snap.country].filter(Boolean).join(', ') %></span></div>
       </div>
       <dl class="ck-facts">

@@ -117,7 +117,7 @@ function describeRefund(j) {
     if (!j || typeof j !== "object") return {};
     const status = ["pending", "processed", "failed"].includes(j.status) ? j.status : "pending";
     const arn = j.acquirer_data && (j.acquirer_data.arn || j.acquirer_data.rrn || j.acquirer_data.utr);
-    return { id: j.id, status, arn: arn ? String(arn).slice(0, 60) : "", paymentId: j.payment_id, amountPaise: j.amount, test: TEST };
+    return { id: j.id, status, arn: arn ? String(arn).slice(0, 60) : "", paymentId: j.payment_id, amountPaise: j.amount, test: TEST, ...(j.receipt ? { receipt: String(j.receipt).slice(0, 40) } : {}) };
 }
 
 // Latest refund status from Razorpay. Sandbox / no keys: null (nothing more to ask).
@@ -127,6 +127,27 @@ async function fetchRefund(refundId) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error((j.error && j.error.description) || ("Razorpay " + r.status));
     return describeRefund(j);
+}
+
+// Read-only questions for reconciliation (services/reconcile.js). They only ask; they never create, capture or refund.
+// They throw when Razorpay can't be reached, so the caller can tell "nothing there" from "couldn't ask".
+const rget = async (path) => {
+    const r = await fetch(API + path, { headers: { Authorization: auth() }, signal: AbortSignal.timeout(10000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.description) || ("Razorpay " + r.status));
+    return j;
+};
+// Every payment attempt Razorpay has for this order (id + our small format)
+async function fetchOrderPayments(orderId) {
+    if (MODE !== "razorpay" || !orderId || /^order_sbx_/.test(orderId)) return null;
+    const j = await rget(`/orders/${encodeURIComponent(orderId)}/payments`);
+    return (j.items || []).map(p => ({ id: p.id, ...describePayment(p) }));
+}
+// Every refund Razorpay has for this payment
+async function fetchPaymentRefunds(paymentId) {
+    if (MODE !== "razorpay" || !paymentId || /^pay_sbx_/.test(paymentId)) return null;
+    const j = await rget(`/payments/${encodeURIComponent(paymentId)}/refunds`);
+    return (j.items || []).map(describeRefund);
 }
 
 // ---------------- Sandbox (test) checkout ----------------
@@ -189,4 +210,4 @@ function sandboxCharge(input) {
     return { ok: true, method, brand: "wallet", last4: "", paymentId: pid };
 }
 
-module.exports = { MODE, TEST, LIVE, LIVE_KEY_REFUSED, UNAVAILABLE, BANKS, WALLETS, createOrder, fetchPayment, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };
+module.exports = { MODE, TEST, LIVE, LIVE_KEY_REFUSED, UNAVAILABLE, BANKS, WALLETS, createOrder, fetchPayment, fetchOrderPayments, fetchPaymentRefunds, describePayment, isCapturedFor, verifyCheckoutSignature, verifyWebhookSignature, refund, describeRefund, fetchRefund, sandboxCharge, luhn, cardBrand };

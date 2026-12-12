@@ -1,0 +1,40 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap">
+  <div class="sx-pagehead ad-head">
+    <div><h1>Admin roles</h1><p>Each admin sees and does only what their role needs. Only super admins can change roles, and nobody can change their own.</p></div>
+  </div>
+
+  <section class="ap-card">
+    <h3>Admins</h3>
+    <ul class="list-unstyled">
+      <% admins.forEach(a => { const r = roleOf(Object.assign({ role: 'admin' }, a)); const me = String(a._id) === String(currentUser._id); %>
+        <li class="mb-3">
+          <b><%= a.username %></b> <span class="chip <%= r === 'super' ? 'bad' : 'ok' %>"><%= LABELS[r] %></span><% if (!a.adminRole) { %> <small class="ap-mute">(no role saved yet: treated as super admin)</small><% } %><% if (!a.totpEnabled) { %> <span class="chip warn">no 2-step code</span><% } %>
+          <% if (!me) { %>
+            <form method="POST" action="/admin/roles/<%= a._id %>" class="d-flex gap-2 mt-1">
+              <select name="adminRole" class="form-select form-select-sm" aria-label="Role for <%= a.username %>">
+                <% ROLES.forEach(x => { %><option value="<%= x %>" <%= x === r ? 'selected' : '' %>><%= LABELS[x] %></option><% }) %>
+              </select>
+              <button class="sx-btn sx-btn-ghost" type="submit" data-confirm="Change the role of <%= a.username %>?">Save</button>
+            </form>
+          <% } else { %><small class="ap-mute"> · this is you</small><% } %>
+        </li>
+      <% }) %>
+    </ul>
+    <p class="ap-mute">To make someone an admin: <code>node scripts/make-admin.js &lt;username&gt; --role finance</code> (on a machine with the database settings).</p>
+  </section>
+
+  <section class="ap-card">
+    <h3>What each role can do</h3>
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <thead><tr><th>Permission</th><% ROLES.forEach(x => { %><th><%= LABELS[x] %></th><% }) %></tr></thead>
+        <tbody>
+          <% Object.entries(PERMISSIONS).forEach(([p, who]) => { %>
+            <tr><td><code><%= p %></code></td><% ROLES.forEach(x => { %><td><%= who.includes(x) ? '✓' : '' %></td><% }) %></tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

@@ -1,0 +1,53 @@
+name: Database backup
+
+# Daily encrypted backup of the production database (scripts/backup.js: read-only on the database).
+# The file is AES-256-GCM encrypted with BACKUP_KEY before it leaves the runner, kept as a workflow artifact
+# for 7 days, and verified (decrypt + counts) in the same run.
+#
+# Needs repository secrets:
+#   MONGO_URL_BACKUP   a connection string for a database user with the READ-ONLY role "read" (not the app's user)
+#   BACKUP_KEY         64 hex characters; also keep a copy in a password manager, or the backups can't be restored
+# Without them the job does nothing. For longer retention, copy the artifact to storage you control
+# (see STAYORA_DEPLOYMENT_CHECKLIST.md). Atlas M0 has no built-in backups, so this is the main safety net.
+on:
+  schedule:
+    - cron: "15 21 * * *"   # 02:45 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check secrets
+        id: check
+        env:
+          MONGO_URL_BACKUP: ${{ secrets.MONGO_URL_BACKUP }}
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+        run: |
+          if [ -z "$MONGO_URL_BACKUP" ] || [ -z "$BACKUP_KEY" ]; then echo "Backup secrets not set: skipping"; echo "run=no" >> "$GITHUB_OUTPUT"; else echo "run=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.check.outputs.run == 'yes'
+        run: npm ci --omit=dev
+      - if: steps.check.outputs.run == 'yes'
+        name: Back up and verify
+        env:
+          MONGO_URL: ${{ secrets.MONGO_URL_BACKUP }}
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+        run: |
+          node scripts/backup.js --out backups
+          node scripts/backup-verify.js "$(ls backups/*.stybk | tail -1)"
+      - if: steps.check.outputs.run == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stayora-backup-${{ github.run_id }}
+          path: backups/
+          retention-days: 7
+          if-no-files-found: error

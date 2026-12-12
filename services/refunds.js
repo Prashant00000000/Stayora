@@ -52,14 +52,24 @@ async function start(bookingId, { amount, paymentId, full }) {
     const b = await Booking.findOneAndUpdate(
         { _id: bookingId, "cancel.refundStatus": { $in: ["none", "failed"] } },
         { $set: { "cancel.refundStatus": "requested", "cancel.refundRequestedAt": now, "cancel.refundUpdatedAt": now }, $unset: { "cancel.refundError": 1 } },
-        { returnDocument: "after" }
+        { returnDocument: "before" }
     );
     if (!b) return null;
+    const retry = b.cancel && b.cancel.refundStatus === "failed";
     const pay = await Payment.findById(paymentId || b.payment);
     if (!pay || !pay.providerPaymentId) return fail(b, "No payment found to refund");
     try {
-        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R`, testPayment: !!pay.test });
-        await Payment.updateOne({ _id: pay._id }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status, reason: (b.cancel && b.cancel.reason) || "Booking cancelled" } } });
+        // A retry: the first attempt may have reached Razorpay even though we saw an error (a timeout after Razorpay
+        // accepted it). Ask first. If Razorpay already has our refund, record that one instead of sending a second.
+        let r = null;
+        if (retry) {
+            const list = await payments.fetchPaymentRefunds(pay.provider === "razorpay" && !(pay.test && payments.LIVE) ? pay.providerPaymentId : null)
+                .catch((e) => { throw new Error("Couldn't check with the payment provider whether the first refund went through, so nothing was sent. Try again later. (" + String(e.message).slice(0, 80) + ")"); });
+            r = (list || []).find(x => x.receipt === `${b.code}-R` && x.status !== "failed") || null;
+            if (r) console.warn("[refund] retry found the earlier refund at the gateway, not sending again:", b.code, r.id);
+        }
+        if (!r) r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R`, testPayment: !!pay.test });
+        await Payment.updateOne({ _id: pay._id, "refunds.providerRefundId": { $ne: r.id } }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status, reason: (b.cancel && b.cancel.reason) || "Booking cancelled" } } });
         const set = { "cancel.refundId": r.id, "cancel.refundTest": !!r.test, "cancel.refundInitiatedAt": now, "cancel.refundUpdatedAt": now, "cancel.refundAmount": amount,
             paymentStatus: full ? "refunded" : "partially_refunded" };
         if (r.arn) set["cancel.refundArn"] = r.arn;
@@ -68,6 +78,7 @@ async function start(bookingId, { amount, paymentId, full }) {
         else set["cancel.refundStatus"] = "initiated";
         const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "requested" }, { $set: set }, { returnDocument: "after" });
         if (upd) await tell(upd);
+        await require("./refundGuard.js").watch();   // surge alert (never throws)
         return upd;
     } catch (e) {
         console.error("[refund] fail:", b.code, e.message);

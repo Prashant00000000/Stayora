@@ -53,9 +53,20 @@ async function sendMail({ to, subject, html, text, attachments }) {
         return { ok: true, dev: false };
     } catch (e) {
         console.error("[mail] bhejne mein error:", e.message);
+        // The mail server had a problem: try again in the background (services/jobs.js, with backoff), instead of
+        // losing the email. Emails with attachments (invoices) are not queued; they can be downloaded from the site.
+        if (!attachments || !attachments.length) {
+            try { await require("../services/jobs.js").enqueue("mail", { to, subject, html, text }, { runAt: new Date(Date.now() + 60 * 1000) }); return { ok: false, queued: true, error: e.message }; }
+            catch (x) { console.error("[mail] couldn't queue a retry:", x.message); }
+        }
         return { ok: false, error: e.message };
     }
 }
+// Background retry of an email that failed (registered as the "mail" job). Throws so the queue retries it.
+require("../services/jobs.js").register("mail", async ({ to, subject, html, text }) => {
+    if (!smtpOn()) throw new Error("SMTP is not configured");
+    await getTransport().sendMail({ from: process.env.MAIL_FROM || "Stayora <no-reply@stayora.example>", to, subject, html, text });
+});
 
 // ---------- Template ----------
 function layout(title, bodyHtml, cta) {

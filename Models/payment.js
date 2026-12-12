@@ -36,6 +36,17 @@ const paymentSchema = new Schema({
     duplicateOf: { type: Schema.Types.ObjectId, ref: "Payment" },
     refundClaimedAt: { type: Date },                                          // stops two refunds of this payment
     refundReason: { type: String, maxlength: 200 },
+    // Reconciliation (services/reconcile.js): checking an unfinished payment against Razorpay when no webhook came.
+    //   state: checking (still asking, with backoff) | resolved (gateway and our records agree) | discrepancy (an admin must look)
+    recon: {
+        state: { type: String, enum: ["checking", "resolved", "discrepancy"] },
+        attempts: { type: Number, default: 0 },
+        lastAt: Date,
+        nextAt: Date,
+        lockedUntil: Date,              // one checker at a time (overlapping cron runs)
+        note: { type: String, maxlength: 300 },
+        resolvedBy: { type: Schema.Types.ObjectId, ref: "User" }
+    },
     refunds: [{
         providerRefundId: String,
         amount: Number,
@@ -50,6 +61,7 @@ paymentSchema.index({ providerPaymentId: 1 }, { unique: true, partialFilterExpre
 paymentSchema.index({ user: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
 paymentSchema.index({ "refunds.providerRefundId": 1 }, { sparse: true });
+paymentSchema.index({ "recon.state": 1, "recon.nextAt": 1 });
 
 paymentSchema.statics.STATUSES = STATUSES;
 paymentSchema.statics.STATUS_LABEL = STATUS_LABEL;

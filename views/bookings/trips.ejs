@@ -22,7 +22,7 @@
     <% } %>
     <% tb.list.forEach(b => { const st = STAGES[b.stage] || { label: b.stage, cls: 'done' }; const sn = b.snapshot || {}; %>
       <a class="tr-card" href="/bookings/<%= b._id %>">
-        <span class="tr-img"><% if (sn.image) { %><img src="<%= sn.image %>" alt="" loading="lazy" onerror="this.style.display='none'"><% } %></span>
+        <span class="tr-img"><% if (sn.image) { %><img src="<%= sn.image %>" alt="" loading="lazy" data-img-fallback="hide"><% } %></span>
         <span class="tr-body">
           <strong><%= sn.title %></strong>
           <span class="ap-mute"><%= [sn.location, sn.country].filter(Boolean).join(', ') %></span>
@@ -34,7 +34,7 @@
   </div>
   <% }) %>
 </div>
-<script>
+<script nonce="<%= cspNonce %>">
 (function () {
   var tabs = document.querySelectorAll("#trTabs button"), lists = document.querySelectorAll(".tr-list");
   tabs.forEach(function (b) {
