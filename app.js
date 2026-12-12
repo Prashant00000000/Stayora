@@ -40,6 +40,7 @@ const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
 const SupportTicket = require("./Models/supportTicket.js");
 const announcementsSvc = require("./services/announcements.js");
+const notifySvc = require("./services/notify.js");
 const alternatives = require("./services/alternatives.js");
 const { cached, clearCache } = require("./utils/cache.js");
 
@@ -308,12 +309,13 @@ app.use((req, res, next) => {
     Promise.all([
         Message.countDocuments({ to: req.user._id, readAt: null }),
         SupportTicket.countDocuments({ user: req.user._id, unreadUser: true }),
-        req.user.role === "admin" ? SupportTicket.countDocuments({ status: "open" }) : 0,
+        req.user.role === "admin" ? SupportTicket.countDocuments({ status: { $in: ["open", "escalated"] } }) : 0,
         // New listings waiting for approval (admins), and whether this user hosts anything (shows "Host dashboard")
         req.user.role === "admin" ? Listing.countDocuments({ approval: "pending" }) : 0,
-        req.user.role === "admin" ? true : Listing.exists({ owner: req.user._id })
+        req.user.role === "admin" ? true : Listing.exists({ owner: req.user._id }),
+        notifySvc.unreadCount(req.user._id)
     ])
-        .then(([n, s, w, lw, host]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; res.locals.supportWaiting = w; res.locals.listingsWaiting = lw; res.locals.isHost = !!host; })
+        .then(([n, s, w, lw, host, nu]) => { res.locals.unreadMessages = n; res.locals.supportUnread = s; res.locals.supportWaiting = w; res.locals.listingsWaiting = lw; res.locals.isHost = !!host; res.locals.unreadNotes = nu; })
         .catch(() => { })
         .then(() => next());
 });
@@ -1234,7 +1236,9 @@ app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, w
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
 
 // Help & support tickets (user <-> Stayora), admin bulk reply, announcements
-app.use(require("./routes/support.js")({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash, makeLimiter, safePath }));
+const supportRouter = require("./routes/support.js")({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash, makeLimiter, safePath });
+app.use(supportRouter);
+app.use(require("./routes/care.js")({ Booking, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, safePath, openTicket: supportRouter.openTicket }));
 
 // Report, saved searches, price alerts, map search, language, cron
 app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath, makeLimiter, VISIBLE }));

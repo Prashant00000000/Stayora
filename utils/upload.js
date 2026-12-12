@@ -62,4 +62,27 @@ const uploadPhotos = (req, res, next) => {
     });
 };
 
-module.exports = { uploadPhotos, removeFiles, removeUploaded, SAFE_PATH };
+// One screenshot for a support message (field "screenshot", optional). Same checks as listing photos.
+const shot = multer({
+    storage: multer.diskStorage({
+        destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+        filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString("hex") + EXT[file.mimetype])
+    }),
+    limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 20, fieldSize: 20 * 1024 },
+    fileFilter: (req, file, cb) => EXT[file.mimetype] ? cb(null, true) : cb(new Error("BAD_TYPE"))
+});
+const uploadScreenshot = (req, res, next) => {
+    shot.single("screenshot")(req, res, (err) => {
+        const files = req.file ? [req.file] : [];
+        if (err) {
+            removeFiles(files);
+            req.uploadError = err.code === "LIMIT_FILE_SIZE" ? "The screenshot must be 3 MB or smaller."
+                : err.message === "BAD_TYPE" ? "Only JPG, PNG or WEBP screenshots are allowed." : "The screenshot could not be uploaded.";
+            return next();
+        }
+        if (req.file && !looksLikeImage(req.file)) { removeFiles(files); req.file = null; req.uploadError = "That file is not a valid image."; }
+        next();
+    });
+};
+
+module.exports = { uploadPhotos, uploadScreenshot, removeFiles, removeUploaded, SAFE_PATH };

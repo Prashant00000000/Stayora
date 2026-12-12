@@ -1,10 +1,18 @@
 <% layout('layouts/boilerplate') %>
+<% const closed = tk.status === 'closed', solved = tk.status === 'resolved'; %>
 <div class="ap ap-narrow">
   <p><a href="/support" class="sx-back"><i class="fa-solid fa-arrow-left"></i> All requests</a></p>
   <div class="sx-pagehead">
     <h1><%= tk.subject %></h1>
-    <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><%= tk.bookingCode ? ' · booking ' + tk.bookingCode : '' %> · <span class="chip <%= tk.status === 'resolved' ? 'ok' : tk.status === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[tk.status] %></span></p>
+    <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><%= tk.bookingCode ? ' · booking ' + tk.bookingCode : '' %> · <span class="chip <%= TONE[tk.status] || 'warn' %>" id="spStatus"><%= STATUSES[tk.status] %></span></p>
   </div>
+  <% if (booking) { %>
+    <section class="ap-card sp-ctx">
+      <div><b><%= booking.snapshot && booking.snapshot.title %></b><small>Booking <%= booking.code %> · <%= fmtDate(booking.checkIn) %> to <%= fmtDate(booking.checkOut) %> · <%= booking.status === 'pending_payment' ? 'not paid' : booking.status %></small></div>
+      <% if (refundInfo && booking.cancel && booking.cancel.refundAmount) { %><a class="chip <%= refundInfo.tone %>" href="/refunds#b-<%= booking._id %>">Refund: <%= refundInfo.label %></a><% } %>
+      <a href="/bookings/<%= booking._id %>">Open booking</a>
+    </section>
+  <% } %>
   <section class="ap-card">
     <% if (typeof queue !== "undefined" && queue) { %>
       <div class="so-box cb-queue" role="status"><i class="fa-solid fa-phone" aria-hidden="true"></i>
@@ -12,14 +20,27 @@
         <span>We expect to call you <%= queue.when %>. Call hours: <%= queue.hours %>. You don't need to request again.</span></div>
       </div>
     <% } %>
-    <%- include('../includes/support-messages.ejs', { tk, admin: false }) %>
-    <% if (tk.status === 'open') { %><p class="ap-mute sp-wait"><i class="fa-regular fa-clock"></i> We have your message. Support replies within 24 hours (money and safety problems first). You will see the reply here and get an email.</p><% } %>
-    <form method="POST" action="/support/<%= tk._id %>/reply" class="ap-form sp-reply">
-      <label><%= tk.status === 'resolved' ? 'Problem came back? Write here to reopen' : 'Add a message' %><textarea name="body" required minlength="2" maxlength="2000" rows="3"></textarea></label>
-      <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send</button>
-    </form>
-    <% if (tk.status !== "resolved") { %>
-      <form method="POST" action="/support/<%= tk._id %>/resolve" class="sp-resolve"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-check"></i> My problem is solved</button></form>
+    <div class="sp-presence <%= online ? 'on' : 'off' %>" id="spPresence" role="status">
+      <span class="sp-dot" aria-hidden="true"></span>
+      <span><%= online ? 'Our support team is online. New replies appear here automatically.' : 'Our support team is currently unavailable. Leave us a message and we will get back to you.' %></span>
+    </div>
+    <div id="spLive" data-url="/support/<%= tk._id %>/live" data-count="<%= live.count %>"><%- include('../includes/support-messages.ejs', { tk, admin: false }) %></div>
+    <% if (solved && tk.resolution) { %><p class="ap-note ap-note-ok sp-resolution"><i class="fa-solid fa-circle-check"></i> <span><b>Resolution:</b> <%= tk.resolution %></span></p><% } %>
+    <% if (closed) { %>
+      <p class="ap-mute">This request is closed. If you still need help, <a href="/support/new<%= tk.booking ? '?booking=' + tk.booking : '' %>">open a new request</a>.</p>
+    <% } else if (solved) { %>
+      <form method="POST" action="/support/<%= tk._id %>/reopen" class="ap-form sp-reply">
+        <label>Not solved? Tell us what is still wrong<textarea name="body" maxlength="2000" rows="3" placeholder="Optional"></textarea></label>
+        <button class="sx-btn" type="submit"><i class="fa-solid fa-rotate-left"></i> Not solved, reopen</button>
+      </form>
+    <% } else { %>
+      <form method="POST" action="/support/<%= tk._id %>/reply" class="ap-form sp-reply" enctype="multipart/form-data" data-busy="Sending…">
+        <label>Add a message<textarea name="body" required minlength="2" maxlength="2000" rows="3"></textarea></label>
+        <% if (attachOk) { %><label class="sp-file">Screenshot <small>(optional, JPG/PNG/WEBP, up to 3 MB. Hide card numbers.)</small><input type="file" name="screenshot" accept="image/jpeg,image/png,image/webp"></label><% } %>
+        <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send</button>
+      </form>
+      <form method="POST" action="/support/<%= tk._id %>/resolve" class="sp-resolve"><button class="sx-btn sx-btn-ghost" type="submit" data-confirm="Mark this request as solved?"><i class="fa-solid fa-check"></i> My problem is solved</button></form>
     <% } %>
   </section>
 </div>
+<script src="<%= asset('/js/support.js') %>" defer></script>

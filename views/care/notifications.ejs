@@ -1,0 +1,24 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap ap-narrow">
+  <div class="sx-pagehead nt-head">
+    <div><h1>Notifications</h1><p>Updates about your bookings, refunds and support requests.</p></div>
+    <% if (list.some(n => !n.readAt)) { %>
+      <form method="POST" action="/notifications/read-all"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-check-double"></i> Mark all as read</button></form>
+    <% } %>
+  </div>
+  <% if (!list.length) { %>
+    <section class="ap-card rf-empty"><i class="fa-regular fa-bell" aria-hidden="true"></i><h3>You're all caught up</h3><p class="ap-mute">When something changes with a booking, refund or support request, you'll see it here.</p></section>
+  <% } else { %>
+    <section class="ap-card nt-list">
+      <% const ICON = { booking: 'fa-suitcase-rolling', refund: 'fa-receipt', support: 'fa-life-ring', listing: 'fa-house', payment: 'fa-credit-card', account: 'fa-user' }; %>
+      <% list.forEach(n => { %>
+        <form method="POST" action="/notifications/<%= n._id %>/open" class="nt-item<%= n.readAt ? '' : ' nt-unread' %>">
+          <button type="submit">
+            <span class="nt-ico"><i class="fa-solid <%= ICON[n.kind] || 'fa-bell' %>" aria-hidden="true"></i></span>
+            <span class="nt-text"><b><%= n.title %></b><% if (n.body) { %><span><%= n.body %></span><% } %><small><%= fmtDateTime(n.createdAt) %><%= n.readAt ? '' : ' · new' %></small></span>
+          </button>
+        </form>
+      <% }) %>
+    </section>
+  <% } %>
+</div>

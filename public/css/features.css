@@ -413,3 +413,59 @@ html[data-theme="dark"] :is(.ap-card, .sy-card, .lc, .tr-card, .hd-stat, .sn-dro
 .hd-appr-wait { background:#fff4e5; color:#8a4b00; }
 .hd-appr-no { background:#fdecee; color:#9b1c2e; }
 .sx-annbar a { color:inherit; font-weight:700; text-decoration:underline; }
+
+/* Refunds page */
+.rf-card { scroll-margin-top:90px; }
+.rf-card.rf-checked { border:2px solid var(--sx-accent); }
+.rf-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+.rf-head h3 { margin:0 0 2px; }
+.rf-status { font-size:.85rem; }
+.rf-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px 18px; margin:14px 0 6px; }
+.rf-grid dt { font-size:.78rem; color:var(--sx-mute); font-weight:600; text-transform:uppercase; letter-spacing:.02em; }
+.rf-grid dd { margin:2px 0 0; font-weight:600; word-break:break-all; }
+.rf-next { margin:10px 0 4px; }
+.rf-time, .rf-hint { font-size:.9rem; }
+.rf-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
+.rf-actions form { margin:0; }
+.rf-links { margin:12px 0 0; font-size:.9rem; }
+.rf-test { background:#eef3ff; color:#1d3a78; }
+.rf-empty { text-align:center; padding:36px 20px; }
+.rf-empty > i { font-size:2rem; color:var(--sx-accent); }
+.rf-foot { text-align:center; font-size:.85rem; margin-top:18px; }
+
+/* Notification centre */
+.nt-head { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; }
+.nt-list { padding:6px; }
+.nt-item { margin:0; }
+.nt-item button { display:flex; gap:12px; width:100%; text-align:left; background:none; border:0; padding:12px; border-radius:12px; cursor:pointer; color:inherit; font:inherit; }
+.nt-item button:hover { background:var(--sx-soft); }
+.nt-unread button { background:#fff4f6; }
+.nt-ico { flex:0 0 36px; height:36px; border-radius:50%; background:var(--sx-soft); display:flex; align-items:center; justify-content:center; color:var(--sx-accent); }
+.nt-text { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.nt-text span { color:#444; }
+.nt-text small { color:var(--sx-mute); }
+.nt-unread .nt-text b::after { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--sx-accent); margin-left:8px; vertical-align:middle; }
+
+/* Support conversation */
+.sp-presence { display:flex; gap:10px; align-items:center; padding:10px 14px; border-radius:12px; margin-bottom:14px; font-size:.9rem; }
+.sp-presence.on { background:#e9f8ef; color:#14602f; }
+.sp-presence.off { background:#fff4e5; color:#8a4b00; }
+.sp-dot { width:9px; height:9px; border-radius:50%; background:currentColor; flex:0 0 9px; }
+.sp-msg.sp-system { background:transparent; border:1px dashed var(--sx-line); color:var(--sx-mute); }
+.sp-msg.sp-new { animation:spIn .3s ease; }
+@keyframes spIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+.sp-attach { display:inline-block; margin-top:8px; }
+.sp-attach img { max-width:220px; max-height:180px; border-radius:10px; border:1px solid var(--sx-line); object-fit:cover; }
+.sp-seen { display:block; text-align:right; color:var(--sx-mute); font-size:.75rem; margin-top:4px; }
+.sp-file input { display:block; margin-top:6px; }
+.sp-resolution { align-items:flex-start; }
+.sp-note { padding:10px 12px; background:#fffbea; border-radius:10px; margin-bottom:8px; }
+.sp-note p { margin:4px 0 0; white-space:pre-wrap; }
+.sp-ctx { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; }
+.sp-ctx small { display:block; color:var(--sx-mute); }
+.sp-quick { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.sp-quick .chip { cursor:pointer; border:1px solid var(--sx-line); text-decoration:none; font:inherit; font-size:.85rem; }
+.sp-quick .chip:hover { border-color:var(--sx-accent); color:var(--sx-accent); }
+.sp-update select { width:100%; }
+.sp-targets input { width:90px; }
+.hd-stat.hd-stat-bad b { color:#c0152f; }

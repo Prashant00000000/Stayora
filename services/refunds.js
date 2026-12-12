@@ -1,0 +1,167 @@
+// Refunds: start one with the payment gateway, follow its status (webhooks, "check now"), and tell the guest.
+// The status on the booking only moves when the gateway tells us something:
+//   requested  -> we saved the refund and are about to ask the gateway
+//   initiated  -> the gateway accepted the refund (Razorpay "pending": it is with the bank)
+//   processed  -> the gateway says it has sent the money back (Razorpay "processed")
+//   failed     -> the gateway refused it, or we could not reach it; the team is told and can retry
+//   attention  -> still not processed long after it started: an admin has to look
+// "credited" exists for gateways that confirm the money reached the account; Razorpay does not, so it is never set.
+// Sandbox (no Razorpay keys): the refund is a test, marked refundTest, and the pages say no real money moved.
+const Booking = require("../Models/booking.js");
+const Payment = require("../Models/payment.js");
+const User = require("../Models/user.js");
+const payments = require("./payments.js");
+const { notify } = require("./notify.js");
+const { sendMail, templates } = require("../utils/mailer.js");
+
+const LABELS = {
+    none: "No refund",
+    not_eligible: "Not eligible",
+    requested: "Refund requested",
+    pending: "Refund pending",
+    initiated: "Refund initiated",
+    processing: "Refund processing",
+    processed: "Refund processed",
+    credited: "Refund credited",
+    failed: "Refund failed",
+    attention: "Being checked by our team"
+};
+// Badge colour for each status
+const TONE = { none: "done", not_eligible: "done", requested: "warn", pending: "warn", initiated: "warn", processing: "warn", processed: "ok", credited: "ok", failed: "bad", attention: "bad" };
+
+// Razorpay: "normal speed refunds take 5-7 working days to reach the customer" (Razorpay refund docs).
+// Only shown for real Razorpay refunds, never for test ones.
+const PROVIDER_DAYS = { razorpay: "Razorpay says normal refunds usually reach your account in 5 to 7 working days. The exact time depends on your bank." };
+const LATE_DAYS = 10;   // initiated but not processed after this many days: an admin looks at it
+
+const baseUrl = () => (process.env.BASE_URL || "http://localhost:" + (process.env.PORT || 8080)).replace(/\/$/, "");
+const linkOf = (b) => `${baseUrl()}/refunds#b-${b._id}`;
+
+// Which statuses a gateway update may replace (it never goes backwards: a late "pending" can't undo "processed")
+const FROM = {
+    initiated: ["requested", "pending", "failed", "attention"],
+    processed: ["requested", "pending", "initiated", "processing", "failed", "attention"],
+    failed: ["requested", "pending", "initiated", "processing", "attention"]
+};
+
+// Ask the gateway to refund `amount` for this booking. Safe to call twice: the booking is claimed first.
+// Only from "none" or "failed" (a failed refund moved no money); never while one is already with the gateway.
+async function start(bookingId, { amount, paymentId, full }) {
+    const now = new Date();
+    // Claim: only one caller moves it to "requested" (a double click or a webhook racing the browser can't refund twice)
+    const b = await Booking.findOneAndUpdate(
+        { _id: bookingId, "cancel.refundStatus": { $in: ["none", "failed"] } },
+        { $set: { "cancel.refundStatus": "requested", "cancel.refundRequestedAt": now, "cancel.refundUpdatedAt": now }, $unset: { "cancel.refundError": 1 } },
+        { returnDocument: "after" }
+    );
+    if (!b) return null;
+    const pay = await Payment.findById(paymentId || b.payment);
+    if (!pay || !pay.providerPaymentId) return fail(b, "No payment found to refund");
+    try {
+        const r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R` });
+        await Payment.updateOne({ _id: pay._id }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status } } });
+        const set = { "cancel.refundId": r.id, "cancel.refundTest": !!r.test, "cancel.refundInitiatedAt": now, "cancel.refundUpdatedAt": now, "cancel.refundAmount": amount,
+            paymentStatus: full ? "refunded" : "partially_refunded" };
+        if (r.arn) set["cancel.refundArn"] = r.arn;
+        if (r.status === "processed") { set["cancel.refundStatus"] = "processed"; set["cancel.refundProcessedAt"] = now; }
+        else if (r.status === "failed") set["cancel.refundStatus"] = "failed";
+        else set["cancel.refundStatus"] = "initiated";
+        const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "requested" }, { $set: set }, { returnDocument: "after" });
+        if (upd) await tell(upd);
+        return upd;
+    } catch (e) {
+        console.error("[refund] fail:", b.code, e.message);
+        return fail(b, e.message);
+    }
+}
+
+async function fail(b, why) {
+    const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "requested" },
+        { $set: { "cancel.refundStatus": "failed", "cancel.refundError": String(why || "").slice(0, 200), "cancel.refundUpdatedAt": new Date() } }, { returnDocument: "after" });
+    if (upd) await tell(upd);
+    return upd;
+}
+
+// The gateway told us something about a refund (webhook or "check now"). Returns the booking if it changed.
+async function applyGateway(r) {
+    if (!r || !r.id || !FROM[toOurs(r.status)]) return null;
+    const ours = toOurs(r.status);
+    const now = new Date();
+    const set = { "cancel.refundStatus": ours, "cancel.refundUpdatedAt": now, "cancel.refundCheckedAt": now };
+    if (ours === "processed") set["cancel.refundProcessedAt"] = now;
+    if (ours === "initiated") set["cancel.refundInitiatedAt"] = now;
+    if (r.arn) set["cancel.refundArn"] = r.arn;
+    const upd = await Booking.findOneAndUpdate({ "cancel.refundId": r.id, "cancel.refundStatus": { $in: FROM[ours] } }, { $set: set }, { returnDocument: "after" });
+    if (upd) {
+        await Payment.updateOne({ "refunds.providerRefundId": r.id }, { $set: { "refunds.$.status": r.status } }).catch(() => { });
+        await tell(upd);
+    } else if (r.arn) {
+        await Booking.updateOne({ "cancel.refundId": r.id, "cancel.refundArn": { $exists: false } }, { $set: { "cancel.refundArn": r.arn } });
+    }
+    return upd;
+}
+const toOurs = (s) => s === "processed" ? "processed" : s === "failed" ? "failed" : "initiated";
+
+// "My refund hasn't arrived": ask the gateway for the latest, then report what we know.
+async function check(b) {
+    const c = b.cancel || {};
+    let changed = null, asked = false, error = null;
+    if (c.refundId && !c.refundTest && ["initiated", "processing", "attention", "pending"].includes(c.refundStatus)) {
+        try {
+            const r = await payments.fetchRefund(c.refundId);
+            if (r) { asked = true; changed = await applyGateway(r); }
+        } catch (e) { error = "We couldn't reach the payment provider just now. Please try again in a few minutes."; }
+    }
+    await Booking.updateOne({ _id: b._id }, { $set: { "cancel.refundCheckedAt": new Date() } });
+    return { booking: changed || await Booking.findById(b._id).lean(), asked, error };
+}
+
+// What to tell the guest about this refund right now (used by the refunds page and "check now")
+function explain(b, now = new Date()) {
+    const c = b.cancel || {};
+    const st = c.refundStatus || "none";
+    const days = (d) => d ? Math.floor((now - new Date(d)) / 86400000) : 0;
+    const out = { status: st, label: LABELS[st] || st, tone: TONE[st] || "done", test: !!c.refundTest, timeline: "", next: "", canComplain: false };
+    if (c.refundTest) out.timeline = "Test mode: this was a simulated payment and refund. No real money was charged or returned.";
+    else if (["initiated", "processed"].includes(st) && c.refundId) out.timeline = PROVIDER_DAYS.razorpay;
+    if (st === "requested") out.next = "We are sending your refund to the payment provider. This page updates when they confirm it.";
+    else if (st === "initiated") { out.next = "The payment provider has accepted your refund and is sending it to your bank."; out.canComplain = days(c.refundInitiatedAt) >= 7; }
+    else if (st === "processed") { out.next = c.refundTest ? "" : "The payment provider has sent the money back. If you don't see it yet, your bank may still be adding it."; out.canComplain = !c.refundTest && days(c.refundProcessedAt) >= 7; }
+    else if (st === "failed") { out.next = "The refund could not be completed by the payment provider. Our team has been told and will fix it. You don't need to pay or do anything."; out.canComplain = true; }
+    else if (st === "attention") { out.next = "Your refund is taking longer than expected, so our team is checking it with the payment provider."; out.canComplain = true; }
+    else if (st === "not_eligible") out.next = "Under the cancellation policy no refund was due for this booking.";
+    return out;
+}
+
+// Email + bell, once per booking and status
+async function tell(b) {
+    const st = b.cancel && b.cancel.refundStatus;
+    if (!["initiated", "processed", "failed", "attention"].includes(st)) return;
+    const amount = "₹" + Number(b.cancel.refundAmount || 0).toLocaleString("en-IN");
+    const t = {
+        initiated: ["Refund initiated", `Your refund of ${amount} for booking ${b.code} was accepted by the payment provider.`],
+        processed: [b.cancel.refundTest ? "Test refund done" : "Refund processed", b.cancel.refundTest ? `Test mode: the ${amount} refund for ${b.code} is simulated. No real money moved.` : `The payment provider has sent your refund of ${amount} for ${b.code} to your bank.`],
+        failed: ["Refund needs our help", `The refund of ${amount} for ${b.code} did not go through. Our team is fixing it.`],
+        attention: ["We're checking your refund", `Your refund for ${b.code} is taking longer than expected. Our team is checking it.`]
+    }[st];
+    const fresh = await notify(b.guest, `refund:${b._id}:${st}:${b.cancel.refundId || ""}`, { kind: "refund", title: t[0], body: t[1], link: `/refunds#b-${b._id}` });
+    if (!fresh) return;   // already told about this exact status
+    const user = await User.findById(b.guest).select("username email").lean();
+    const to = (user && user.email) || b.guestEmail;
+    if (to) sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), linkOf(b)) }).catch(e => console.error("[refund mail]", e.message));
+}
+
+// Daily: refunds stuck in "initiated" for too long go to an admin (and the guest is told we are checking)
+async function sweepLate(now = new Date()) {
+    const late = await Booking.find({ "cancel.refundStatus": "initiated", "cancel.refundInitiatedAt": { $lt: new Date(now - LATE_DAYS * 86400000) } }).limit(200);
+    let n = 0;
+    for (const b of late) {
+        const r = await check(b);
+        if (r.booking && r.booking.cancel && r.booking.cancel.refundStatus !== "initiated") continue;   // the gateway had news
+        const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "initiated" }, { $set: { "cancel.refundStatus": "attention", "cancel.refundUpdatedAt": new Date() } }, { returnDocument: "after" });
+        if (upd) { n++; await tell(upd); }
+    }
+    return n;
+}
+
+module.exports = { LABELS, TONE, LATE_DAYS, start, applyGateway, check, explain, sweepLate, tell };

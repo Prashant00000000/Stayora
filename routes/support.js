@@ -1,13 +1,17 @@
 // Help & support: user seedha Stayora (admin) ko likhe, admin jawab de, aur ek saath hazaaron logon ko bhi.
-//  - User:  /support (mere tickets), /support/new, /support/:id (baatcheet)
-//  - Admin: /admin/support (queue + filters + bulk reply), /admin/support/:id, announcements (sabko banner)
+//  - User:  /support (mere tickets), /support/new, /support/:id (baatcheet, har kuch second mein naye message),
+//           reopen, screenshot, "Call me"
+//  - Admin: /admin/support (queue + numbers + filters + bulk reply), /admin/support/:id (reply, status, priority,
+//           assign, internal notes, escalate, resolve with a written resolution, refund check), announcements
 // Lakh log ek hi problem likhein to: ek user + booking + category par ek hi khula ticket (dobara likhna usi mein judta hai),
 // admin filter karke "sab matching tickets ko reply" karta hai (ek updateMany), aur upar banner laga deta hai.
+// Har jagah owner check server par hota hai: dusre ka ticket 404, admin ke routes requireAdmin ke peeche.
 const express = require("express");
 const mongoose = require("mongoose");
 const Joi = require("joi");
 const SupportTicket = require("../Models/supportTicket.js");
 const Announcement = require("../Models/announcement.js");
+const Payment = require("../Models/payment.js");
 const announcements = require("../services/announcements.js");
 const { clearCache } = require("../utils/cache.js");
 const { escRx } = require("../utils/search.js");
@@ -17,13 +21,21 @@ const { normalizePhone } = require("../utils/sms.js");
 const { encrypt, decrypt } = require("../utils/crypto.js");
 const alerts = require("../services/adminAlerts.js");
 const callQueue = require("../services/callQueue.js");
+const sla = require("../services/supportSla.js");
+const refunds = require("../services/refunds.js");
+const { notify } = require("../services/notify.js");
+const { uploadScreenshot, removeFiles } = require("../utils/upload.js");
+const { persistFiles, cloudOn } = require("../utils/storage.js");
+const pricing = require("../utils/pricing.js");
 
-const { CATEGORIES, URGENT, STATUSES, MAX_MESSAGES, LANGS } = SupportTicket;
+const { CATEGORIES, URGENT, STATUSES, USER_STATUSES, ACTIVE, DONE, TONE, PRIORITIES, PRIORITY_OF, MAX_MESSAGES, LANGS } = SupportTicket;
 const FORM_CATEGORIES = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== "callback"));   // "Call me" ka apna form hai
 const MAX_OPEN_PER_USER = 5;
 const BULK_MAX_IDS = 500;
 const BULK_EMAIL_CAP = 25;      // Gmail din mein ~500 email hi bhejta hai; baaki ko site par badge + banner dikhta hai
 const PAGE_SIZE = 50;
+const ADMIN_SET = ["open", "assigned", "in_progress", "waiting_user", "waiting_provider", "escalated"];   // admin can pick these directly
+const attachOk = () => cloudOn() || !process.env.VERCEL;   // screenshots only where they can be stored and shown
 
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 const clean = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/\n{3,}/g, "\n\n").trim();
@@ -47,7 +59,16 @@ const callbackSchema = Joi.object({
     booking: Joi.string().allow("").default(""),
     note: Joi.string().trim().allow("").max(300).default("")
 });
-const adminReplySchema = Joi.object({ body: Joi.string().trim().allow("").max(2000).default(""), status: Joi.string().valid(...Object.keys(STATUSES)).default("answered") });
+// "answered" is the old name for waiting_user (still accepted); "resolved" here needs the reply as the resolution
+const adminReplySchema = Joi.object({ body: Joi.string().trim().allow("").max(2000).default(""), status: Joi.string().valid(...ADMIN_SET, "answered", "resolved").default("waiting_user") });
+const updateSchema = Joi.object({
+    status: Joi.string().valid(...ADMIN_SET, "closed").allow("").default(""),
+    priority: Joi.string().valid(...Object.keys(PRIORITIES)).allow("").default(""),
+    assign: Joi.string().allow("").max(40).default("")      // "me", "none" or an admin's id
+});
+const noteSchema = Joi.object({ body: Joi.string().trim().min(2).max(2000).required().messages({ "string.min": "Write the note first", "string.empty": "Write the note first", "any.required": "Write the note first" }) });
+const resolveSchema = Joi.object({ resolution: Joi.string().trim().min(10).max(1000).required().messages({ "string.min": "Write what was done to solve it (at least 10 characters)", "string.empty": "Write what was done to solve it", "any.required": "Write what was done to solve it" }) });
+const targetSchema = Joi.object(Object.fromEntries(Object.keys(sla.DEFAULT_TARGETS).map(k => [k, Joi.number().integer().min(1).max(720).required()])));
 const bulkSchema = Joi.object({
     ids: Joi.alternatives().try(Joi.array().items(Joi.string()), Joi.string()).default([]),
     scope: Joi.string().valid("selected", "all").default("selected"),
@@ -58,6 +79,7 @@ const bulkSchema = Joi.object({
     // filters (scope=all)
     status: Joi.string().allow("").default(""),
     category: Joi.string().allow("").default(""),
+    priority: Joi.string().allow("").default(""),
     q: Joi.string().allow("").max(80).default("")
 });
 const annSchema = Joi.object({
@@ -68,41 +90,49 @@ const annSchema = Joi.object({
     days: Joi.number().integer().min(1).max(30).default(3)
 });
 
-// Admin ke ready jawab (form mein ek click se bhar jaate hain)
+// Admin ke ready jawab (form mein ek click se bhar jaate hain). No promises about days: the refund page shows
+// what the payment provider says.
 const CANNED = [
-    { label: "Refund on the way", text: "Your refund has been started. Banks usually take 5 to 7 working days to show it in your account. If it is not there after 7 working days, reply here with your bank statement and we will check it." },
-    { label: "Payment failed, not charged", text: "Your payment did not go through, so the booking was not made. If money was taken from your account, your bank will return it automatically within 5 to 7 working days. You can book again now." },
+    { label: "Refund with the provider", text: "We checked your refund with our payment provider. You can see its latest status and reference number on your Refunds page. If your bank doesn't show it after the time mentioned there, reply here with a bank statement screenshot (hide your card number) and we will raise it with the provider." },
+    { label: "Payment failed, not charged", text: "Your payment did not go through, so the booking was not confirmed. If money was taken from your account, please reply with the date, amount and a screenshot of the bank message (hide your card number), and we will check it with our payment provider." },
     { label: "Outage fixed", text: "The problem that stopped bookings is now fixed. Please try again. If it still does not work, reply here and tell us what you see on the screen." },
     { label: "We are looking into it", text: "Thank you for telling us. We are looking into this and will reply here as soon as we have an update." },
     { label: "Need booking code", text: "Please reply with your booking code (it starts with STY-, you can find it on your e-ticket) so we can check this for you." }
 ];
 
-function adminFilter(src) {
+function adminFilter(src, extra = {}) {
     const f = {};
     if (STATUSES[src.status]) f.status = src.status;
-    else if (src.status === "active" || !src.status) f.status = { $in: ["open", "answered"] };
+    else if (src.status === "all") { /* everything */ }
+    else if (src.status === "overdue" && extra.overdue) Object.assign(f, extra.overdue);
+    else f.status = { $in: ACTIVE };          // "active" or empty
     if (CATEGORIES[src.category]) f.category = src.category;
     else if (src.category === "urgent") f.urgent = true;
+    if (PRIORITIES[src.priority]) f.priority = src.priority;
+    if (src.assigned === "none") f.assignedTo = null;
+    else if (src.assigned && mongoose.isValidObjectId(src.assigned)) f.assignedTo = src.assigned;
     const q = String(src.q || "").trim().slice(0, 80);
     if (q) {
         const rx = new RegExp(escRx(q), "i");
-        f.$or = [{ ref: rx }, { subject: rx }, { userName: rx }, { userEmail: rx }, { bookingCode: rx }];
+        f.$and = [{ $or: [{ ref: rx }, { subject: rx }, { userName: rx }, { userEmail: rx }, { bookingCode: rx }] }];
     }
     return f;
 }
 
 module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, setFlash, makeLimiter, safePath }) {
     const router = express.Router();
-    const createLimiter = makeLimiter(5, 60 * 60 * 1000);      // ek ghante mein 5 naye ticket / IP
+    const createLimiter = makeLimiter(10, 60 * 60 * 1000);     // ek ghante mein 10 naye ticket / IP (college/office Wi-Fi share one IP; each user also has MAX_OPEN_PER_USER)
     const replyLimiter = makeLimiter(30, 10 * 60 * 1000);
+    const pollLimiter = makeLimiter(240, 10 * 60 * 1000);
     const parse = (schema, src) => schema.validate(src, { abortEarly: true, stripUnknown: true });
     const idOr404 = (id) => { if (!mongoose.isValidObjectId(id)) throw new Expresserror("Support request not found", 404); };
-    const msg = (req, from, body, bulk = false) => ({ from, author: req.user._id, authorName: from === "admin" ? "Stayora support" : (req.user.name || req.user.username), body, bulk, at: new Date() });
+    const msg = (req, from, body, extra = {}) => ({ from, author: req.user._id, authorName: from === "admin" ? "Stayora support" : (req.user.name || req.user.username), body, at: new Date(), ...extra });
+    const sysMsg = (body) => ({ from: "admin", authorName: "Stayora", system: true, body, at: new Date() });
 
     // User ki booking (guest ya host); kisi aur ki booking ho to null
     async function myBooking(req, id) {
         if (!id || !mongoose.isValidObjectId(id)) return null;
-        const b = await Booking.findById(id).select("code guest host snapshot checkIn checkOut status paymentStatus").lean();
+        const b = await Booking.findById(id).select("code guest host snapshot checkIn checkOut status paymentStatus total createdAt cancel checkedInAt holdExpiresAt").lean();
         if (!b) return null;
         const uid = String(req.user._id);
         return (String(b.guest) === uid || (b.host && String(b.host) === uid)) ? b : null;
@@ -116,14 +146,61 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             .catch(e => console.error("[support mail]", e.message));
     }
 
+    // How urgent: from the category, raised when money is stuck or the guest is at the door
+    function priorityFor(category, booking) {
+        let p = PRIORITY_OF[category] || "normal";
+        if (booking) {
+            const c = booking.cancel || {};
+            if (category === "refund" && ["failed", "attention"].includes(c.refundStatus)) p = "urgent";
+            const soon = booking.status === "confirmed" && new Date(booking.checkIn) - pricing.todayIST() <= 2 * 86400000 && new Date(booking.checkOut) > pricing.todayIST();
+            if (["listing", "host", "booking"].includes(category) && soon) p = "urgent";   // e.g. property unavailable right before / during the stay
+        }
+        return p;
+    }
+
+    // A screenshot that came with the form, stored like listing photos. Returns { url } or { error }.
+    async function screenshotOf(req) {
+        if (req.uploadError) return { error: req.uploadError };
+        if (!req.file) return {};
+        if (!attachOk()) { removeFiles([req.file]); return { error: "Screenshots can't be uploaded right now. Please describe the problem in words." }; }
+        try { const [url] = await persistFiles([req.file]); return { url }; }
+        catch (e) { return { error: "The screenshot could not be uploaded. Please try again." }; }
+    }
+
+    // New request, or add to the open one about the same thing. Used by the form, refunds and booking pages.
+    async function openTicket(req, { category, subject, body, booking, attachment }) {
+        const m = msg(req, "user", body, attachment ? { attachment } : {});
+        const same = await SupportTicket.findOne({ user: req.user._id, category, booking: booking ? booking._id : null, status: { $in: ACTIVE } }).select("_id").lean();
+        if (same) {
+            await SupportTicket.updateOne({ _id: same._id }, {
+                $push: { messages: { $each: [m], $slice: -MAX_MESSAGES } },
+                $set: { status: "open", unreadAdmin: true, lastMessageAt: new Date() }
+            });
+            return { id: same._id, merged: true };
+        }
+        const open = await SupportTicket.countDocuments({ user: req.user._id, status: { $in: ACTIVE } });
+        if (open >= MAX_OPEN_PER_USER) return { error: `You already have ${open} open requests. Please reply in one of them, or mark solved ones as solved.` };
+        const priority = priorityFor(category, booking);
+        const t = await SupportTicket.create({
+            user: req.user._id, userName: req.user.username, userEmail: req.user.email,
+            category, priority, urgent: ["urgent", "high"].includes(priority), subject: clean(subject).slice(0, 120),
+            booking: booking ? booking._id : undefined, bookingCode: booking ? booking.code : undefined,
+            messages: [m]
+        });
+        notifyAdmin(req, t);
+        await notify(req.user._id, `support:${t._id}:created`, { kind: "support", title: "Support request received", body: `${t.ref}: ${t.subject}`, link: `/support/${t._id}` });
+        if (t.userEmail) sendMail({ to: t.userEmail, ...templates.supportCreated(t, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
+        return { id: t._id, ticket: t };
+    }
+
     // ---------------- User ----------------
     router.get("/support", isLoggedIn, wrapAsync(async (req, res) => {
         const tickets = await SupportTicket.find({ user: req.user._id }).sort({ lastMessageAt: -1 }).limit(100)
-            .select("ref category subject status unreadUser lastMessageAt bookingCode urgent").lean();
+            .select("ref category subject status unreadUser lastMessageAt bookingCode urgent priority").lean();
         const waitingNow = await callQueue.waiting();
         res.render("support/list.ejs", {
             callInfo: { waiting: waitingNow, busy: waitingNow >= callQueue.BUSY_AT(), hours: callQueue.hoursText(), when: callQueue.whenText(callQueue.estimate(waitingNow + 1)) },
-            pageTitle: "Help & support", tickets, CATEGORIES, STATUSES, CALL_LANGS: LANGS, INTENTS: helpbot.INTENTS,
+            pageTitle: "Help & support", tickets, CATEGORIES, STATUSES: USER_STATUSES, TONE, CALL_LANGS: LANGS, INTENTS: helpbot.INTENTS,
             phoneLast4: req.user.phoneVerified ? (req.user.phoneLast4 || "") : ""
         });
     }));
@@ -131,16 +208,17 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     router.get("/support/new", isLoggedIn, wrapAsync(async (req, res) => {
         const [booking, recent] = await Promise.all([
             myBooking(req, req.query.booking),
-            Booking.find({ $or: [{ guest: req.user._id }, { host: req.user._id }], status: { $in: ["pending", "confirmed", "cancelled"] } })
+            Booking.find({ $or: [{ guest: req.user._id }, { host: req.user._id }], status: { $in: ["pending_payment", "confirmed", "cancelled"] } })
                 .sort({ createdAt: -1 }).limit(20).select("code snapshot checkIn").lean()
         ]);
         const category = FORM_CATEGORIES[req.query.category] ? req.query.category : "";
-        res.render("support/new.ejs", { pageTitle: "Contact Stayora support", booking, recent, category, CATEGORIES: FORM_CATEGORIES, URGENT, values: {} });
+        const ctx = booking ? { stage: pricing.stageOf(booking), refund: booking.cancel && booking.cancel.at ? refunds.explain(booking) : null, isGuest: String(booking.guest) === String(req.user._id) } : null;
+        res.render("support/new.ejs", { pageTitle: "Contact Stayora support", booking, ctx, recent, category, CATEGORIES: FORM_CATEGORIES, URGENT, values: {}, attachOk: attachOk() });
     }));
 
-    router.post("/support", isLoggedIn, createLimiter, wrapAsync(async (req, res) => {
+    router.post("/support", isLoggedIn, createLimiter, uploadScreenshot, wrapAsync(async (req, res) => {
         const { error, value } = parse(newSchema, req.body);
-        const again = (m) => { setFlash(req, "error", m); res.redirect("/support/new" + (req.body && mongoose.isValidObjectId(req.body.booking) ? `?booking=${req.body.booking}` : "")); };
+        const again = (m) => { if (req.file) removeFiles([req.file]); setFlash(req, "error", m); res.redirect("/support/new" + (req.body && mongoose.isValidObjectId(req.body.booking) ? `?booking=${req.body.booking}` : "")); };
         if (error) return again(error.details[0].message);
         const body = clean(value.body);
         if (body.length < 2) return again("Write a message first");
@@ -149,28 +227,15 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             booking = await myBooking(req, value.booking);
             if (!booking) return again("That booking was not found in your account.");
         }
-
-        // Same problem dobara likha? Naya ticket mat banao, purane khule ticket mein jod do.
-        const same = await SupportTicket.findOne({ user: req.user._id, category: value.category, booking: booking ? booking._id : null, status: { $ne: "resolved" } }).select("_id messages").lean();
-        if (same) {
-            await SupportTicket.updateOne({ _id: same._id }, {
-                $push: { messages: { $each: [msg(req, "user", body)], $slice: -MAX_MESSAGES } },
-                $set: { status: "open", unreadAdmin: true, lastMessageAt: new Date() }
-            });
+        const shot = await screenshotOf(req);
+        if (shot.error) return again(shot.error);
+        const r = await openTicket(req, { category: value.category, subject: value.subject, body, booking, attachment: shot.url });
+        if (r.error) return again(r.error);
+        if (r.merged) {
             setFlash(req, "success", "You already have an open request about this, so we added your message to it.");
-            return res.redirect(`/support/${same._id}`);
+            return res.redirect(`/support/${r.id}`);
         }
-        const open = await SupportTicket.countDocuments({ user: req.user._id, status: { $ne: "resolved" } });
-        if (open >= MAX_OPEN_PER_USER) return again(`You already have ${open} open requests. Please reply in one of them, or mark solved ones as solved.`);
-
-        const t = await SupportTicket.create({
-            user: req.user._id, userName: req.user.username, userEmail: req.user.email,
-            category: value.category, urgent: URGENT.includes(value.category), subject: clean(value.subject),
-            booking: booking ? booking._id : undefined, bookingCode: booking ? booking.code : undefined,
-            messages: [msg(req, "user", body)]
-        });
-        notifyAdmin(req, t);
-
+        const t = r.ticket;
         setFlash(req, "success", `Request ${t.ref} sent. Stayora support will reply here${t.urgent ? " (money and safety problems are answered first)" : ""}.`);
         res.redirect(`/support/${t._id}`);
     }));
@@ -182,31 +247,77 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         return t;
     }
 
+    // Messages for the page (and for the 10-second refresh). Internal notes never leave the admin side.
+    const view = (t) => ({
+        status: t.status, label: USER_STATUSES[t.status] || t.status, tone: TONE[t.status] || "warn",
+        seenByStayora: t.adminReadAt ? new Date(t.adminReadAt).toISOString() : null,
+        count: t.messages.length,
+        messages: t.messages.map(m => ({ from: m.from, name: m.from === "admin" ? (m.system ? "Stayora" : "Stayora support") : "You", body: m.body, at: new Date(m.at).toISOString(), system: !!m.system, attachment: m.attachment || null }))
+    });
+
     router.get("/support/:id", isLoggedIn, wrapAsync(async (req, res) => {
         const t = await ownTicket(req);
-        if (t.unreadUser) { t.unreadUser = false; await t.save(); }
+        await SupportTicket.updateOne({ _id: t._id }, { $set: { unreadUser: false, userReadAt: new Date() } });
         const pos = await callQueue.positionOf(t);
         const queue = pos ? { pos, when: callQueue.whenText(callQueue.estimate(pos)), hours: callQueue.hoursText() } : null;
-        res.render("support/thread.ejs", { queue, pageTitle: `${t.ref} · Support`, tk: t, CATEGORIES, STATUSES, admin: false });
+        const booking = t.booking ? await myBooking(req, t.booking) : null;
+        res.render("support/thread.ejs", { queue, pageTitle: `${t.ref} · Support`, tk: t, live: view(t), booking, refundInfo: booking && booking.cancel && booking.cancel.at ? refunds.explain(booking) : null,
+            CATEGORIES, STATUSES: USER_STATUSES, TONE, admin: false, online: callQueue.isOpenNow(), hours: callQueue.hoursText(), attachOk: attachOk() });
     }));
 
-    router.post("/support/:id/reply", isLoggedIn, replyLimiter, wrapAsync(async (req, res) => {
+    // Live refresh (polling): the page asks every few seconds while it is open
+    router.get("/support/:id/live", isLoggedIn, pollLimiter, wrapAsync(async (req, res) => {
+        res.set("Cache-Control", "no-store");
+        idOr404(req.params.id);
+        const t = await SupportTicket.findOneAndUpdate({ _id: req.params.id, user: req.user._id }, { $set: { unreadUser: false, userReadAt: new Date() } }, { returnDocument: "after" }).lean();
+        if (!t) return res.status(404).json({ ok: false });
+        res.json({ ok: true, ...view(t), online: callQueue.isOpenNow() });
+    }));
+
+    router.post("/support/:id/reply", isLoggedIn, replyLimiter, uploadScreenshot, wrapAsync(async (req, res) => {
         const t = await ownTicket(req);
+        const back = `/support/${t._id}`;
+        const fail = (m) => { if (req.file) removeFiles([req.file]); setFlash(req, "error", m); res.redirect(back); };
+        if (t.status === "closed") return fail("This request is closed. Please open a new request.");
         const { error, value } = parse(replySchema, req.body);
         const body = error ? "" : clean(value.body);
-        if (!body || body.length < 2) { setFlash(req, "error", error ? error.details[0].message : "Write a message first"); return res.redirect(`/support/${t._id}`); }
-        await SupportTicket.updateOne({ _id: t._id }, {
-            $push: { messages: { $each: [msg(req, "user", body)], $slice: -MAX_MESSAGES } },
-            $set: { status: "open", unreadAdmin: true, lastMessageAt: new Date() }, $unset: { resolvedAt: 1 }
-        });
-        res.redirect(`/support/${t._id}#last`);
+        if (!body || body.length < 2) return fail(error ? error.details[0].message : "Write a message first");
+        const shot = await screenshotOf(req);
+        if (shot.error) return fail(shot.error);
+        const reopening = t.status === "resolved";
+        const upd = {
+            $push: { messages: { $each: [msg(req, "user", body, shot.url ? { attachment: shot.url } : {})], $slice: -MAX_MESSAGES } },
+            $set: { status: t.assignedTo && !reopening ? "in_progress" : "open", unreadAdmin: true, lastMessageAt: new Date(), userReadAt: new Date() },
+            $unset: { resolvedAt: 1 }
+        };
+        if (reopening) upd.$inc = { reopenCount: 1 };
+        await SupportTicket.updateOne({ _id: t._id }, upd);
+        if (reopening) await sla.tellUser({ ...t.toObject(), status: "open" }, "reopened");
+        res.redirect(`${back}#last`);
     }));
 
+    // "My problem is solved"
     router.post("/support/:id/resolve", isLoggedIn, wrapAsync(async (req, res) => {
         const t = await ownTicket(req);
-        await SupportTicket.updateOne({ _id: t._id }, { $set: { status: "resolved", resolvedAt: new Date(), unreadAdmin: false } });
-        setFlash(req, "success", "Marked as solved. Thank you! Reply anytime if the problem comes back.");
+        if (DONE.includes(t.status)) return res.redirect(`/support/${t._id}`);
+        await SupportTicket.updateOne({ _id: t._id }, { $set: { status: "resolved", resolvedAt: new Date(), unreadAdmin: false, resolution: "The user marked it as solved." } });
+        setFlash(req, "success", "Marked as solved. Thank you! If the problem comes back, press \"Not solved, reopen\".");
         res.redirect(`/support/${t._id}`);
+    }));
+
+    // "Not solved, reopen": only a solved request (a closed one needs a new request)
+    router.post("/support/:id/reopen", isLoggedIn, replyLimiter, wrapAsync(async (req, res) => {
+        const t = await ownTicket(req);
+        if (t.status !== "resolved") { setFlash(req, "error", t.status === "closed" ? "This request is closed. Please open a new request." : "This request is already open."); return res.redirect(`/support/${t._id}`); }
+        const why = clean((req.body && typeof req.body.body === "string" ? req.body.body : "").slice(0, 2000));
+        const now = new Date();
+        const upd = await SupportTicket.findOneAndUpdate({ _id: t._id, status: "resolved" }, {
+            $set: { status: "open", unreadAdmin: true, lastMessageAt: now }, $unset: { resolvedAt: 1 }, $inc: { reopenCount: 1 },
+            $push: { messages: { $each: [msg(req, "user", why.length >= 2 ? why : "The problem is not solved yet. I reopened this request.")], $slice: -MAX_MESSAGES } }
+        }, { returnDocument: "after" }).lean();
+        if (upd) await sla.tellUser(upd, "reopened");
+        setFlash(req, "success", "Request reopened. Our team will look at it again.");
+        res.redirect(`/support/${t._id}#last`);
     }));
 
     // ---------- Smart Help bot (free, bina AI) ----------
@@ -241,7 +352,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const body = clean(value.note) || `Please call me back in ${lang}.`;
         const fields = { callbackPhoneEnc: encrypt(phone), callbackLast4: phone.slice(-4), callbackLang: value.lang };
 
-        const same = await SupportTicket.findOne({ user: req.user._id, category: "callback", status: { $ne: "resolved" } }).select("_id").lean();
+        const same = await SupportTicket.findOne({ user: req.user._id, category: "callback", status: { $in: ACTIVE } }).select("_id").lean();
         if (same) {
             await SupportTicket.updateOne({ _id: same._id }, {
                 $set: { ...fields, status: "open", unreadAdmin: true, lastMessageAt: new Date() },
@@ -252,7 +363,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             return res.redirect(`/support/${same._id}`);
         }
         const t = await SupportTicket.create({
-            user: req.user._id, userName: req.user.username, userEmail: req.user.email, category: "callback", urgent: true,
+            user: req.user._id, userName: req.user.username, userEmail: req.user.email, category: "callback", urgent: true, priority: "urgent",
             subject: `Please call me (${lang})`, booking: booking ? booking._id : undefined, bookingCode: booking ? booking.code : undefined,
             messages: [msg(req, "user", body)], ...fields
         });
@@ -274,37 +385,57 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     const admin = [isLoggedIn, requireAdmin];
 
     router.get("/admin/support", ...admin, wrapAsync(async (req, res) => {
-        const q = { status: String(req.query.status || ""), category: String(req.query.category || ""), q: String(req.query.q || "").slice(0, 80) };
+        await sla.sweep().catch(e => console.error("[support sweep]", e.message));
+        const q = { status: String(req.query.status || ""), category: String(req.query.category || ""), priority: String(req.query.priority || ""), assigned: String(req.query.assigned || "").replace("me", String(req.user._id)), q: String(req.query.q || "").slice(0, 80) };
         const page = Math.max(1, Math.min(200, parseInt(req.query.page, 10) || 1));
-        const filter = adminFilter(q);
-        const [tickets, total, byStatus, byCat] = await Promise.all([
+        const targets = await sla.targets();
+        const filter = adminFilter(q, { overdue: sla.overdueFilter(targets) });
+        const [tickets, total, byStatus, byCat, stats, admins] = await Promise.all([
             SupportTicket.find(filter).sort({ urgent: -1, lastMessageAt: 1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
-                .select("ref userName userEmail category urgent subject bookingCode status unreadAdmin lastMessageAt createdAt callbackLang").lean(),
+                .select("ref userName userEmail category urgent priority subject bookingCode status unreadAdmin lastMessageAt createdAt callbackLang assignedName").lean(),
             SupportTicket.countDocuments(filter),
             SupportTicket.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }]),
-            SupportTicket.aggregate([{ $match: { status: { $ne: "resolved" } } }, { $group: { _id: "$category", n: { $sum: 1 } } }])
+            SupportTicket.aggregate([{ $match: { status: { $in: ACTIVE } } }, { $group: { _id: "$category", n: { $sum: 1 } } }]),
+            sla.stats(),
+            User.find({ role: "admin" }).select("username").limit(50).lean()
         ]);
         const counts = Object.fromEntries(byStatus.map(x => [x._id, x.n]));
         const catCounts = Object.fromEntries(byCat.map(x => [x._id, x.n]));
         res.render("admin/support.ejs", { alertStatus: alerts.status(), callsWaiting: await callQueue.waiting(),
-            pageTitle: "Support requests", tickets, total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), q,
-            counts, catCounts, CATEGORIES, STATUSES, CANNED, BULK_EMAIL_CAP
+            pageTitle: "Support requests", tickets, total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), q: { ...q, assigned: String(req.query.assigned || "") },
+            counts, catCounts, CATEGORIES, STATUSES, PRIORITIES, TONE, CANNED, BULK_EMAIL_CAP, stats, admins
         });
     }));
 
-    router.get("/admin/support/:id", ...admin, wrapAsync(async (req, res) => {
-        idOr404(req.params.id);
-        const t = await SupportTicket.findById(req.params.id).select("+callbackPhoneEnc");
+    router.post("/admin/support/targets", ...admin, wrapAsync(async (req, res) => {
+        const { error, value } = parse(targetSchema, req.body);
+        if (error) { setFlash(req, "error", "Each target must be a whole number of hours from 1 to 720."); return res.redirect("/admin/support#targets"); }
+        await sla.setTargets(value, req.user._id);
+        setFlash(req, "success", "Response targets saved. Requests waiting longer than these are escalated.");
+        res.redirect("/admin/support#targets");
+    }));
+
+    async function adminTicket(id, extra = "") {
+        idOr404(id);
+        const t = await SupportTicket.findById(id).select("+notes" + extra);
         if (!t) throw new Expresserror("Support request not found", 404);
-        if (t.unreadAdmin) { t.unreadAdmin = false; await t.save(); }
+        return t;
+    }
+
+    router.get("/admin/support/:id", ...admin, wrapAsync(async (req, res) => {
+        const t = await adminTicket(req.params.id, " +callbackPhoneEnc");
+        await SupportTicket.updateOne({ _id: t._id }, { $set: { unreadAdmin: false, adminReadAt: new Date() } });
         let callPhone = null;
         try { callPhone = t.callbackPhoneEnc ? decrypt(t.callbackPhoneEnc) : null; } catch { callPhone = null; }
-        const [booking, user, others] = await Promise.all([
-            t.booking ? Booking.findById(t.booking).select("code status paymentStatus total checkIn checkOut snapshot cancel guestName").lean() : null,
+        const [booking, user, others, admins] = await Promise.all([
+            t.booking ? Booking.findById(t.booking).select("code status paymentStatus total checkIn checkOut snapshot cancel guestName payment createdAt").lean() : null,
             User.findById(t.user).select("username email disabled warnings createdAt").lean(),
-            SupportTicket.find({ user: t.user, _id: { $ne: t._id } }).sort({ lastMessageAt: -1 }).limit(10).select("ref subject status").lean()
+            SupportTicket.find({ user: t.user, _id: { $ne: t._id } }).sort({ lastMessageAt: -1 }).limit(10).select("ref subject status").lean(),
+            User.find({ role: "admin" }).select("username").limit(50).lean()
         ]);
-        res.render("admin/ticket.ejs", { pageTitle: `${t.ref} · Support`, tk: t, booking, user, others, CATEGORIES, STATUSES, CANNED, CALL_LANGS: LANGS, callPhone, admin: true });
+        const pay = booking && booking.payment ? await Payment.findById(booking.payment).select("provider providerPaymentId providerOrderId amount method brand last4 status failureReason createdAt refunds").lean() : null;
+        res.render("admin/ticket.ejs", { pageTitle: `${t.ref} · Support`, tk: t, booking, pay, refundInfo: booking && booking.cancel && booking.cancel.at ? refunds.explain(booking) : null,
+            user, others, admins, CATEGORIES, STATUSES, PRIORITIES, TONE, ADMIN_SET, CANNED, CALL_LANGS: LANGS, callPhone, admin: true });
     }));
 
     router.post("/admin/support/:id/reply", ...admin, wrapAsync(async (req, res) => {
@@ -313,16 +444,102 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const back = `/admin/support/${req.params.id}`;
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(back); }
         const body = clean(value.body);
-        const update = { $set: { status: value.status, lastMessageAt: new Date(), unreadAdmin: false } };
-        if (value.status === "resolved") update.$set.resolvedAt = new Date(); else update.$unset = { resolvedAt: 1 };
-        if (body) { update.$push = { messages: { $each: [msg(req, "admin", body)], $slice: -MAX_MESSAGES } }; update.$set.unreadUser = true; }
-        else if (value.status !== "resolved") { setFlash(req, "error", "Write a reply first"); return res.redirect(back); }
-        const t = await SupportTicket.findOneAndUpdate({ _id: req.params.id }, update, { returnDocument: "after" }).lean();
-        if (!t) throw new Expresserror("Support request not found", 404);
-        if (body && t.userEmail) {
-            sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
+        if (!body) { setFlash(req, "error", "Write a reply first"); return res.redirect(back); }
+        if (value.status === "resolved" && body.length < 10) { setFlash(req, "error", "To mark it solved, write what was done (at least 10 characters)."); return res.redirect(back); }
+        const now = new Date();
+        const m = msg(req, "admin", body);
+        const update = { $set: { status: value.status, lastMessageAt: now, unreadAdmin: false, unreadUser: true, adminReadAt: now }, $push: { messages: { $each: [m], $slice: -MAX_MESSAGES } } };
+        if (value.status === "resolved") Object.assign(update.$set, { resolvedAt: now, resolution: body }); else update.$unset = { resolvedAt: 1 };
+        const before = await SupportTicket.findOneAndUpdate({ _id: req.params.id }, update).select("firstResponseAt").lean();
+        if (!before) throw new Expresserror("Support request not found", 404);
+        if (!before.firstResponseAt) await SupportTicket.updateOne({ _id: req.params.id, firstResponseAt: null }, { $set: { firstResponseAt: now } });
+        const t = await SupportTicket.findById(req.params.id).lean();
+        // Solved: one "solved" email with the resolution (not a reply email as well)
+        const fresh = value.status !== "resolved" && await notify(t.user, `support:${t._id}:reply:${now.getTime()}`, { kind: "support", title: "Stayora support replied", body: `${t.ref}: ${body.slice(0, 120)}`, link: `/support/${t._id}` });
+        if (fresh && t.userEmail) sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
+        if (value.status === "resolved") await sla.tellUser(t, "resolved", body);
+        setFlash(req, "success", `Reply sent to ${t.userName || "the user"}.`);
+        res.redirect(back);
+    }));
+
+    // Status / priority / who handles it
+    router.post("/admin/support/:id/update", ...admin, wrapAsync(async (req, res) => {
+        const t = await adminTicket(req.params.id);
+        const back = `/admin/support/${t._id}`;
+        const { error, value } = parse(updateSchema, req.body);
+        if (error) { setFlash(req, "error", "Choose a valid status, priority or person."); return res.redirect(back); }
+        const set = {}, unset = {}, notes = [];
+        if (value.priority && value.priority !== t.priority) { set.priority = value.priority; set.urgent = ["urgent", "high"].includes(value.priority); notes.push(`priority ${PRIORITIES[value.priority]}`); }
+        if (value.assign) {
+            if (value.assign === "none") { unset.assignedTo = 1; unset.assignedName = 1; notes.push("unassigned"); }
+            else {
+                const id = value.assign === "me" ? req.user._id : value.assign;
+                const who = mongoose.isValidObjectId(id) ? await User.findOne({ _id: id, role: "admin" }).select("username").lean() : null;
+                if (!who) { setFlash(req, "error", "You can only assign requests to an admin."); return res.redirect(back); }
+                set.assignedTo = who._id; set.assignedName = who.username; notes.push(`assigned to ${who.username}`);
+                if (!value.status && t.status === "open") set.status = "assigned";
+            }
         }
-        setFlash(req, "success", body ? `Reply sent to ${t.userName || "the user"}.` : `${t.ref} marked as solved.`);
+        if (value.status && value.status !== t.status) {
+            set.status = value.status; notes.push(`status ${STATUSES[value.status]}`);
+            if (value.status === "escalated") { set.escalatedAt = new Date(); set.urgent = true; }
+            if (value.status === "closed") { set.resolvedAt = new Date(); set.resolution = t.resolution || "Closed by Stayora support."; }
+        }
+        if (!notes.length) { setFlash(req, "success", "Nothing changed."); return res.redirect(back); }
+        const upd = { $push: { notes: { author: req.user._id, authorName: req.user.username, body: "Changed: " + notes.join(", "), at: new Date() } } };
+        if (Object.keys(set).length) upd.$set = set;
+        if (Object.keys(unset).length) upd.$unset = unset;
+        const after = await SupportTicket.findOneAndUpdate({ _id: t._id }, upd, { returnDocument: "after" }).lean();
+        if (set.status === "escalated") await sla.tellUser(after, "escalated");
+        setFlash(req, "success", "Saved: " + notes.join(", ") + ".");
+        res.redirect(back);
+    }));
+
+    // Internal note: only admins ever see it
+    router.post("/admin/support/:id/note", ...admin, wrapAsync(async (req, res) => {
+        const t = await adminTicket(req.params.id);
+        const { error, value } = parse(noteSchema, req.body);
+        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(`/admin/support/${t._id}#notes`); }
+        await SupportTicket.updateOne({ _id: t._id }, { $push: { notes: { author: req.user._id, authorName: req.user.username, body: clean(value.body), at: new Date() } } });
+        setFlash(req, "success", "Note saved. The user can't see it.");
+        res.redirect(`/admin/support/${t._id}#notes`);
+    }));
+
+    // Resolve: only with a written resolution (a reply alone doesn't close a complaint). The user can reopen it.
+    router.post("/admin/support/:id/resolve", ...admin, wrapAsync(async (req, res) => {
+        const t = await adminTicket(req.params.id);
+        const back = `/admin/support/${t._id}`;
+        const { error, value } = parse(resolveSchema, req.body);
+        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(back + "#resolve"); }
+        const now = new Date();
+        const resolution = clean(value.resolution);
+        const after = await SupportTicket.findOneAndUpdate({ _id: t._id, status: { $in: ACTIVE } }, {
+            $set: { status: "resolved", resolution, resolvedAt: now, lastMessageAt: now, unreadUser: true, unreadAdmin: false, ...(t.firstResponseAt ? {} : { firstResponseAt: now }) },
+            $push: { messages: { $each: [msg(req, "admin", "Resolved: " + resolution)], $slice: -MAX_MESSAGES } }
+        }, { returnDocument: "after" }).lean();
+        if (!after) { setFlash(req, "error", "This request is already solved or closed."); return res.redirect(back); }
+        await sla.tellUser(after, "resolved", resolution);
+        setFlash(req, "success", `${after.ref} resolved. The user was told and can reopen it if it isn't fixed.`);
+        res.redirect(back);
+    }));
+
+    // Refund on this request's booking: ask the provider for the latest, or retry a failed one
+    router.post("/admin/support/:id/refund", ...admin, wrapAsync(async (req, res) => {
+        const t = await adminTicket(req.params.id);
+        const back = `/admin/support/${t._id}`;
+        const b = t.booking ? await Booking.findById(t.booking) : null;
+        if (!b || !b.cancel || !b.cancel.at) { setFlash(req, "error", "This request has no cancelled booking with a refund."); return res.redirect(back); }
+        const c = b.cancel;
+        if (req.body && req.body.action === "retry") {
+            if (c.refundStatus !== "failed" || !(c.refundAmount > 0) || !b.payment) { setFlash(req, "error", "Only a failed refund can be retried."); return res.redirect(back); }
+            const upd = await refunds.start(b._id, { amount: c.refundAmount, paymentId: b.payment, full: c.refundAmount >= b.total });
+            const st = upd && upd.cancel ? refunds.LABELS[upd.cancel.refundStatus] : "unchanged";
+            await SupportTicket.updateOne({ _id: t._id }, { $push: { notes: { author: req.user._id, authorName: req.user.username, body: `Retried the refund: ${st}.`, at: new Date() } } });
+            setFlash(req, upd && upd.cancel && upd.cancel.refundStatus !== "failed" ? "success" : "error", `Refund retry: ${st}.`);
+        } else {
+            const r = await refunds.check(b);
+            setFlash(req, r.error ? "error" : "success", r.error || (r.asked ? `Payment provider says: ${refunds.LABELS[r.booking.cancel.refundStatus]}.` : `No newer information: ${refunds.LABELS[c.refundStatus] || c.refundStatus}.`));
+        }
         res.redirect(back);
     }));
 
@@ -338,9 +555,10 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const text = (reached ? `We called you on ${at}.` : `We tried to call you on ${at} but couldn't reach you. Reply here with a good time, or request a call again.`) + (value.note ? "\n\n" + clean(value.note) : "");
         const t = await SupportTicket.findOneAndUpdate({ _id: req.params.id, category: "callback" }, {
             $push: { messages: { $each: [msg(req, "admin", text)], $slice: -MAX_MESSAGES } },
-            $set: { status: reached ? "resolved" : "answered", unreadUser: true, unreadAdmin: false, lastMessageAt: now, ...(reached ? { resolvedAt: now } : {}) }
+            $set: { status: reached ? "resolved" : "waiting_user", unreadUser: true, unreadAdmin: false, lastMessageAt: now, ...(reached ? { resolvedAt: now, resolution: text } : {}) }
         }, { returnDocument: "after" }).lean();
         if (!t) throw new Expresserror("Call request not found", 404);
+        if (!t.firstResponseAt) await SupportTicket.updateOne({ _id: t._id, firstResponseAt: null }, { $set: { firstResponseAt: now } });
         setFlash(req, "success", reached ? `${t.ref} marked as called and solved.` : `${t.ref}: noted that the user didn't answer.`);
         // Agla call request seedha kholo (line ka sabse purana)
         const next = await SupportTicket.findOne({ category: "callback", status: "open" }).sort({ _id: 1 }).select("_id").lean();
@@ -352,40 +570,39 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     router.post("/admin/support/bulk", ...admin, wrapAsync(async (req, res) => {
         const { error, value } = parse(bulkSchema, req.body);
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/admin/support"); }
-        const backQs = new URLSearchParams({ status: value.status, category: value.category, q: value.q }).toString();
+        const backQs = new URLSearchParams({ status: value.status, category: value.category, priority: value.priority, q: value.q }).toString();
         const back = `/admin/support?${backQs}`;
         const fail = (m) => { setFlash(req, "error", m); res.redirect(back); };
 
         let filter;
-        if (value.scope === "all") filter = adminFilter(value);
+        if (value.scope === "all") filter = adminFilter(value, { overdue: sla.overdueFilter(await sla.targets()) });
         else {
             const ids = [].concat(value.ids).filter(id => mongoose.isValidObjectId(id)).slice(0, BULK_MAX_IDS);
             if (!ids.length) return fail("Tick at least one request, or choose \"all matching\".");
             filter = { _id: { $in: ids } };
         }
         const body = clean(value.body);
+        if (value.action === "resolve" && body.length < 10) return fail("To mark requests solved, write what was done (at least 10 characters). Everyone gets it as the resolution.");
         if (value.action !== "resolve" && body.length < 2) return fail("Write the reply that everyone will get.");
 
         const now = new Date();
-        const update = { $set: { lastMessageAt: now, unreadAdmin: false } };
-        if (value.action === "resolve") Object.assign(update.$set, { status: "resolved", resolvedAt: now });
-        else {
-            update.$push = { messages: { $each: [msg(req, "admin", body, true)], $slice: -MAX_MESSAGES } };
-            Object.assign(update.$set, { unreadUser: true, status: value.action === "reply_resolve" ? "resolved" : "answered" });
-            if (value.action === "reply_resolve") update.$set.resolvedAt = now;
-        }
+        const update = { $set: { lastMessageAt: now, unreadAdmin: false, unreadUser: true } };
+        if (value.action === "resolve" || value.action === "reply_resolve") Object.assign(update.$set, { status: "resolved", resolvedAt: now, resolution: body });
+        else update.$set.status = "answered";
+        update.$push = { messages: { $each: [msg(req, "admin", value.action === "resolve" ? "Resolved: " + body : body, { bulk: true })], $slice: -MAX_MESSAGES } };
         // Email sirf pehle kuch logon ko (baaki ko site par badge dikh jayega)
-        const emailTo = (value.notifyEmail && value.action !== "resolve")
+        const emailTo = value.notifyEmail
             ? await SupportTicket.find(filter).sort({ urgent: -1, lastMessageAt: 1 }).limit(BULK_EMAIL_CAP).select("ref subject userEmail").lean() : [];
 
         const r = await SupportTicket.updateMany(filter, update);
+        await SupportTicket.updateMany({ ...filter, firstResponseAt: null }, { $set: { firstResponseAt: now } });
         // Problem theek ho gayi: line mein lage call requests bhi band, user ko wahi jawab + note
         let closedCalls = 0;
         if (value.closeCallbacks && value.action !== "resolve") {
             const note = body + "\n\nWe are closing your call request because this has been fixed. If you still need a call, request one again or reply here.";
-            const c = await SupportTicket.updateMany({ category: "callback", status: { $ne: "resolved" } }, {
-                $push: { messages: { $each: [msg(req, "admin", note, true)], $slice: -MAX_MESSAGES } },
-                $set: { status: "resolved", resolvedAt: now, unreadUser: true, unreadAdmin: false, lastMessageAt: now }
+            const c = await SupportTicket.updateMany({ category: "callback", status: { $in: ACTIVE } }, {
+                $push: { messages: { $each: [msg(req, "admin", note, { bulk: true })], $slice: -MAX_MESSAGES } },
+                $set: { status: "resolved", resolvedAt: now, resolution: body, unreadUser: true, unreadAdmin: false, lastMessageAt: now }
             });
             closedCalls = c.modifiedCount;
         }
@@ -424,6 +641,8 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         res.redirect("/admin#announcements");
     }));
 
+    router.openTicket = openTicket;
+    router.myBooking = myBooking;
     return router;
 };
 

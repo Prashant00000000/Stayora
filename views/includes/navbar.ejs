@@ -22,6 +22,11 @@
           <i class="fa-regular fa-comments" aria-hidden="true"></i>
           <% if (_unread) { %><span class="sn-badge"><%= _unread > 99 ? '99+' : _unread %></span><% } %>
         </a>
+        <% const _notes = (typeof unreadNotes !== 'undefined' && unreadNotes) || 0; %>
+        <a class="sn-ico" href="/notifications" aria-label="<%= t('Notifications') %> (<%= _notes %>)" title="<%= t('Notifications') %>">
+          <i class="fa-regular fa-bell" aria-hidden="true"></i>
+          <% if (_notes) { %><span class="sn-badge"><%= _notes > 99 ? '99+' : _notes %></span><% } %>
+        </a>
         <a class="sn-ico" href="/wishlist" aria-label="<%= t('Wishlist') %> (<%= _saved %>)" title="<%= t('Wishlist') %>">
           <i class="fa-regular fa-heart" aria-hidden="true"></i>
           <% if (_saved) { %><span class="sn-badge"><%= _saved > 99 ? '99+' : _saved %></span><% } %>
@@ -35,6 +40,8 @@
           <div class="sn-drop" id="snDrop" hidden>
             <div class="sn-drop-h"><%= t('Signed in as') %><strong><%= _u.username %></strong></div>
             <a href="/trips"><i class="fa-solid fa-suitcase-rolling"></i> <%= t('My trips') %></a>
+            <a href="/refunds"><i class="fa-solid fa-receipt"></i> <%= t('Refunds') %></a>
+            <a href="/notifications"><i class="fa-regular fa-bell"></i> <%= t('Notifications') %><% if (typeof unreadNotes !== 'undefined' && unreadNotes) { %> <span class="sn-badge sn-badge-in"><%= unreadNotes %></span><% } %></a>
             <a href="/inbox"><i class="fa-regular fa-comments"></i> <%= t('Messages') %><% if (_unread) { %> <span class="sn-badge sn-badge-in"><%= _unread %></span><% } %></a>
             <a href="/wishlist"><i class="fa-regular fa-heart"></i> <%= t('Wishlist') %></a>
             <a href="/saved-searches"><i class="fa-regular fa-bookmark"></i> <%= t('Saved searches') %></a>

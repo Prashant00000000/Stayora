@@ -135,7 +135,10 @@ module.exports = function ({ Listing, User, wrapAsync, Expresserror, isLoggedIn,
         if (!secret || !got || !safeEqual(got, secret)) throw new Expresserror("Not found", 404);
         await bookingService.sweepExpired();
         const out = await alerts.runAll();
-        res.json({ ok: true, ...(out || { skipped: true }) });
+        // Refunds stuck with the bank too long, and support requests past their response target
+        const lateRefunds = await require("../services/refunds.js").sweepLate().catch(e => { console.error("[cron refunds]", e.message); return 0; });
+        const escalated = await require("../services/supportSla.js").sweep().catch(e => { console.error("[cron support]", e.message); return 0; });
+        res.json({ ok: true, lateRefunds, escalated, ...(out || { skipped: true }) });
     }));
 
     return router;

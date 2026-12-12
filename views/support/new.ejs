@@ -1,23 +1,52 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap ap-narrow">
-  <div class="sx-pagehead"><h1>Contact Stayora support</h1><p>Tell us what went wrong. Money and safety problems are answered first.</p></div>
-  <form method="POST" action="/support" class="ap-card ap-form sp-form">
+  <div class="sx-pagehead"><h1>Contact Stayora support</h1><p>Tell us what went wrong. Money, check-in and safety problems are answered first.</p></div>
+  <% if (booking && ctx) { const c = booking.cancel || {}; %>
+    <section class="ap-card sp-bk">
+      <h3>About this booking</h3>
+      <dl class="rf-grid">
+        <div><dt>Booking ID</dt><dd><%= booking.code %></dd></div>
+        <div><dt>Property</dt><dd><%= booking.snapshot && booking.snapshot.title %></dd></div>
+        <div><dt>Booked on</dt><dd><%= fmtDate(booking.createdAt) %></dd></div>
+        <div><dt>Stay</dt><dd><%= fmtDate(booking.checkIn) %> to <%= fmtDate(booking.checkOut) %></dd></div>
+        <div><dt>Booking status</dt><dd><%= ({ pending_payment: 'Waiting for payment', confirmed: 'Confirmed', checked_in: 'Checked in', completed: 'Completed', cancelled: 'Cancelled', expired: 'Expired' })[ctx.stage] || ctx.stage %></dd></div>
+        <div><dt>Payment</dt><dd><%= ({ unpaid: 'Not paid', paid: 'Paid', failed: 'Failed', refunded: 'Refunded', partially_refunded: 'Partly refunded' })[booking.paymentStatus] || booking.paymentStatus %></dd></div>
+        <% if (c.at) { %><div><dt>Cancelled</dt><dd><%= fmtDateTime(c.at) %></dd></div><% } %>
+        <% if (ctx.refund && c.refundAmount) { %><div><dt>Refund</dt><dd><%= inr(c.refundAmount) %> · <span class="chip <%= ctx.refund.tone %>"><%= ctx.refund.label %></span></dd></div><% } %>
+      </dl>
+      <p class="ap-mute">We'll attach these details to your request, so you don't need to type them.</p>
+      <div class="sp-quick" role="group" aria-label="What do you need help with?">
+        <% if (ctx.isGuest && ['pending_payment', 'confirmed'].includes(ctx.stage)) { %><a class="chip done" href="/bookings/<%= booking._id %>#bdCancelOpen">I want to cancel my booking</a><% } %>
+        <button type="button" class="chip done" data-pick="payment">I have a payment problem</button>
+        <% if (booking.paymentStatus === 'unpaid' || booking.status === 'pending_payment') { %><button type="button" class="chip done" data-pick="payment_deducted">Money deducted, booking not confirmed</button><% } %>
+        <% if (c.refundAmount) { %><a class="chip done" href="/refunds#b-<%= booking._id %>">My refund has not arrived</a><% } %>
+        <% if (['confirmed', 'checked_in', 'completed'].includes(ctx.stage)) { %><button type="button" class="chip done" data-pick="listing">I have a problem with the property</button><button type="button" class="chip done" data-pick="checkin">Check-in problem</button><% } %>
+        <button type="button" class="chip done" data-pick="other">I want to contact support</button>
+      </div>
+    </section>
+  <% } %>
+  <form method="POST" action="/support" class="ap-card ap-form sp-form" enctype="multipart/form-data" data-busy="Sending…">
     <label>What is the problem about?
-      <select name="category" required>
+      <select name="category" required id="spCategory">
         <option value="">Choose one</option>
-        <% Object.entries(CATEGORIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= category === k ? ' selected' : '' %>><%= v %><%= URGENT.includes(k) ? ' (urgent)' : '' %></option><% }) %>
+        <% Object.entries(CATEGORIES).forEach(([k, v]) => { %><option value="<%= k %>"<%= category === k ? ' selected' : '' %>><%= v %><%= URGENT.includes(k) ? ' (priority)' : '' %></option><% }) %>
       </select>
     </label>
+    <% if (booking) { %>
+      <input type="hidden" name="booking" value="<%= booking._id %>">
+    <% } else { %>
     <label>Which booking? <small>(optional)</small>
       <select name="booking">
         <option value="">Not about a booking</option>
-        <% if (booking && !recent.some(r => String(r._id) === String(booking._id))) { recent.unshift(booking); } %>
-        <% recent.forEach(r => { %><option value="<%= r._id %>"<%= booking && String(booking._id) === String(r._id) ? ' selected' : '' %>><%= r.code %> · <%= r.snapshot && r.snapshot.title %> · <%= fmtDate(r.checkIn) %></option><% }) %>
+        <% recent.forEach(r => { %><option value="<%= r._id %>"><%= r.code %> · <%= r.snapshot && r.snapshot.title %> · <%= fmtDate(r.checkIn) %></option><% }) %>
       </select>
     </label>
+    <% } %>
     <label>Subject<input type="text" name="subject" required minlength="5" maxlength="120" placeholder="e.g. Refund not received for my cancelled booking"></label>
     <label>Describe the problem<textarea name="body" required minlength="2" maxlength="2000" rows="6" placeholder="What happened, when, and what you see on the screen. Do not share your card number, OTP or password."></textarea></label>
-    <p class="ap-mute"><i class="fa-solid fa-lock"></i> Stayora will never ask for your OTP, card number or password.</p>
+    <% if (attachOk) { %><label class="sp-file">Screenshot <small>(optional, JPG/PNG/WEBP, up to 3 MB. Hide card numbers.)</small><input type="file" name="screenshot" accept="image/jpeg,image/png,image/webp"></label><% } %>
+    <p class="ap-mute"><i class="fa-solid fa-lock"></i> Stayora will never ask for your OTP, card number, CVV, UPI PIN or password.</p>
     <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> Send to support</button>
   </form>
 </div>
+<script src="<%= asset('/js/support.js') %>" defer></script>

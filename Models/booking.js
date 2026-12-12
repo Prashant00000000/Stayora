@@ -51,7 +51,18 @@ const bookingSchema = new Schema({
         reason: { type: String, maxlength: 300 },
         refundPercent: Number,
         refundAmount: Number,
-        refundStatus: { type: String, enum: ["none", "processed", "failed"], default: "none" }
+        // none = no refund due. The rest follow the payment gateway: "initiated" only after the gateway accepted the
+        // refund, "processed" only when the gateway says so. Never set from what the browser sends.
+        refundStatus: { type: String, enum: ["none", "not_eligible", "requested", "pending", "initiated", "processing", "processed", "credited", "failed", "attention"], default: "none" },
+        refundId: { type: String, maxlength: 80 },          // gateway's refund id (rfnd_...)
+        refundTest: Boolean,                                // sandbox/test mode: no real money moved
+        refundArn: { type: String, maxlength: 60 },          // bank reference from the gateway, when it gives one
+        refundError: { type: String, maxlength: 200 },
+        refundRequestedAt: Date,
+        refundInitiatedAt: Date,
+        refundProcessedAt: Date,
+        refundUpdatedAt: Date,
+        refundCheckedAt: Date
     },
 
     // Booking ke waqt ki jankari (listing delete ho jaye tab bhi trips mein dikhe)
@@ -64,6 +75,8 @@ const bookingSchema = new Schema({
 }, { timestamps: true });
 
 bookingSchema.index({ guest: 1, createdAt: -1 });
+bookingSchema.index({ "cancel.refundId": 1 }, { sparse: true });            // refund webhooks
+bookingSchema.index({ "cancel.refundStatus": 1, "cancel.refundInitiatedAt": 1 });   // late-refund sweep
 bookingSchema.index({ host: 1, checkIn: 1 });
 bookingSchema.index({ listing: 1, status: 1, checkIn: 1 });
 bookingSchema.index({ status: 1, holdExpiresAt: 1 });

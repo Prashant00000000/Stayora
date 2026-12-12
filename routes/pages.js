@@ -46,30 +46,60 @@ const PAGES = {
     title: "How can we help?", icon: "fa-circle-question", eyebrow: "Help Center",
     sub: "Search our answers, or pick a topic below.",
     blocks: [
-      { type: "faq", search: true, cats: ["Account", "Bookings", "Hosting", "Reviews", "Safety"], items: [
+      { type: "faq", search: true, cats: ["Bookings", "Cancellations", "Refunds", "Payments", "Property", "Hosts", "Check-in", "Account", "Technical", "Hosting", "Reviews", "Safety", "Other"], items: [
+        // ---- Bookings
+        { c: "Bookings", q: "How do I book a stay?", a: `Open a listing, pick your check-in and checkout dates and the number of guests. You see the full price before you pay: room charges, service fee and GST. Press Reserve and the dates are held for you for ${R.HOLD_MINUTES} minutes while you pay.` },
+        { c: "Bookings", q: "Where is my ticket?", a: "Open My trips and choose your booking. Download the PDF e-ticket, or show the QR code or booking code to your host at check-in. The ticket is also attached to your confirmation email." },
+        { c: "Bookings", q: "What does the price include?", a: `The nightly price times the number of nights, a ${pc(R.SERVICE_FEE_RATE)} service fee, and GST. ${GST_TEXT}` },
+        { c: "Bookings", q: "My booking is not working. What should I do?", a: "If the dates were just taken by someone else, the listing page shows similar places that are free on your dates. If the page shows an error, try again in a minute. If it still fails, open the booking (My trips) and press Get help with this booking, so our team sees all its details." },
+        // ---- Cancellations
+        { c: "Cancellations", q: "How can I cancel my booking?", a: `Open My trips, choose the booking and press Cancel booking. Before you confirm, the page shows exactly how much you will get back. ${pricing.cancellationPolicyText()}` },
+        { c: "Cancellations", q: "How much do I get back if I cancel?", a: `${pricing.cancellationPolicyText()} The service fee is not refunded after the free period. If the host cancels, you get everything back.` },
+        { c: "Cancellations", q: "The host cancelled my booking. What now?", a: "You get a full refund automatically. Track it on your Refunds page. If you need help finding another place, contact support from the booking page." },
+        { c: "Cancellations", q: "I can't cancel my booking.", a: "A booking can be cancelled until check-in. After check-in, or after the stay, the Cancel button is not shown. If something went wrong during the stay, open the booking and press Get help with this booking." },
+        // ---- Refunds
+        { c: "Refunds", q: "Where is my refund?", a: "Open your Refunds page (from the menu). For every cancelled booking it shows the refund amount, the refund reference, and the latest status from our payment provider. Press My refund hasn't arrived to check the latest status straight away." },
+        { c: "Refunds", q: "What do the refund statuses mean?", a: "Refund requested: we are sending it to the payment provider. Refund initiated: the provider accepted it and is sending it to your bank. Refund processed: the provider has sent the money back; your bank may take a little longer to show it. Refund failed: the provider could not complete it, and our team has been told and will fix it." },
+        { c: "Refunds", q: "How long does a refund take?", a: "It depends on the payment provider and your bank. For real payments, our provider (Razorpay) says normal refunds usually reach your account in 5 to 7 working days after they are processed. Your Refunds page shows the exact status and reference number." },
+        { c: "Refunds", q: "My refund hasn't arrived. What can I do?", a: "Open your Refunds page and press My refund hasn't arrived. We check the latest status with the payment provider. If it is late, you can raise a support request in one click; it already includes your booking and refund details." },
+        { c: "Refunds", q: "Why does it say test mode?", a: "While Stayora runs in test mode, payments and refunds are simulated. No real money is charged or returned, and the page says so clearly." },
+        // ---- Payments
+        { c: "Payments", q: "How can I pay?", a: "By card, UPI, net banking or wallet. As soon as the payment goes through, your booking is confirmed and we email you the e-ticket." },
+        { c: "Payments", q: "My payment failed.", a: "If the payment page says the payment could not be completed, no confirmed booking was created. You can try again while your dates are held. Stayora never asks for your OTP, card number or UPI PIN." },
+        { c: "Payments", q: "Money was deducted but my booking is not confirmed.", a: "Sometimes the bank takes a few minutes to confirm the payment; the booking is confirmed automatically when it does. If it is still not confirmed, open Help & support and choose Money deducted but booking not confirmed. This is treated as urgent. Add the date, amount and a screenshot of the bank message (hide your card number)." },
+        { c: "Payments", q: "Is it safe to pay outside the platform?", a: "No. Only pay on Stayora. Be careful with anyone who asks you to move a conversation or a payment away from Stayora." },
+        // ---- Property
+        { c: "Property", q: "The property is not as described.", a: "Take photos, then open the booking and press Get help with this booking. Choose Problem with the property. If you are staying there now, it is treated as urgent." },
+        { c: "Property", q: "The property is unavailable after I booked it.", a: "Contact support straight away from the booking page and choose Problem with the property. Because your stay is soon or has started, our team handles it first and helps you get a refund or another place." },
+        // ---- Hosts
+        { c: "Hosts", q: "How can I contact my host?", a: "Open My trips, choose the booking and use the messages box on the booking page. Messages are open from booking until a little after your stay." },
+        { c: "Hosts", q: "My host is not replying or behaving badly.", a: "Open the booking and press Get help with this booking, then choose Problem with the host. For anything unsafe, choose Safety concern; it goes to the top of our queue." },
+        // ---- Check-in
+        { c: "Check-in", q: "How do I check in?", a: "Show your booking code or the QR code from your e-ticket to the host. The host scans or types it in to check you in." },
+        { c: "Check-in", q: "I can't check in.", a: "Call or message your host from the booking page first. If you can't reach them, open Help & support and choose Check-in or check-out problem. It is treated as urgent." },
+        // ---- Account
         { c: "Account", q: "How do I create an account?", a: "Click Sign up in the top bar. Choose a username (3 to 30 letters, numbers or underscores), add your email, and set a password with at least 8 characters including a letter and a number." },
-        { c: "Account", q: "I forgot my password. What can I do?", a: "Click Log in, then Forgot password, and enter your email. We send you a reset link that works for one hour. After you set a new password, you are logged out on every other device." },
+        { c: "Account", q: "I cannot access my account.", a: "On the login page press Forgot password. You can reset it by email, log in with a passkey, or use one of your recovery codes. If none of these work, contact us and choose Account or login." },
         { c: "Account", q: "Is my password safe?", a: "Yes. Passwords are never saved as plain text. Each one is salted and hashed, so even we cannot read it." },
         { c: "Account", q: "Why do I need to verify my email?", a: "You need a verified email before you book or list a place, so we can send your tickets and receipts. We email you a link when you sign up. If you lost it, open your profile and press Send the email again." },
-        { c: "Account", q: "How do I log out?", a: "Use the Log out button in the account strip near the top of any page. On a shared computer, always log out when you finish." },
-        { c: "Bookings", q: "How do I book a stay?", a: `Open a listing, pick your check-in and checkout dates and the number of guests. You see the full price before you pay: room charges, service fee and GST. Press Reserve and the dates are held for you for ${R.HOLD_MINUTES} minutes while you pay.` },
-        { c: "Bookings", q: "How can I pay?", a: "By card, UPI, net banking or wallet. As soon as the payment goes through, your booking is confirmed and we email you the e-ticket." },
-        { c: "Bookings", q: "Where is my ticket?", a: "Open Trips and choose your booking. Download the PDF e-ticket, or show the QR code or booking code to your host at check-in. The ticket is also attached to your confirmation email." },
-        { c: "Bookings", q: "What does the price include?", a: `The nightly price times the number of nights, a ${pc(R.SERVICE_FEE_RATE)} service fee, and GST. ${GST_TEXT}` },
-        { c: "Bookings", q: "Can I cancel?", a: `Yes, from your booking page. ${pricing.cancellationPolicyText()} The service fee is not refunded after the free period. If the host cancels, you get everything back.` },
-        { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List Your Property. Add a title, description, photos, nightly price, location and country. Your listing goes live as soon as you save." },
+        // ---- Technical
+        { c: "Technical", q: "A page is not loading or shows an error.", a: "Refresh the page (Ctrl + F5 on a computer). If it still fails, open Help & support, choose Technical problem, and add a screenshot of what you see." },
+        { c: "Technical", q: "I am not getting emails from Stayora.", a: "Check your spam or promotions folder, and that the email on your profile is correct. Everything we email is also on the site: your bookings, refunds, support replies and the bell icon (notifications)." },
+        // ---- Hosting
+        { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List your property. Add a title, description, photos, nightly price, location and country. The Stayora team checks every new listing; it goes live after an admin approves it, and you see its status on your Host dashboard." },
         { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings, occupancy, and lets you block dates or check guests in with their booking code." },
-        { c: "Hosting", q: "Who can edit or delete my listing?", a: "Only you, as its owner. Guests can view and book it, but they cannot change it. A listing with upcoming bookings cannot be deleted until those bookings are cancelled." },
-        { c: "Hosting", q: "What happens to reviews if I delete my listing?", a: "They are deleted with it, so no orphaned reviews are left behind." },
-        { c: "Hosting", q: "Can I change my price later?", a: "Yes. Open your listing, choose Edit, update the price and save." },
+        { c: "Hosting", q: "Who can edit or delete my listing?", a: "Only you, as its owner. A listing with upcoming bookings cannot be deleted until those bookings are cancelled." },
+        // ---- Reviews
         { c: "Reviews", q: "How do I leave a review?", a: REVIEWS_OPEN
           ? "Log in, open a listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Quick chips can help you get started."
           : "After your stay (or once the host checks you in), open the listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Only guests who stayed can review, so every review is real." },
-        { c: "Reviews", q: "Why can I only review a listing once?", a: "One review per guest keeps ratings fair and stops anyone from inflating or attacking a score. You can delete your review and write a new one." },
         { c: "Reviews", q: "Can I delete someone else's review?", a: "No. Only the author of a review can delete it. Our team can remove reviews that break the rules." },
-        { c: "Bookings", q: "My booking failed or my refund has not come. Who do I contact?", a: "Open Help & support from the menu (or Contact support on your booking page), choose the problem and send it. Stayora support replies there and by email. Payment, refund and safety problems are answered first. If many people have the same problem, we also show a notice at the top of the site." },
-        { c: "Safety", q: "How do I report a problem?", a: "Use the Contact page and choose Report a problem. Include the listing name and what went wrong." },
-        { c: "Safety", q: "Is it safe to pay outside the platform?", a: "We advise against it. Be careful with anyone who asks you to move a conversation or a payment away from Stayora." }
+        // ---- Safety
+        { c: "Safety", q: "I feel unsafe at the property.", a: "If you are in danger, call 112 first. Then open Help & support and choose Safety concern, or request a call. Safety problems are answered first." },
+        { c: "Safety", q: "How do I report a listing or a review?", a: "Use Report this listing on the listing page, or the report link on a review. Our team checks every report." },
+        // ---- Other
+        { c: "Other", q: "How do I contact Stayora support?", a: "Open Help & support from the menu, the footer, or Get help with this booking on any booking page. Write to us, request a call in English or Hindi, and follow the conversation there. You also get an email and a notification when we reply." },
+        { c: "Other", q: "When is support available?", a: "Our team replies to written requests every day; money and safety problems are answered first. If nobody is online, leave a message and we will reply as soon as we are back." }
       ]},
       { type: "cta", text: "Problem with a booking, payment or refund?", label: "Contact support", href: "/support/new" },
       { type: "cta", text: "Anything else?", label: "Contact us", href: "/contact" }

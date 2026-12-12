@@ -1,13 +1,16 @@
-<%# Ek support ticket ki baatcheet (user aur admin dono pages par) %>
-<div class="sp-thread">
+<%# Ek support ticket ki baatcheet (user aur admin dono pages par). Internal notes yahan kabhi nahi aate. %>
+<% const _seen = tk.adminReadAt ? new Date(tk.adminReadAt) : null; %>
+<div class="sp-thread" id="spThread">
   <% tk.messages.forEach((m, i) => { const last = i === tk.messages.length - 1; %>
-    <div class="sp-msg <%= m.from === 'admin' ? 'sp-admin' : 'sp-user' %>"<% if (last) { %> id="last"<% } %>>
+    <div class="sp-msg <%= m.system ? 'sp-system' : m.from === 'admin' ? 'sp-admin' : 'sp-user' %>"<% if (last) { %> id="last"<% } %>>
       <div class="sp-msg-h">
-        <b><%= m.from === 'admin' ? 'Stayora support' : (admin ? (m.authorName || tk.userName) : 'You') %></b>
+        <b><%= m.from === 'admin' ? (m.system ? 'Stayora' : 'Stayora support') : (admin ? (m.authorName || tk.userName) : 'You') %></b>
         <% if (m.bulk && admin) { %><span class="chip done">sent to many</span><% } %>
         <small><%= fmtDateTime(m.at) %></small>
       </div>
       <p><%= m.body %></p>
+      <% if (m.attachment) { %><a class="sp-attach" href="<%= m.attachment %>" target="_blank" rel="noopener noreferrer"><img src="<%= m.attachment %>" alt="Screenshot" loading="lazy"></a><% } %>
+      <% if (!admin && m.from === 'user' && last) { %><small class="sp-seen" id="spSeen"><%= _seen && _seen >= new Date(m.at) ? 'Seen by Stayora' : 'Sent' %></small><% } %>
     </div>
   <% }) %>
 </div>

@@ -6,6 +6,7 @@ const V = require("../utils/validators.js");
 const pricing = require("../utils/pricing.js");
 const payments = require("../services/payments.js");
 const svc = require("../services/bookingService.js");
+const refunds = require("../services/refunds.js");
 const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
 const { codeSig, safeEqual } = require("../utils/crypto.js");
 const { canChat } = require("./messages.js");
@@ -139,7 +140,8 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const r = payments.sandboxCharge(value);
         if (!r.ok) {
             await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", method: r.method, brand: r.brand, last4: r.last4, status: "failed", failureReason: r.reason });
-            return rerender(r.reason, 402);
+            svc.notifyPaymentFailed(b, r.reason).catch(e => console.error("[notify]", e.message));
+            return rerender(`${r.reason} Your payment could not be completed, so no booking has been confirmed. This is test mode: no real money was charged.`, 402);
         }
         const pay = await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", orderId: "order_sbx_" + b.code, paymentId: r.paymentId, method: r.method, brand: r.brand, last4: r.last4, status: "paid" });
         await svc.confirmPaid(b._id, pay);
@@ -198,6 +200,15 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         if (["payment.captured", "order.paid"].includes(evt.event) && ent && ent.order_id && ent.id) {
             // Amount, status aur order ka check settleRazorpay mein hota hai (webhook ki apni payment detail se)
             await settleRazorpay({ orderId: ent.order_id, paymentId: ent.id, details: payments.describePayment(ent) });
+        } else if (evt.event === "payment.failed" && ent && ent.order_id) {
+            // Tell the guest once (Razorpay retries webhooks; notify() ignores repeats)
+            const pay = await Payment.findOne({ provider: "razorpay", providerOrderId: ent.order_id }).select("booking").lean();
+            const b = pay && await Booking.findById(pay.booking);
+            if (b && b.status === "pending_payment") await svc.notifyPaymentFailed(b, ent.error_description ? String(ent.error_description).slice(0, 150) : "");
+        } else if (/^refund\./.test(evt.event || "")) {
+            // refund.created / refund.processed / refund.failed: only moves forward, repeats change nothing
+            const rf = evt.payload && evt.payload.refund && evt.payload.refund.entity;
+            if (rf && rf.id) await refunds.applyGateway(payments.describeRefund(rf));
         }
         res.json({ ok: true });
     }));
@@ -233,7 +244,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const today = pricing.todayIST();
         const canCheckIn = ctx.isHost || ctx.isAdmin ? (stage === "confirmed" && (!isProd || today >= new Date(b.checkIn))) : false;
         res.render("bookings/detail.ejs", {
-            pageTitle: "Booking " + b.code, booking: b.toObject(), stage, pay, guest, host, role, qr,
+            pageTitle: "Booking " + b.code, booking: b.toObject(), stage, refundInfo: b.cancel && b.cancel.at ? refunds.explain(b) : null, pay, guest, host, role, qr,
             cancellable, refundNow: cancellable ? pricing.refundFor(b, role === "guest" ? "guest" : role) : null,
             canCheckIn, justPaid: req.query.paid === "1",
             // Chat: guest/host likh sakte hain, admin sirf padh sakta hai
@@ -246,7 +257,13 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const { b, role } = await loadBooking(req);
         const { value } = parse(V.cancel, req.body);
         const r = await svc.cancelBooking({ bookingId: b._id, actor: req.user, role, reason: value && value.reason });
-        const msg = r.refund.amount ? `Booking cancelled. A refund of ₹${r.refund.amount.toLocaleString("en-IN")} has been started.` : "Booking cancelled.";
+        const c = (r.booking && r.booking.cancel) || {};
+        const amt = r.refund.amount ? `₹${r.refund.amount.toLocaleString("en-IN")}` : "";
+        const msg = !r.refund.amount || !c.refundStatus || c.refundStatus === "none" || c.refundStatus === "not_eligible" ? "Booking cancelled."
+            : c.refundTest ? `Booking cancelled. Test mode: a simulated refund of ${amt} was made (no real money moved).`
+            : c.refundStatus === "failed" ? `Booking cancelled. Your refund of ${amt} could not be sent yet. Our team has been told and will fix it.`
+            : c.refundStatus === "processed" ? `Booking cancelled. The payment provider has processed your refund of ${amt}.`
+            : `Booking cancelled. Your refund of ${amt} has been sent to the payment provider. Track it on your Refunds page.`;
         setFlash(req, "success", msg);
         res.redirect(role === "guest" ? `/bookings/${b._id}` : "/host");
     }));

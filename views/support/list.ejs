@@ -56,7 +56,7 @@
           <span class="ib-ph"><i class="fa-regular fa-life-ring"></i></span>
           <span class="ib-main">
             <b><%= t.subject %> <small>· <%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small></b>
-            <span class="ib-last"><span class="chip <%= st === 'resolved' ? 'ok' : st === 'answered' ? 'done' : 'warn' %>"><%= STATUSES[st] %></span></span>
+            <span class="ib-last"><span class="chip <%= TONE[st] || 'warn' %>"><%= STATUSES[st] %></span></span>
           </span>
           <span class="ib-meta"><small><%= fmtDateTime(t.lastMessageAt) %></small><% if (t.unreadUser) { %><span class="sn-badge">new</span><% } %></span>
         </a>

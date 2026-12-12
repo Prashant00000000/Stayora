@@ -117,7 +117,12 @@ const templates = {
         };
     },
     bookingCancelled(b, who, link) {
-        const refund = b.cancel && b.cancel.refundAmount ? `A refund of ${rupee(b.cancel.refundAmount)} has been started and usually reaches you in 5 to 7 working days.` : "No refund applies to this cancellation.";
+        // Never "refund done" here: what the payment provider said comes in its own email (refundUpdate)
+        const c = b.cancel || {};
+        const refund = !c.refundAmount ? "No refund applies to this cancellation."
+            : c.refundTest ? `Test mode: a simulated refund of ${rupee(c.refundAmount)} was made. No real money was charged or returned.`
+            : c.refundStatus === "failed" ? `A refund of ${rupee(c.refundAmount)} is due. The payment provider could not complete it yet; our team has been told and will fix it.`
+            : `A refund of ${rupee(c.refundAmount)} is due. We have sent it to our payment provider and will email you when they confirm each step. You can track it on your Refunds page.`;
         return {
             subject: `Booking cancelled: ${b.code}`,
             text: `Booking ${b.code} was cancelled by ${who}. ${refund}`,
@@ -206,6 +211,49 @@ const templates = {
             text: `Hi ${user.username}, our team reviewed a report about your account or content.\n\nReason: ${reason}\n\nPlease follow the Stayora terms. Repeated problems can lead to suspension. ${link}`,
             html: layout("A warning about your account", p(`Hi ${esc(user.username)}, our team reviewed a report about your account or content.`) +
                 p(`<strong>Reason:</strong> ${esc(reason)}`) + p("Please follow the Stayora terms. Repeated problems can lead to suspension."), { url: link, label: "Read the terms" })
+        };
+    },
+    // Refund status changed (initiated / processed / failed / being checked). info = refunds.explain(b)
+    refundUpdate(user, b, info, link) {
+        const c = b.cancel || {};
+        const head = { initiated: "Your Stayora refund has been initiated", processed: c.refundTest ? "Your test refund is done" : "Your Stayora refund has been processed", failed: "Your refund needs our help", attention: "Update on your Stayora refund" }[c.refundStatus] || "Update on your Stayora refund";
+        const rows = [["Booking", b.code], ["Stay", b.snapshot && b.snapshot.title], ["Refund amount", rupee(c.refundAmount)], ["Refund reference", c.refundId], ["Bank reference (ARN)", c.refundArn], ["Status", info.label]].filter(r => r[1]);
+        const table = `<table cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 14px;border-collapse:collapse">${rows.map(r => `<tr><td style="padding:7px 0;color:#717171;border-bottom:1px solid #f0f0f0">${esc(r[0])}</td><td style="padding:7px 0;text-align:right;font-weight:700;border-bottom:1px solid #f0f0f0">${esc(r[1])}</td></tr>`).join("")}</table>`;
+        const lines = [info.next, info.timeline].filter(Boolean);
+        return {
+            subject: head,
+            text: `Hello ${user.username}, ${head.toLowerCase()}.\n\n${rows.map(r => r[0] + ": " + r[1]).join("\n")}\n\n${lines.join("\n\n")}\n\nTrack it: ${link}`,
+            html: layout(head, p(`Hello ${esc(user.username)},`) + table + lines.map(l => p(esc(l))).join("") + p("Thank you for choosing Stayora."), { url: link, label: "Track your refund" })
+        };
+    },
+    // New support request (to the user who opened it)
+    supportCreated(ticket, link) {
+        const refund = ticket.category === "refund";
+        const head = refund ? "Update regarding your Stayora refund" : "We received your support request";
+        const body = refund ? "We understand that you are waiting for your refund. We have received your request and are checking the latest status with our payment provider. We will keep you updated here." : "Our support team will reply in your request. You will get an email when they do.";
+        return {
+            subject: `${head} (${ticket.ref})`,
+            text: `${body}\n\nYour support request ID is ${ticket.ref}: ${ticket.subject}\n\n${link}`,
+            html: layout(head, p(esc(body)) + p(`Your support request ID is <strong>${esc(ticket.ref)}</strong>: ${esc(ticket.subject)}`) + p("Thank you for your patience."), { url: link, label: "Open your request" })
+        };
+    },
+    // Request solved (with what was done) or reopened
+    supportStatus(ticket, kind, note, link) {
+        const head = kind === "resolved" ? "Your support request is solved" : kind === "reopened" ? "Your support request is open again" : "Your support request was escalated";
+        const body = kind === "resolved" ? "Our team marked your request as solved. If the problem is not fixed, open the request and press \"Not solved, reopen\"."
+            : kind === "reopened" ? "Your request is open again and our team will look at it." : "Your request has been passed to a senior member of our team, who will reply soon.";
+        return {
+            subject: `${head}: ${ticket.ref}`,
+            text: `${body}${note ? "\n\nResolution: " + note : ""}\n\n${link}`,
+            html: layout(head, p(`About your request <strong>${esc(ticket.ref)}</strong>: ${esc(ticket.subject)}`) + (note ? `<blockquote style="margin:0 0 14px;padding:12px 16px;background:#f7f7f7;border-radius:10px;color:#333;white-space:pre-wrap">${esc(String(note).slice(0, 600))}</blockquote>` : "") + p(esc(body)), { url: link, label: "Open your request" })
+        };
+    },
+    // Payment did not go through (no booking was confirmed)
+    paymentFailed(b, reason, link) {
+        return {
+            subject: `Payment not completed: ${b.code}`,
+            text: `Your payment for ${b.code} (${b.snapshot && b.snapshot.title}) could not be completed${reason ? ": " + reason : ""}. No confirmed booking has been created. If money was deducted, contact support from your booking page and we will check it.\n\n${link}`,
+            html: layout("Your payment could not be completed", p(`Your payment for <strong>${esc(b.code)}</strong> (${esc(b.snapshot && b.snapshot.title)}) could not be completed${reason ? ": " + esc(reason) : ""}.`) + p("No confirmed booking has been created. If money was deducted from your account, contact support from your booking page and we will check it with the payment provider."), { url: link, label: "Try again or get help" })
         };
     },
     // Admin approved or turned down a new listing
