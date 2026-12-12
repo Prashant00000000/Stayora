@@ -39,7 +39,7 @@ body { color:var(--sx-ink); }
 .sn-avatarbtn:hover { box-shadow:0 2px 8px rgba(0,0,0,.12); }
 .sn-avatarbtn > i { font-size:.7rem; color:var(--sx-mute); }
 .sn-avatar { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:700; background:linear-gradient(135deg,var(--sx-accent),#ff8a5c); }
-.sn-drop { position:absolute; right:0; top:calc(100% + 8px); min-width:230px; background:#fff; border:1px solid var(--sx-line); border-radius:16px; box-shadow:0 12px 32px rgba(0,0,0,.14); padding:8px; display:grid; gap:2px; z-index:1100; }
+.sn-drop { position:absolute; right:0; top:calc(100% + 8px); min-width:230px; background:#fff; border:1px solid var(--sx-line); border-radius:16px; box-shadow:0 12px 32px rgba(0,0,0,.14); padding:8px; display:grid; gap:2px; z-index:1100; max-height:calc(100vh - 90px); overflow-y:auto; overscroll-behavior:contain; }
 .sn-drop[hidden] { display:none; }
 .sn-drop-h { padding:10px 12px 12px; font-size:.82rem; color:var(--sx-mute); border-bottom:1px solid var(--sx-line); margin-bottom:6px; }
 .sn-drop-h strong { display:block; color:var(--sx-ink); font-size:.98rem; overflow-wrap:anywhere; }
