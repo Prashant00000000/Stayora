@@ -34,6 +34,9 @@ function verifyUrl(baseUrl, code) {
 }
 
 // booking: Booking doc/object, payment: Payment doc/object ya null, extra: { hostName, baseUrl }
+// Payments from before the "test" field existed were all test payments (no real money was ever taken then)
+const isTestPayment = (p) => !(p && p.test === false);
+
 async function buildSlip(booking, payment, extra = {}) {
     const baseUrl = extra.baseUrl || process.env.BASE_URL || "http://localhost:3000";
     const url = verifyUrl(baseUrl, booking.code);
@@ -123,7 +126,8 @@ async function buildSlip(booking, payment, extra = {}) {
     // Footer
     doc.moveTo(M, 790).lineTo(W - M, 790).strokeColor(LINE).stroke();
     doc.fillColor(MUTE).fontSize(8).text("Computer-generated e-ticket. Verify: " + clean(url), M, 798, { width: W - 2 * M, align: "center" });
-    doc.text("Stayora is a learning project. Payments made in test mode are not real transactions.", M, 810, { width: W - 2 * M, align: "center" });
+    // Only test payments say so; a real payment's ticket doesn't carry a test notice
+    if (isTestPayment(payment)) doc.text("Test mode: this payment was not a real transaction and no money was charged.", M, 810, { width: W - 2 * M, align: "center" });
 
     doc.end();
     return done;
@@ -165,7 +169,7 @@ async function buildInvoice(booking, payment, extra = {}) {
     doc.fillColor(INK).font("Helvetica-Bold").fontSize(11).text(clean(legal), M, y + 13, { width: half - 10 }).text(clean(booking.guestName || "Guest"), M + half, y + 13, { width: half });
     doc.fillColor("#444").font("Helvetica").fontSize(9.5)
         .text(clean(address), M, y + 29, { width: half - 10 })
-        .text(gstin ? "GSTIN: " + clean(gstin) : "GSTIN: not registered (demo)", M, doc.y + 2, { width: half - 10 })
+        .text(gstin ? "GSTIN: " + clean(gstin) : "GSTIN: not registered", M, doc.y + 2, { width: half - 10 })
         .text("Accommodation provided by host: " + clean(extra.hostName || "-"), M, doc.y + 2, { width: half - 10 });
     doc.text(clean(booking.guestEmail || ""), M + half, y + 29, { width: half });
     y = Math.max(doc.y, y + 80) + 16;
@@ -216,7 +220,7 @@ async function buildInvoice(booking, payment, extra = {}) {
     doc.moveTo(M, 780).lineTo(W - M, 780).strokeColor(LINE).stroke();
     doc.fillColor(MUTE).font("Helvetica").fontSize(8)
         .text("This is a computer-generated invoice and needs no signature. GST is charged on room charges at the rate for the nightly value.", M, 788, { width: W - 2 * M, align: "center" })
-        .text("Stayora is a learning project. Payments made in test mode are not real transactions.", { width: W - 2 * M, align: "center" });
+        .text(isTestPayment(payment) ? "Test mode: this payment was not a real transaction and no money was charged." : "", { width: W - 2 * M, align: "center" });
     doc.end();
     return done;
 }
