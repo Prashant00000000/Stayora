@@ -199,7 +199,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         if (!l) { setFlash(req, "error", "This listing was already approved or rejected."); return res.redirect("/admin#approvals"); }
         clearCache();
         const link = `${baseUrl(req)}/listings/${l._id}${approved ? "" : "/edit"}`;
-        if (l.owner && l.owner.email) sendMail({ to: l.owner.email, ...templates.listingDecision(l.owner, l, approved, value.reason, link) }).catch(e => console.error("[listing decision mail]", e.message));
+        if (l.owner && l.owner.email) await sendMail({ to: l.owner.email, ...templates.listingDecision(l.owner, l, approved, value.reason, link) }).catch(e => console.error("[listing decision mail]", e.message));
         setFlash(req, "success", approved ? `"${l.title}" is approved and now live.` : `"${l.title}" was rejected. The host has been told.`);
         res.redirect("/admin#approvals");
     }

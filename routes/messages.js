@@ -68,7 +68,7 @@ module.exports = function ({ Booking, User, wrapAsync, Expresserror, isLoggedIn,
         const m = await Message.create({ booking: b._id, from: req.user._id, to: other, body });
 
         if (!recent) {
-            User.findById(other).select("email").lean().then(u => {
+            await User.findById(other).select("email").lean().then(u => {
                 if (!u || !u.email) return;
                 const fromName = isGuest ? (b.guestName || req.user.username) : (req.user.name || req.user.username);
                 return sendMail({ to: u.email, ...templates.newMessage(b, fromName, body, `${baseUrl(req)}/bookings/${b._id}#chat`) });

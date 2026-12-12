@@ -139,10 +139,10 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
     }
 
     // Admin ko email (agar SUPPORT_NOTIFY_EMAIL set hai) — sirf naye ticket par
-    function notifyAdmin(req, t) {
+    async function notifyAdmin(req, t) {
         const to = process.env.SUPPORT_NOTIFY_EMAIL;
         if (!to) return;
-        sendMail({ to, ...templates.supportNew(t, t.ref, CATEGORIES[t.category], `${baseUrl(req)}/admin/support/${t._id}`) })
+        await sendMail({ to, ...templates.supportNew(t, t.ref, CATEGORIES[t.category], `${baseUrl(req)}/admin/support/${t._id}`) })
             .catch(e => console.error("[support mail]", e.message));
     }
 
@@ -187,9 +187,9 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             booking: booking ? booking._id : undefined, bookingCode: booking ? booking.code : undefined,
             messages: [m]
         });
-        notifyAdmin(req, t);
+        await notifyAdmin(req, t);
         await notify(req.user._id, `support:${t._id}:created`, { kind: "support", title: "Support request received", body: `${t.ref}: ${t.subject}`, link: `/support/${t._id}` });
-        if (t.userEmail) sendMail({ to: t.userEmail, ...templates.supportCreated(t, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
+        if (t.userEmail) await sendMail({ to: t.userEmail, ...templates.supportCreated(t, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
         return { id: t._id, ticket: t };
     }
 
@@ -456,7 +456,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const t = await SupportTicket.findById(req.params.id).lean();
         // Solved: one "solved" email with the resolution (not a reply email as well)
         const fresh = value.status !== "resolved" && await notify(t.user, `support:${t._id}:reply:${now.getTime()}`, { kind: "support", title: "Stayora support replied", body: `${t.ref}: ${body.slice(0, 120)}`, link: `/support/${t._id}` });
-        if (fresh && t.userEmail) sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
+        if (fresh && t.userEmail) await sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${baseUrl(req)}/support/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
         if (value.status === "resolved") await sla.tellUser(t, "resolved", body);
         setFlash(req, "success", `Reply sent to ${t.userName || "the user"}.`);
         res.redirect(back);
@@ -607,9 +607,8 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             closedCalls = c.modifiedCount;
         }
         const link = `${baseUrl(req)}/support`;
-        emailTo.filter(t => t.userEmail).forEach(t => {
-            sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${link}/${t._id}`) }).catch(e => console.error("[support mail]", e.message));
-        });
+        await Promise.all(emailTo.filter(t => t.userEmail).map(t =>
+            sendMail({ to: t.userEmail, ...templates.supportReply(t, t.ref, body, `${link}/${t._id}`) }).catch(e => console.error("[support mail]", e.message))));
         const n = r.modifiedCount;
         const what = value.action === "resolve" ? "marked as solved" : value.action === "reply_resolve" ? "replied to and marked as solved" : "replied to";
         setFlash(req, "success", `${n} request${n === 1 ? "" : "s"} ${what}.` + (closedCalls ? ` ${closedCalls} call request${closedCalls === 1 ? "" : "s"} closed with the same message.` : "") + (emailTo.length ? ` Email sent to ${emailTo.length}; everyone sees the reply on Stayora.` : ""));
