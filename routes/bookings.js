@@ -102,6 +102,9 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
 
     // ---------- Checkout ----------
     router.get("/bookings/:id/checkout", isLoggedIn, wrapAsync(async (req, res) => {
+        // Razorpay opens bank pages (netbanking, some cards) in a popup from its checkout window.
+        // The site-wide "same-origin" opener policy cuts that popup off and it stays blank, so this page allows popups.
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
         const { b } = await loadBooking(req, { guestOnly: true });
         if (b.status === "confirmed") return res.redirect(`/bookings/${b._id}`);
         if (pricing.stageOf(b) !== "pending_payment") {

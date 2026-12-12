@@ -1361,7 +1361,9 @@ describe("razorpay test mode: orders, verification, webhooks, duplicates, paymen
   it("1. checkout makes one Razorpay test order (amount from the server) and says it is test mode", async () => {
     bid = await book();
     const b = await Booking.findById(bid); code = b.code;
-    const page = await (await guest.get(`/bookings/${bid}/checkout`)).text();
+    const res1 = await guest.get(`/bookings/${bid}/checkout`);
+    assert.equal(res1.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups", "bank popups can open");
+    const page = await res1.text();
     await guest.get(`/bookings/${bid}/checkout`);   // a reload reuses the order
     const rows = await Payment.find({ booking: bid });
     assert.equal(rows.length, 1); assert.equal(rows[0].amount, b.total); assert.equal(rows[0].test, true); assert.equal(rows[0].status, "created");
