@@ -306,7 +306,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const r = await Listing.updateOne({ _id: req.params.id }, { $set: { demo } });
         if (!r.matchedCount) throw new Expresserror("Listing not found", 404);
         clearCache();
-        setFlash(req, "success", demo ? "Marked as a demo listing. It can't be booked while real payments are on." : "Marked as a real property. It can be booked.");
+        setFlash(req, "success", demo ? "Marked as a demo listing. Its bookings use the test checkout, so no real money is taken." : "Marked as a real property. New bookings are paid with real money when real payments are on.");
         res.redirect(`/listings/${req.params.id}#demo`);
     }));
 

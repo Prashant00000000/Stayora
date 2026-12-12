@@ -12,13 +12,14 @@
 
   <% if (isOwner) { %>
     <div class="bw-own"><i class="fa-solid fa-house-user"></i> This is your listing. Guests book it from here.<br><a href="/host">Open your host dashboard</a></div>
-  <% } else if (listing.demo && typeof PAYMENTS_LIVE !== 'undefined' && PAYMENTS_LIVE) { %>
-    <div class="bw-own"><i class="fa-solid fa-circle-info"></i> <b>Demo listing, not bookable.</b> This is a sample place to show how Stayora works, so it can't be booked or paid for.</div>
   <% } else if (!listing.owner) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-info"></i> This is a demo listing and can't be booked.</div>
   <% } else if (listing.ownerSuspended || listing.hidden) { %>
     <div class="bw-own"><i class="fa-solid fa-circle-pause"></i> This listing isn't taking bookings right now.</div>
   <% } else { %>
+  <% if (listing.demo && typeof PAYMENTS_LIVE !== 'undefined' && PAYMENTS_LIVE) { %>
+    <div class="bw-own" role="note"><i class="fa-solid fa-circle-info"></i> <b>Demo listing.</b> This is a sample place to show how Stayora works. You can try booking it, but the payment is a test: no real money is charged and there is no real stay.</div>
+  <% } %>
   <% if (_needVerify) { %>
     <div class="bw-own bw-verify" role="note"><i class="fa-solid fa-envelope-circle-check"></i> <b>Verify your email to book.</b> We sent a link to your inbox when you signed up. You can still check dates and prices.<br><a href="/profile#verify">Resend the verification email</a></div>
   <% } %>

@@ -18,7 +18,7 @@
 
   <div class="ap-card pa-mode">
     <% if (gateway.live) { %>
-      <span><i class="fa-solid fa-plug-circle-check"></i> Gateway: <b>Razorpay</b> <span class="chip bad">LIVE: real money</span> Payments and refunds move real money. Demo listings can't be booked.</span>
+      <span><i class="fa-solid fa-plug-circle-check"></i> Gateway: <b>Razorpay</b> <span class="chip bad">LIVE: real money</span> Payments and refunds move real money. Demo listings use the test checkout, so they never take real money.</span>
     <% } else if (gateway.mode === 'razorpay') { %>
       <span><i class="fa-solid fa-plug-circle-check"></i> Gateway: <b>Razorpay</b> <span class="chip warn">Test mode</span></span>
     <% } else { %>

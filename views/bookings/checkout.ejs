@@ -18,6 +18,9 @@
 
     <!-- LEFT: payment -->
     <section class="ap-card ck-pay">
+      <% if (typeof demo !== 'undefined' && demo) { %>
+        <div class="ap-note ap-note-warn"><i class="fa-solid fa-circle-info"></i><div><strong>Demo listing</strong><p>This is a sample place to show how Stayora works. You can try the whole booking, but the payment below is a test: no real money is charged, and there is no real stay.</p></div></div>
+      <% } %>
       <% if (sandbox) { %>
         <div class="ap-note ap-note-warn"><i class="fa-solid fa-flask"></i><div><strong>Test mode</strong><p>No real money is charged. Use card <b>4111 1111 1111 1111</b>, any future expiry and any CVV. UPI: <b>test@upi</b>. A card ending 0002 is declined, so you can see a failed payment too.</p></div></div>
       <% } %>
