@@ -652,4 +652,20 @@ describe("booking widget, JSON errors, help pages", () => {
     assert.ok((await (await guest.get("/privacy")).text()).includes("last 4 digits"));
     assert.ok((await (await guest.get("/terms")).text()).includes("Bookings and payments"));
   });
+
+  it("the cancellation and refund policy is public, uses the real refund rules and is linked from every page", async () => {
+    const anon = await fetch(base + "/refund-policy", { redirect: "manual" });
+    assert.equal(anon.status, 200, "no login needed (payment providers check it)");
+    const page = await anon.text();
+    const R = pricing.RULES;
+    for (const s of ["Cancellation and Refund Policy", `Cancel ${R.FULL_REFUND_HOURS / 24} days or more before check-in: full refund`,
+      `Cancel between ${R.HALF_REFUND_HOURS / 24} days and ${R.FULL_REFUND_HOURS / 24} days before check-in: ${Math.round(R.PARTIAL_REFUND_RATE * 100)}% of the room charges`,
+      "The service fee is not refunded", "If the host or Stayora cancels your booking: full refund", "Check-in time is 2 PM", "5 to 7 working days", "same card, UPI account"])
+      assert.ok(page.includes(s.replace(/'/g, "&#39;")), "policy says: " + s);
+    // The rules on the page are the ones the cancel button uses
+    const b = { paymentStatus: "paid", total: 1000, subtotal: 800, tax: 40, checkIn: pricing.addDays(pricing.todayIST(), 4) };
+    assert.equal(pricing.refundFor(b, "guest").amount, Math.round(840 * R.PARTIAL_REFUND_RATE));
+    assert.equal(pricing.refundFor(b, "host").amount, 1000);
+    assert.ok((await (await fetch(base + "/listings")).text()).includes('href="/refund-policy"'), "footer link");
+  });
 });
