@@ -11,13 +11,14 @@
     "start": "node app.js",
     "start:cluster": "node cluster.js",
     "dev": "nodemon app.js",
-    "test:int": "node --test tests/app.test.js tests/booking-race.test.js tests/proxy.test.js tests/features.test.js tests/security.test.js tests/ops.test.js",
+    "test:int": "node --test tests/app.test.js tests/booking-race.test.js tests/proxy.test.js tests/features.test.js tests/security.test.js tests/ops.test.js tests/perf.test.js",
     "bench:cpu": "node scripts/bench-cpu.js",
     "backup": "node scripts/backup.js",
     "backup:verify": "node scripts/backup-verify.js",
     "restore": "node scripts/restore.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "vendor:sync": "node scripts/vendor-sync.js"
   },
   "keywords": [],
   "author": "",
@@ -46,6 +47,7 @@
     "node": "24.x"
   },
   "devDependencies": {
+    "@fortawesome/fontawesome-free": "6.4.2",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
     "bootstrap": "5.3.3",

@@ -107,6 +107,26 @@ if (compression) app.use(compression());   // responses chhote (gzip)
 // Monitoring: every request gets an id (X-Request-Id), used in logs, Admin > Operations and Sentry (utils/monitor.js)
 const monitor = require("./utils/monitor.js");
 app.use(monitor.requestId());
+// Server-Timing header, to measure the live site from a browser or curl (only times, nothing private):
+//   app;dur=   time this request spent in the app until the headers were sent
+//   cold;dur=  only on the first request of a new server instance: time since the process started (cold start)
+//   wu         the platform lets work finish after the response (Vercel waitUntil, see utils/afterResponse.js)
+let firstRequest = true;
+app.use((req, res, next) => {
+    const t = performance.now(), cold = firstRequest;
+    firstRequest = false;
+    const writeHead = res.writeHead;
+    res.writeHead = function (...args) {
+        if (!res.headersSent) {
+            const parts = [`app;dur=${(performance.now() - t).toFixed(1)}`];
+            if (cold) parts.push(`cold;dur=${Math.round(process.uptime() * 1000)}`);
+            if (require("./utils/afterResponse.js").vercelWaitUntil()) parts.push("wu");
+            res.setHeader("Server-Timing", parts.join(", "));
+        }
+        return writeHead.apply(this, args);
+    };
+    next();
+});
 // A fresh random nonce per response. Only <script nonce="..."> blocks with it may run (see the CSP below).
 app.locals.cspNonce = "";
 app.use((req, res, next) => { res.locals.cspNonce = crypto.randomBytes(16).toString("base64"); next(); });
@@ -202,7 +222,18 @@ app.get("/sw.js", (req, res) => {
 });
 
 // Static files (session se pehle, taaki CSS/JS par session na bane)
-app.use(express.static(path.join(__dirname, '/public'), { maxAge: isProd ? '7d' : 0 }));
+// Static files. A file asked for with its content version (/css/site.css?v=<hash>, see utils/assets.js) or from
+// public/vendor (the version is in the folder name) never changes at that URL, so browsers may keep it for a year
+// without asking again. Everything else: 7 days in production. (On Vercel the CDN serves these; vercel.json has the same rules.)
+app.use(express.static(path.join(__dirname, '/public'), {
+    maxAge: isProd ? '7d' : 0,
+    setHeaders: (res, filePath) => {
+        const req = res.req;
+        const versioned = req && ((req.query && req.query.v) || /^\/vendor\//.test(req.path));
+        if (versioned) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        else if (/[\\/]sw\.js$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
+    }
+}));
 
 // Health check (hosting platforms ke liye)
 app.get("/healthz", (req, res) => res.json({ ok: true }));
@@ -385,17 +416,24 @@ async function main() {
     // connections in total, so instances keep a small pool (5) and close idle connections after a minute.
     // A long-running server (node app.js / cluster.js) keeps 20. DB_POOL overrides both.
     const serverless = !!process.env.VERCEL;
-    await mongoose.connect(MONGO_URL, { serverSelectionTimeoutMS: 10000, maxPoolSize: Number(process.env.DB_POOL) || (serverless ? 5 : 20), minPoolSize: 0, maxIdleTimeMS: 60000 });
+    // autoIndex off on serverless: indexes are built once per deployment by utils/boot.js, not on every cold start
+    await mongoose.connect(MONGO_URL, { serverSelectionTimeoutMS: 10000, maxPoolSize: Number(process.env.DB_POOL) || (serverless ? 5 : 20), minPoolSize: 0, maxIdleTimeMS: 60000, autoIndex: !serverless });
     console.log('Connected to MongoDB');
     monitor.watchDatabase(mongoose);
-    // Booking ka UNIQUE index (double-booking guard) pehle ban jana chahiye, tabhi traffic lo
-    await Promise.all([BookingNight.init(), Booking.init(), Payment.init()]);
-    await Promise.all([User.init(), Listing.init(), Review.init()]).catch(e => console.error("[index] kuch index ban nahi paye:", e.message));
-    // Suspended hosts ki listings ka flag sync (jo is feature se pehle suspend hue the unke liye bhi)
-    const suspended = await User.find({ disabled: true }).distinct("_id");
-    await Listing.updateMany({ ownerSuspended: true, owner: { $nin: suspended } }, { $set: { ownerSuspended: false } });
-    if (suspended.length) await Listing.updateMany({ owner: { $in: suspended }, ownerSuspended: { $ne: true } }, { $set: { ownerSuspended: true } });
-    await migratePhotos().catch(e => console.error("[photos] migration:", e.message));
+    // Indexes and the one-off data fixes: every start on a long-running server, once per deployment on Vercel.
+    // Booking ka UNIQUE index (double-booking guard) pehle ban jana chahiye, tabhi traffic lo (utils/boot.js).
+    await require("./utils/boot.js").runBoot({
+        serverless,
+        deployId: process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA,
+        critical: ["BookingNight", "Booking", "Payment"],
+        tasks: async () => {
+            // Suspended hosts ki listings ka flag sync (jo is feature se pehle suspend hue the unke liye bhi)
+            const suspended = await User.find({ disabled: true }).distinct("_id");
+            await Listing.updateMany({ ownerSuspended: true, owner: { $nin: suspended } }, { $set: { ownerSuspended: false } });
+            if (suspended.length) await Listing.updateMany({ owner: { $in: suspended }, ownerSuspended: { $ne: true } }, { $set: { ownerSuspended: true } });
+            await migratePhotos().catch(e => console.error("[photos] migration:", e.message));
+        }
+    });
 }
 
 // Ek baar ka kaam (dobara chalne par kuch nahi badalta, kuch delete nahi karta):
@@ -590,7 +628,7 @@ app.post("/signup", authLimiter, botCheck.guard("signup", "users/signup.ejs"), v
         req.login(registeredUser, async (err) => {
             if (err) return next(err);
             try { await security.startSession(req, res, registeredUser, "signup"); } catch (e) { return next(e); }
-            try { await accountRouter.issueEmailVerification(registeredUser, req); } catch (e) { console.error("[verify mail]", e.message); }
+            try { await accountRouter.issueEmailVerification(registeredUser, req, { background: true }); } catch (e) { console.error("[verify mail]", e.message); }
             setFlash(req, "success", `Welcome to Stayora, ${registeredUser.username}! Please verify your email (check your inbox).`);
             res.redirect(safePath(res.locals.returnTo));
         });

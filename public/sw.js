@@ -1,6 +1,6 @@
 // Stayora service worker: app install ho sake, CSS/JS/photos tez khulein, aur internet na ho to saaf "offline" page.
 // Pages (HTML) kabhi cache nahi hote: login / booking / payment hamesha taaza server se aate hain.
-const VERSION = "stayora-v1";
+const VERSION = "stayora-v2";
 const CORE = ["/offline.html", "/css/style.css", "/css/site.css", "/css/app2.css", "/css/features.css", "/js/site.js", "/icons/icon-192.png", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -23,7 +23,24 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // CSS / JS: pehle network (naya deploy turant dikhe), internet na ho to cache
+  // Versioned files (/css/x.css?v=<content hash>, /vendor/<name>-<version>/...) never change at the same URL:
+  // serve them from the cache straight away, and only go to the network the first time.
+  if (/^\/vendor\//.test(url.pathname) || (/^\/(css|js)\//.test(url.pathname) && url.searchParams.has("v"))) {
+    e.respondWith(caches.open(VERSION).then((cache) => cache.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) {
+        cache.put(req, res.clone());
+        // Drop older versions of the same file, so the cache doesn't grow with every deploy
+        cache.keys().then((keys) => keys.forEach((k) => {
+          const u = new URL(k.url);
+          if (u.pathname === url.pathname && u.search !== url.search) cache.delete(k);
+        }));
+      }
+      return res;
+    }))));
+    return;
+  }
+
+  // Other CSS / JS: pehle network (naya deploy turant dikhe), internet na ho to cache
   if (/^\/(css|js)\//.test(url.pathname)) {
     e.respondWith(fetch(req).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }

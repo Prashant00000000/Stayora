@@ -1,7 +1,8 @@
 // Payment ke baad milne wali PDF slip (e-ticket) + QR code. Host QR scan karke guest ko check-in kara sakta hai.
 // pdfkit ka built-in Helvetica font rupee symbol nahi dikhata, isliye amount "INR 12,345" likha jata hai.
-const PDFDocument = require("pdfkit");
-const QRCode = require("qrcode");
+// pdfkit and qrcode load on the first PDF, not at startup (faster cold starts; most requests never make a PDF)
+const newPdf = (opts) => new (require("pdfkit"))(opts);
+const QRCode = { toBuffer: (...a) => require("qrcode").toBuffer(...a) };
 const { codeSig } = require("./crypto.js");
 const { cancellationPolicyText } = require("./pricing.js");
 
@@ -42,7 +43,7 @@ async function buildSlip(booking, payment, extra = {}) {
     const url = verifyUrl(baseUrl, booking.code);
     const qr = await QRCode.toBuffer(url, { type: "png", width: 320, margin: 1, errorCorrectionLevel: "M" });
 
-    const doc = new PDFDocument({ size: "A4", margin: 0, info: { Title: "Stayora e-ticket " + booking.code, Author: "Stayora" } });
+    const doc = newPdf({ size: "A4", margin: 0, info: { Title: "Stayora e-ticket " + booking.code, Author: "Stayora" } });
     const chunks = [];
     doc.on("data", (c) => chunks.push(c));
     const done = new Promise((resolve, reject) => { doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject); });
@@ -143,7 +144,7 @@ function invoiceNumber(booking) {
 
 // booking, payment (ya null), extra: { hostName, location }
 async function buildInvoice(booking, payment, extra = {}) {
-    const doc = new PDFDocument({ size: "A4", margin: 0, info: { Title: "Stayora tax invoice " + booking.code, Author: "Stayora" } });
+    const doc = newPdf({ size: "A4", margin: 0, info: { Title: "Stayora tax invoice " + booking.code, Author: "Stayora" } });
     const chunks = [];
     doc.on("data", (c) => chunks.push(c));
     const done = new Promise((resolve, reject) => { doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject); });
