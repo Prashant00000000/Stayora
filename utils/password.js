@@ -16,6 +16,7 @@ const ARGON = { memory: 19456, passes: 2, parallelism: 1, tagLength: 32 };
 const SCRYPT = { N: 32768, r: 8, p: 1, keylen: 32 };
 const hasArgon2 = typeof crypto.argon2 === "function";
 const argon2 = hasArgon2 ? promisify(crypto.argon2) : null;
+/** @type {(password: any, salt: any, keylen: number, options: any) => Promise<Buffer>} */
 const scrypt = promisify(crypto.scrypt);
 const pbkdf2 = promisify(crypto.pbkdf2);
 
@@ -31,6 +32,7 @@ async function derive(algo, password, salt, pv) {
     if (pv === 1 && !key) throw new Error("PASSWORD_PEPPER is missing");
     if (algo === "argon2id") {
         if (!argon2) throw new Error("argon2 not available");
+        /** @type {any} */
         const params = { message: msg, nonce: salt, ...ARGON };
         if (key) params.secret = key;
         return argon2("argon2id", params);

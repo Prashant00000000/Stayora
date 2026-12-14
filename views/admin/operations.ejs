@@ -73,6 +73,10 @@
         <li class="mb-2"><span class="chip <%= ok ? 'ok' : 'done' %>"><%= ok ? 'on' : 'not set' %></span> <b><%= name %></b><br><small class="ap-mute"><%= note %></small></li>
       <% }) %>
     </ul>
+    <form method="POST" action="/admin/operations/test-alert" data-busy="Sending…">
+      <button type="submit" class="sy-btn sy-btn-ghost"><i class="fa-regular fa-envelope"></i> Send a test alert email</button>
+      <small class="ap-mute d-block mt-1">Checks that alerts reach the alert email. It doesn't create an incident.</small>
+    </form>
   </section>
 
   <section class="ap-card" id="events">

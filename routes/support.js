@@ -152,7 +152,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         if (booking) {
             const c = booking.cancel || {};
             if (category === "refund" && ["failed", "attention"].includes(c.refundStatus)) p = "urgent";
-            const soon = booking.status === "confirmed" && new Date(booking.checkIn) - pricing.todayIST() <= 2 * 86400000 && new Date(booking.checkOut) > pricing.todayIST();
+            const soon = booking.status === "confirmed" && +new Date(booking.checkIn) - +pricing.todayIST() <= 2 * 86400000 && new Date(booking.checkOut) > pricing.todayIST();
             if (["listing", "host", "booking"].includes(category) && soon) p = "urgent";   // e.g. property unavailable right before / during the stay
         }
         return p;

@@ -133,7 +133,7 @@ async function check(b) {
 function explain(b, now = new Date()) {
     const c = b.cancel || {};
     const st = c.refundStatus || "none";
-    const days = (d) => d ? Math.floor((now - new Date(d)) / 86400000) : 0;
+    const days = (d) => d ? Math.floor((+now - +new Date(d)) / 86400000) : 0;
     const out = { status: st, label: LABELS[st] || st, tone: TONE[st] || "done", test: !!c.refundTest, timeline: "", next: "", canComplain: false };
     if (c.refundTest) out.timeline = "Test mode: this was a simulated payment and refund. No real money was charged or returned.";
     else if (["initiated", "processed"].includes(st) && c.refundId) out.timeline = PROVIDER_DAYS.razorpay;
@@ -166,7 +166,7 @@ async function tell(b) {
 
 // Daily: refunds stuck in "initiated" for too long go to an admin (and the guest is told we are checking)
 async function sweepLate(now = new Date()) {
-    const late = await Booking.find({ "cancel.refundStatus": "initiated", "cancel.refundInitiatedAt": { $lt: new Date(now - LATE_DAYS * 86400000) }, ...(payments.LIVE ? { "cancel.refundTest": { $ne: true } } : {}) }).limit(200);
+    const late = await Booking.find({ "cancel.refundStatus": "initiated", "cancel.refundInitiatedAt": { $lt: new Date(+now - LATE_DAYS * 86400000) }, ...(payments.LIVE ? { "cancel.refundTest": { $ne: true } } : {}) }).limit(200);
     let n = 0;
     for (const b of late) {
         const r = await check(b);

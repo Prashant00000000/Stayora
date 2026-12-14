@@ -407,6 +407,28 @@ describe("operations page and cron", () => {
     assert.equal((await supportA.get("/admin/operations")).status, 403);
   });
 
+  it("a test alert email goes to the alert address, at most 3 per 10 minutes, and support can't send one", async () => {
+    const { outbox } = require("../utils/mailer.js");
+    const sent = (to) => outbox.filter(m => m.to === to && m.subject === "[Stayora alert] Test alert").length;
+    const before = process.env.OPS_ALERT_EMAIL;
+    try {
+      delete process.env.OPS_ALERT_EMAIL;
+      const saved = process.env.SUPPORT_NOTIFY_EMAIL; delete process.env.SUPPORT_NOTIFY_EMAIL;
+      assert.equal((await fin.post("/admin/operations/test-alert", {})).status, 302);
+      assert.equal(outbox.filter(m => m.subject === "[Stayora alert] Test alert").length, 0, "nothing sent without an alert email");
+      if (saved !== undefined) process.env.SUPPORT_NOTIFY_EMAIL = saved;
+
+      process.env.OPS_ALERT_EMAIL = "ops-alerts@example.com";
+      assert.equal((await fin.post("/admin/operations/test-alert", {})).status, 302);
+      assert.equal(sent("ops-alerts@example.com"), 1);
+      for (let i = 0; i < 4; i++) await fin.post("/admin/operations/test-alert", {});
+      assert.equal(sent("ops-alerts@example.com"), 3, "limited to 3 in the window");
+      assert.equal((await supportA.post("/admin/operations/test-alert", {})).status, 403);
+    } finally {
+      if (before === undefined) delete process.env.OPS_ALERT_EMAIL; else process.env.OPS_ALERT_EMAIL = before;
+    }
+  });
+
   it("the cron runs reconciliation and background jobs, only with the secret", async () => {
     assert.equal((await anon.get("/internal/cron")).status, 404);
     const r = await anon.get("/internal/cron", { authorization: "Bearer cron-test-secret" });
