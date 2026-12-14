@@ -14,23 +14,10 @@
       <h1><%= t('Find your place.') %><br><span><%= t('Make memories.') %></span></h1>
       <p><%= t('Discover homes, villas and quiet corners to stay, or share your own space and start hosting.') %></p>
 
-      <form class="hm-search" action="/listings" method="GET" role="search">
-        <label class="hm-f hm-f-where">
-          <span><%= t('Where') %></span>
-          <input type="text" name="q" maxlength="80" placeholder="<%= t('Goa, Manali, Jaipur...') %>" autocomplete="off" data-suggest>
-        </label>
-        <label class="hm-f">
-          <span><%= t('Guests') %></span>
-          <select name="guests">
-            <option value=""><%= t('Any') %></option>
-            <% for (let g = 1; g <= 10; g++) { %><option value="<%= g %>"><%= g %>+ guest<%= g > 1 ? 's' : '' %></option><% } %>
-          </select>
-        </label>
-        <label class="hm-f">
-          <span><%= t('Max price / night') %></span>
-          <input type="number" name="max" min="0" max="1000000" step="500" placeholder="<%= t('Any') %>" inputmode="numeric">
-        </label>
-        <button type="submit" class="hm-go"><%- icon('search') %><span><%= t('Search') %></span></button>
+      <form class="sn-search hm-bigsearch" action="/listings" method="GET" role="search">
+        <%- icon('search', 'sn-search-ic') %>
+        <input type="search" name="q" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
+        <button type="submit"><%- icon('search') %><span><%= t('Search') %></span></button>
       </form>
     </div>
   </section>
