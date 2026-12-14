@@ -46,6 +46,21 @@ test("search suggestions: real results, arrow keys + Enter, and an empty state",
     expect(errors).toEqual([]);
 });
 
+test("home page: one big search in the hero (none in the header), and it finds a place", async ({ page }) => {
+    await offline(page);
+    const errors = watchErrors(page);
+    await page.goto("/");
+    await expect(page.locator("header form.sn-search")).toHaveCount(0);
+    const q = page.locator(".hm-hero form.sn-search input[name=q]");
+    await expect(q).toHaveCount(1);
+    await q.pressSequentially("udai", { delay: 30 });
+    await expect(page.locator("#sgBox .sg-item").first()).toContainText("Udaipur");
+    await Promise.all([page.waitForURL(/\/listings\?q=udai/), q.press("Enter")]);
+    await expect(page.getByText("Playwright Lake House").first()).toBeVisible();
+    await expect(page.locator("header form.sn-search")).toHaveCount(1);   // other pages keep the header search
+    expect(errors).toEqual([]);
+});
+
 test("phone: extra filters fold behind the Filters button, and the page does not scroll sideways", async ({ page }) => {
     await offline(page);
     await page.setViewportSize({ width: 390, height: 844 });

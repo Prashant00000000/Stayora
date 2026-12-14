@@ -10,20 +10,24 @@
   // Shown name: the full name from the profile when there is one, else the username
   const _name = _u ? (String(_u.name || '').trim() || _u.username) : '';
   const _alert = _unread || _notes || _support || _waiting;
+  // The home page has its own big search in the hero, so the header leaves it out there
+  const _homeSearch = (typeof currentPath === 'string' ? currentPath : '').split('?')[0] === '/';
 %>
 <a class="sn-skip" href="#main"><%= t('Skip to content') %></a>
 <header class="sn">
-  <div class="sn-in">
+  <div class="sn-in<%= _homeSearch ? ' sn-in-nosearch' : '' %>">
     <a class="sn-brand" href="/" aria-label="Stayora home">
       <svg class="sn-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="snMarkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff385c"/><stop offset="1" stop-color="#ff7a45"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#snMarkG)"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="sn-word">Stayora</span>
     </a>
 
+    <% if (!_homeSearch) { %>
     <form class="sn-search" action="/listings" method="GET" role="search">
       <%- icon('search', 'sn-search-ic') %>
       <input type="search" name="q" value="<%= _q %>" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
       <button type="submit" aria-label="<%= t('Search') %>"><%- icon('search') %><span><%= t('Search') %></span></button>
     </form>
+    <% } %>
 
     <nav class="sn-links" aria-label="Main">
       <a class="sn-host" href="/listings/new"><%- icon('home-plus') %><span><%= t('List your property') %></span></a>
