@@ -1,7 +1,7 @@
 // Stayora service worker: app install ho sake, CSS/JS/photos tez khulein, aur internet na ho to saaf "offline" page.
 // Pages (HTML) kabhi cache nahi hote: login / booking / payment hamesha taaza server se aate hain.
-const VERSION = "stayora-v3";
-const CORE = ["/offline.html", "/js/offline-page.js", "/css/style.css", "/css/site.css", "/css/app2.css", "/css/features.css", "/js/site.js", "/icons/icon-192.png", "/favicon.svg"];
+const VERSION = "stayora-v4";
+const CORE = ["/offline.html", "/js/offline-page.js", "/css/tokens.css", "/css/style.css", "/css/site.css", "/css/app2.css", "/css/features.css", "/css/ui.css", "/icons/sprite.svg", "/js/site.js", "/icons/icon-192.png", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
@@ -23,9 +23,9 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Versioned files (/css/x.css?v=<content hash>, /vendor/<name>-<version>/...) never change at the same URL:
+  // Versioned files (/css/x.css?v=<content hash>, /icons/sprite.svg?v=..., /vendor/<name>-<version>/...) never change at the same URL:
   // serve them from the cache straight away, and only go to the network the first time.
-  if (/^\/vendor\//.test(url.pathname) || (/^\/(css|js)\//.test(url.pathname) && url.searchParams.has("v"))) {
+  if (/^\/vendor\//.test(url.pathname) || (/^\/(css|js|icons)\//.test(url.pathname) && url.searchParams.has("v"))) {
     e.respondWith(caches.open(VERSION).then((cache) => cache.match(req).then((hit) => hit || fetch(req).then((res) => {
       if (res.ok) {
         cache.put(req, res.clone());
