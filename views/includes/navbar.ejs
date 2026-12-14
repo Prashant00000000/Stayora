@@ -3,56 +3,81 @@
   const _saved = _u && Array.isArray(_u.wishlist) ? _u.wishlist.length : 0;
   const _q = (typeof filters !== 'undefined' && filters && typeof filters.q === 'string') ? filters.q : '';
   const _unread = (typeof unreadMessages !== 'undefined' && unreadMessages) || 0;
+  const _notes = (typeof unreadNotes !== 'undefined' && unreadNotes) || 0;
+  const _support = (typeof supportUnread !== 'undefined' && supportUnread) || 0;
+  const _waiting = (typeof listingsWaiting !== 'undefined' && listingsWaiting) || 0;
+  const _n = (n) => n > 99 ? '99+' : n;
+  // Shown name: the full name from the profile when there is one, else the username
+  const _name = _u ? (String(_u.name || '').trim() || _u.username) : '';
+  const _alert = _unread || _notes || _support || _waiting;
 %>
+<a class="sn-skip" href="#main"><%= t('Skip to content') %></a>
 <header class="sn">
   <div class="sn-in">
-    <a class="sn-brand" href="/" aria-label="Stayora home"><i class="fa-solid fa-house-chimney" aria-hidden="true"></i><span>Stayora</span></a>
+    <a class="sn-brand" href="/" aria-label="Stayora home">
+      <svg class="sn-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="snMarkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff385c"/><stop offset="1" stop-color="#ff7a45"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#snMarkG)"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="sn-word">Stayora</span>
+    </a>
 
     <form class="sn-search" action="/listings" method="GET" role="search">
-      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <%- icon('search', 'sn-search-ic') %>
       <input type="search" name="q" value="<%= _q %>" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
-      <button type="submit" aria-label="<%= t('Search') %>"><%= t('Search') %></button>
+      <button type="submit" aria-label="<%= t('Search') %>"><%- icon('search') %><span><%= t('Search') %></span></button>
     </form>
 
     <nav class="sn-links" aria-label="Main">
-      <a class="sn-host" href="/listings/new"><%= t('List your property') %></a>
-      <button type="button" class="sn-ico sn-theme" data-theme-toggle aria-label="<%= t('Dark mode') %>" title="<%= t('Dark mode') %>"><i class="fa-regular fa-moon" aria-hidden="true"></i></button>
+      <a class="sn-host" href="/listings/new"><%- icon('home-plus') %><span><%= t('List your property') %></span></a>
+      <button type="button" class="sn-ico sn-theme" data-theme-toggle aria-label="<%= t('Dark mode') %>" data-tip="<%= t('Dark mode') %>"><%- icon('moon', 'ic-moon') %><%- icon('sun', 'ic-sun') %></button>
       <% if (_u) { %>
-        <a class="sn-ico" href="/inbox" aria-label="<%= t('Messages') %> (<%= _unread %>)" title="<%= t('Messages') %>">
-          <i class="fa-regular fa-comments" aria-hidden="true"></i>
-          <% if (_unread) { %><span class="sn-badge"><%= _unread > 99 ? '99+' : _unread %></span><% } %>
+        <a class="sn-ico sn-opt" href="/inbox" aria-label="<%= t('Messages') %> (<%= _unread %>)" data-tip="<%= t('Messages') %>">
+          <%- icon('chat') %><% if (_unread) { %><span class="sn-badge"><%= _n(_unread) %></span><% } %>
         </a>
-        <% const _notes = (typeof unreadNotes !== 'undefined' && unreadNotes) || 0; %>
-        <a class="sn-ico" href="/notifications" aria-label="<%= t('Notifications') %> (<%= _notes %>)" title="<%= t('Notifications') %>">
-          <i class="fa-regular fa-bell" aria-hidden="true"></i>
-          <% if (_notes) { %><span class="sn-badge"><%= _notes > 99 ? '99+' : _notes %></span><% } %>
+        <a class="sn-ico sn-opt" href="/notifications" aria-label="<%= t('Notifications') %> (<%= _notes %>)" data-tip="<%= t('Notifications') %>">
+          <%- icon('bell') %><% if (_notes) { %><span class="sn-badge"><%= _n(_notes) %></span><% } %>
         </a>
-        <a class="sn-ico" href="/wishlist" aria-label="<%= t('Wishlist') %> (<%= _saved %>)" title="<%= t('Wishlist') %>">
-          <i class="fa-regular fa-heart" aria-hidden="true"></i>
-          <% if (_saved) { %><span class="sn-badge"><%= _saved > 99 ? '99+' : _saved %></span><% } %>
+        <a class="sn-ico sn-opt" href="/wishlist" aria-label="<%= t('Wishlist') %> (<%= _saved %>)" data-tip="<%= t('Wishlist') %>">
+          <%- icon('heart') %><span class="sn-badge" data-wish-badge <%- _saved ? '' : 'hidden' %>><%= _n(_saved) %></span>
         </a>
         <div class="sn-menu">
-          <button type="button" class="sn-avatarbtn" id="snMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="snDrop">
-            <span class="sn-avatar"><%= String(_u.username).charAt(0).toUpperCase() %></span>
-            <% if (typeof supportUnread !== 'undefined' && supportUnread) { %><span class="sn-dot" title="Support replied"></span><% } else if (typeof listingsWaiting !== 'undefined' && listingsWaiting) { %><span class="sn-dot" title="New listings to approve"></span><% } %>
-            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          <button type="button" class="sn-avatarbtn" id="snMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="snDrop" aria-label="<%= t('Account menu') %>">
+            <span class="sn-avatar" aria-hidden="true"><%= String(_name).charAt(0).toUpperCase() %></span>
+            <% if (_alert) { %><span class="sn-dot" title="<%= _support ? 'Support replied' : _waiting ? 'New listings to approve' : t('New') %>"></span><% } %>
+            <%- icon('chevron-down', 'sn-caret') %>
           </button>
           <div class="sn-drop" id="snDrop" hidden>
-            <div class="sn-drop-h"><%= t('Signed in as') %><strong><%= _u.username %></strong></div>
-            <a href="/trips"><i class="fa-solid fa-suitcase-rolling"></i> <%= t('My trips') %></a>
-            <a href="/payments"><i class="fa-regular fa-credit-card"></i> <%= t('Payments') %></a>
-            <a href="/refunds"><i class="fa-solid fa-receipt"></i> <%= t('Refunds') %></a>
-            <a href="/notifications"><i class="fa-regular fa-bell"></i> <%= t('Notifications') %><% if (typeof unreadNotes !== 'undefined' && unreadNotes) { %> <span class="sn-badge sn-badge-in"><%= unreadNotes %></span><% } %></a>
-            <a href="/support"><i class="fa-regular fa-life-ring"></i> <%= t('Help & support') %><% if (typeof supportUnread !== 'undefined' && supportUnread) { %> <span class="sn-badge sn-badge-in"><%= supportUnread %></span><% } %></a>
-            <a href="/help"><i class="fa-regular fa-circle-question"></i> <%= t('Help Center') %></a>
-            <a href="/inbox"><i class="fa-regular fa-comments"></i> <%= t('Messages') %><% if (_unread) { %> <span class="sn-badge sn-badge-in"><%= _unread %></span><% } %></a>
-            <a href="/wishlist"><i class="fa-regular fa-heart"></i> <%= t('Wishlist') %></a>
-            <a href="/saved-searches"><i class="fa-regular fa-bookmark"></i> <%= t('Saved searches') %></a>
-            <% if (typeof isHost !== 'undefined' && isHost) { %><a href="/host"><i class="fa-solid fa-chart-line"></i> <%= t('Host dashboard') %></a><% } %>
-            <a href="/profile"><i class="fa-regular fa-user"></i> <%= t('Profile and security') %></a>
-            <% if (_u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></a><a href="/admin#approvals"><i class="fa-solid fa-house-circle-check"></i> <%= t('Listing requests') %><% if (typeof listingsWaiting !== 'undefined' && listingsWaiting) { %> <span class="sn-badge sn-badge-in"><%= listingsWaiting %></span><% } %></a><% if (can('payments.view')) { %><a href="/admin/payments"><i class="fa-solid fa-money-check-dollar"></i> <%= t('Payments (admin)') %></a><% } %><% if (can('ops.view')) { %><a href="/admin/operations"><i class="fa-solid fa-heart-pulse"></i> <%= t('Operations') %></a><% } %><a href="/admin/support"><i class="fa-solid fa-headset"></i> <%= t('Support requests') %><% if (typeof supportWaiting !== 'undefined' && supportWaiting) { %> <span class="sn-badge sn-badge-in"><%= supportWaiting %></span><% } %></a><% if (can('security.view')) { %><a href="/admin/security"><i class="fa-solid fa-user-shield"></i> <%= t('Security log') %></a><% } %><% } %>
-            <a href="/listings/new"><i class="fa-solid fa-plus"></i> <%= t('List your property') %></a>
-            <form method="POST" action="/logout"><button type="submit"><i class="fa-solid fa-arrow-right-from-bracket"></i> <%= t('Log out') %></button></form>
+            <div class="sn-drop-h">
+              <span class="sn-avatar sn-avatar-lg" aria-hidden="true"><%= String(_name).charAt(0).toUpperCase() %></span>
+              <span class="sn-who"><strong><%= _name %></strong><small><%= t('Signed in as') %> @<%= _u.username %></small></span>
+            </div>
+            <div class="sn-grp">
+              <a href="/trips"><%- icon('suitcase') %> <%= t('My trips') %></a>
+              <a href="/wishlist"><%- icon('heart') %> <%= t('Wishlist') %></a>
+              <a href="/saved-searches"><%- icon('bookmark') %> <%= t('Saved searches') %></a>
+              <a href="/payments"><%- icon('card') %> <%= t('Payments') %></a>
+              <a href="/refunds"><%- icon('receipt') %> <%= t('Refunds') %></a>
+            </div>
+            <div class="sn-grp">
+              <a href="/inbox"><%- icon('chat') %> <%= t('Messages') %><% if (_unread) { %> <span class="sn-badge sn-badge-in"><%= _unread %></span><% } %></a>
+              <a href="/notifications"><%- icon('bell') %> <%= t('Notifications') %><% if (_notes) { %> <span class="sn-badge sn-badge-in"><%= _notes %></span><% } %></a>
+              <a href="/support"><%- icon('lifebuoy') %> <%= t('Help & support') %><% if (_support) { %> <span class="sn-badge sn-badge-in"><%= _support %></span><% } %></a>
+              <a href="/help"><%- icon('help') %> <%= t('Help Center') %></a>
+            </div>
+            <div class="sn-grp">
+              <% if (typeof isHost !== 'undefined' && isHost) { %><a href="/host"><%- icon('chart') %> <%= t('Host dashboard') %></a><% } %>
+              <a href="/listings/new"><%- icon('home-plus') %> <%= t('List your property') %></a>
+              <a href="/profile"><%- icon('user') %> <%= t('Profile and security') %></a>
+            </div>
+            <% if (_u.role === 'admin') { %>
+              <div class="sn-grp">
+                <a href="/admin"><%- icon('shield') %> <%= t('Admin') %></a>
+                <a href="/admin#approvals"><%- icon('home') %> <%= t('Listing requests') %><% if (_waiting) { %> <span class="sn-badge sn-badge-in"><%= _waiting %></span><% } %></a>
+                <% if (can('payments.view')) { %><a href="/admin/payments"><%- icon('card') %> <%= t('Payments (admin)') %></a><% } %>
+                <% if (can('ops.view')) { %><a href="/admin/operations"><%- icon('pulse') %> <%= t('Operations') %></a><% } %>
+                <a href="/admin/support"><%- icon('headset') %> <%= t('Support requests') %><% if (typeof supportWaiting !== 'undefined' && supportWaiting) { %> <span class="sn-badge sn-badge-in"><%= supportWaiting %></span><% } %></a>
+                <% if (can('security.view')) { %><a href="/admin/security"><%- icon('shield') %> <%= t('Security log') %></a><% } %>
+              </div>
+            <% } %>
+            <form method="POST" action="/logout" class="sn-grp"><button type="submit"><%- icon('logout') %> <%= t('Log out') %></button></form>
           </div>
         </div>
       <% } else { %>

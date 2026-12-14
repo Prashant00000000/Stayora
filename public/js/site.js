@@ -15,12 +15,22 @@
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") { close(); mb.focus(); } });
   }
 
-  // ---------- search suggestions (Bootstrap list-group dropdown) ----------
+  // ---------- search suggestions (header search, filter panel, home search) ----------
+  // Same request as before (/api/suggest, 180 ms after typing stops, only the latest answer is used); choosing one
+  // submits that search form. Shows "Searching…", "No matches" and "Couldn't load" states; keyboard: arrows, Enter, Esc.
   (function () {
     var inputs = document.querySelectorAll("input[data-suggest]");
     if (!inputs.length || !window.fetch) return;
+    var isHi = document.documentElement.lang === "hi";
+    var T = isHi
+      ? { loading: "खोज रहे हैं…", none: "कोई जगह या स्टे नहीं मिला", noneSub: "Enter दबाकर सभी स्टे में खोजें", err: "सुझाव लोड नहीं हुए", errSub: "Enter दबाकर फिर भी खोज सकते हैं", places: "जगहें", stays: "स्टे", place: "जगह" }
+      : { loading: "Searching…", none: "No matching places or stays", noneSub: "Press Enter to search all stays", err: "Couldn't load suggestions", errSub: "You can still press Enter to search", places: "Destinations", stays: "Stays", place: "Destination" };
+    var spriteUse = document.querySelector("svg.ic use");
+    var sprite = spriteUse ? (spriteUse.getAttribute("href") || "").split("#")[0] : "";
+    var ic = function (n) { return sprite ? '<svg class="ic" aria-hidden="true" focusable="false"><use href="' + sprite + "#i-" + n + '"></use></svg>' : ""; };
     var box = document.createElement("div");
-    box.className = "sg list-group shadow";
+    box.className = "sg";
+    box.id = "sgBox";
     box.setAttribute("role", "listbox");
     box.hidden = true;
     document.body.appendChild(box);
@@ -34,48 +44,62 @@
     };
     var place = function () {
       if (!cur) return;
-      var r = cur.getBoundingClientRect();
-      box.style.left = (r.left + window.pageXOffset) + "px";
-      box.style.top = (r.bottom + window.pageYOffset + 6) + "px";
-      box.style.width = Math.max(r.width, 260) + "px";
+      var r = cur.getBoundingClientRect(), w = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
+      var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+      box.style.left = (left + window.pageXOffset) + "px";
+      box.style.top = (r.bottom + window.pageYOffset + 8) + "px";
+      box.style.width = w + "px";
     };
-    var hide = function () { box.hidden = true; active = -1; if (cur) cur.setAttribute("aria-expanded", "false"); };
+    var show = function () { place(); box.hidden = false; if (cur) { cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-controls", box.id); } };
+    var hide = function () { box.hidden = true; active = -1; if (cur) { cur.setAttribute("aria-expanded", "false"); cur.removeAttribute("aria-activedescendant"); } };
     var setActive = function (n) {
-      var els = box.querySelectorAll(".list-group-item");
-      els.forEach(function (e) { e.classList.remove("active"); });
+      var els = box.querySelectorAll(".sg-item");
+      els.forEach(function (e) { e.classList.remove("active"); e.setAttribute("aria-selected", "false"); });
       active = n;
-      if (n >= 0 && els[n]) { els[n].classList.add("active"); els[n].scrollIntoView({ block: "nearest" }); }
+      if (n >= 0 && els[n]) {
+        els[n].classList.add("active"); els[n].setAttribute("aria-selected", "true"); els[n].scrollIntoView({ block: "nearest" });
+        if (cur) cur.setAttribute("aria-activedescendant", els[n].id);
+      } else if (cur) cur.removeAttribute("aria-activedescendant");
     };
     var choose = function (it) {
       cur.value = it.value; hide();
       if (cur.form) cur.form.submit();
     };
+    var state = function (spin, icon, text, sub) {
+      box.innerHTML = '<div class="sg-state" role="status">' + (spin ? '<span class="sg-spin" aria-hidden="true"></span>' : ic(icon)) +
+        "<span>" + esc(text) + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</span></div>";
+      active = -1; show();
+    };
     var draw = function (q) {
-      if (!items.length) {
-        box.innerHTML = '<div class="list-group-item sg-empty">No matching places or stays</div>';
-      } else {
-        box.innerHTML = items.map(function (it, i) {
-          return '<button type="button" class="list-group-item list-group-item-action sg-item" role="option" data-i="' + i + '">' +
-            '<i class="fa-solid ' + (it.type === "place" ? "fa-location-dot" : "fa-house") + '" aria-hidden="true"></i>' +
-            '<span><span class="sg-main">' + mark(it.label, q) + '</span>' +
-            (it.sub ? '<small class="sg-sub">' + esc(it.sub) + '</small>' : '') + '</span></button>';
-        }).join("");
-      }
-      place(); box.hidden = false; active = -1; cur.setAttribute("aria-expanded", "true");
+      if (!items.length) { state(false, "search", T.none, T.noneSub); return; }
+      var html = "", last = "";
+      items.forEach(function (it, i) {
+        if (it.type !== last) { last = it.type; html += '<div class="sg-h" role="presentation">' + esc(it.type === "place" ? T.places : T.stays) + "</div>"; }
+        html += '<button type="button" class="sg-item" role="option" aria-selected="false" id="sgOpt' + i + '" data-i="' + i + '" tabindex="-1">' +
+          '<span class="sg-ic">' + ic(it.type === "place" ? "pin" : "home") + "</span>" +
+          '<span class="sg-txt"><span class="sg-main">' + mark(String(it.label || ""), q) + "</span>" +
+          '<span class="sg-sub">' + esc(it.sub || (it.type === "place" ? T.place : "")) + "</span></span>" +
+          '<span class="sg-go">' + ic("arrow-right") + "</span></button>";
+      });
+      box.innerHTML = html; active = -1; show();
     };
     var load = function (q) {
       var my = ++seq;
+      var slow = setTimeout(function () { if (my === seq && cur) state(true, "", T.loading); }, 250);   // only if it takes a moment
       fetch("/api/suggest?q=" + encodeURIComponent(q), { credentials: "same-origin", headers: { Accept: "application/json" } })
-        .then(function (r) { return r.ok ? r.json() : { items: [] }; })
-        .then(function (j) { if (my !== seq || !cur) return; items = j.items || []; draw(q); })
-        .catch(function () { hide(); });
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .then(function (j) { clearTimeout(slow); if (my !== seq || !cur) return; items = (j && j.items) || []; draw(q); })
+        .catch(function () { clearTimeout(slow); if (my !== seq || !cur) return; items = []; state(false, "help", T.err, T.errSub); });
     };
 
     inputs.forEach(function (inp) {
       inp.setAttribute("autocomplete", "off");
+      inp.setAttribute("role", "combobox");
       inp.setAttribute("aria-autocomplete", "list");
       inp.setAttribute("aria-expanded", "false");
+      inp.setAttribute("aria-haspopup", "listbox");
       inp.addEventListener("input", function () {
+        if (cur && cur !== inp) hide();
         cur = inp; clearTimeout(timer);
         var q = inp.value.trim();
         if (q.length < 2) { seq++; hide(); return; }
@@ -89,12 +113,17 @@
         else if (e.key === "ArrowUp") { e.preventDefault(); setActive(n ? (active - 1 + n) % n : -1); }
         else if (e.key === "Enter" && active >= 0 && items[active]) { e.preventDefault(); choose(items[active]); }
         else if (e.key === "Escape") { hide(); }
+        else if (e.key === "Tab") { hide(); }
       });
     });
     box.addEventListener("mousedown", function (e) { e.preventDefault(); });
     box.addEventListener("click", function (e) {
       var b = e.target.closest(".sg-item");
       if (b && items[b.dataset.i]) choose(items[b.dataset.i]);
+    });
+    box.addEventListener("mousemove", function (e) {
+      var b = e.target.closest(".sg-item");
+      if (b && Number(b.dataset.i) !== active) setActive(Number(b.dataset.i));
     });
     document.addEventListener("click", function (e) { if (!box.contains(e.target) && e.target !== cur) hide(); });
     window.addEventListener("resize", function () { if (!box.hidden) place(); });
@@ -119,14 +148,13 @@
         btn.classList.toggle("on", on);
         btn.setAttribute("aria-pressed", on ? "true" : "false");
         btn.setAttribute("aria-label", on ? "Remove from wishlist" : "Save to wishlist");
-        btn.querySelector("i").className = (on ? "fa-solid" : "fa-regular") + " fa-heart";
         btn.classList.remove("pop"); void btn.offsetWidth; btn.classList.add("pop");
         // Wishlist page par hatayi hui card gayab karo
         if (!on && form.closest(".ix") && location.pathname === "/wishlist") {
           var card = form.closest(".lc"); if (card) card.remove();
         }
-        var badge = document.querySelector(".sn-badge");
-        if (badge) { badge.textContent = x.j.count > 99 ? "99+" : x.j.count; badge.hidden = !x.j.count; }
+        var badge = document.querySelector("[data-wish-badge]");
+        if (badge && typeof x.j.count === "number") { badge.textContent = x.j.count > 99 ? "99+" : x.j.count; badge.hidden = !x.j.count; }
       })
       .catch(function () { form.submit(); })
       .then(function () { delete btn.dataset.busy; });
@@ -298,7 +326,7 @@
     document.querySelectorAll("[data-theme-toggle]").forEach(function (b) {
       var label = dark ? (isHi ? "लाइट मोड" : "Light mode") : (isHi ? "डार्क मोड" : "Dark mode");
       b.setAttribute("aria-pressed", dark ? "true" : "false");
-      b.setAttribute("title", label);
+      if (b.hasAttribute("data-tip")) b.setAttribute("data-tip", label); else b.setAttribute("title", label);
       b.setAttribute("aria-label", label);
       var i = b.querySelector("i"); if (i) i.className = dark ? "fa-regular fa-sun" : "fa-regular fa-moon";
       var s = b.querySelector("[data-theme-label]"); if (s) s.textContent = label;
@@ -315,6 +343,49 @@
     paintTheme();
   });
   paintTheme();
+
+  // ---------- Category bars: arrows + edge fades when the row scrolls ----------
+  document.querySelectorAll("[data-cat-scroll]").forEach(function (wrap) {
+    var row = wrap.querySelector(".cat-bar, .hm-cats"), prev = wrap.querySelector(".cat-prev"), next = wrap.querySelector(".cat-next");
+    if (!row) return;
+    var upd = function () {
+      var max = row.scrollWidth - row.clientWidth - 2, x = row.scrollLeft;
+      var rtl = getComputedStyle(row).direction === "rtl"; if (rtl) x = -x;
+      wrap.classList.toggle("can-prev", x > 2); wrap.classList.toggle("can-next", x < max);
+      if (prev) prev.hidden = !(x > 2); if (next) next.hidden = !(x < max);
+    };
+    wrap.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("[data-cat-dir]") : null;
+      if (!b) return;
+      row.scrollBy({ left: Number(b.getAttribute("data-cat-dir")) * Math.max(200, row.clientWidth * 0.7), behavior: "smooth" });
+    });
+    row.addEventListener("scroll", function () { requestAnimationFrame(upd); }, { passive: true });
+    window.addEventListener("resize", upd);
+    // keep the chosen category in view
+    var on = row.querySelector("a.on");
+    if (on && on.offsetLeft + on.offsetWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - 40;
+    upd();
+  });
+
+  // ---------- Search page filters on phones: "Filters" shows the price / guests / sort fields ----------
+  var fl = document.querySelector("form[data-filters]");
+  if (fl) {
+    fl.classList.add("ix-collapsible");
+    var ft = fl.querySelector("[data-filters-toggle]");
+    if (ft) ft.addEventListener("click", function () {
+      var open = !fl.classList.contains("ix-open");
+      fl.classList.toggle("ix-open", open);
+      ft.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) { var first = fl.querySelector(".ix-adv input, .ix-adv select"); if (first) first.focus(); }
+    });
+  }
+
+  // ---------- Greeting after login: close button ----------
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest('[data-dismiss="hello"]') : null;
+    if (!b) return;
+    var card = b.closest("[data-hello]"); if (card) card.remove();
+  });
 
   // ---------- Install as app (PWA): service worker ----------
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

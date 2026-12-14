@@ -125,7 +125,45 @@ const HI = {
     "Past": "पुरानी",
     "Cancelled": "रद्द",
     "When you book a stay, it will show up here.": "स्टे बुक करने पर वो यहाँ दिखेगा।",
-    "Find a stay": "स्टे खोजें"
+    "Find a stay": "स्टे खोजें",
+
+    // Header, account menu, greeting (UI redesign)
+    "Skip to content": "सीधे सामग्री पर जाएँ",
+    "Account menu": "अकाउंट मेन्यू",
+    "Notifications": "सूचनाएँ",
+    "Payments": "भुगतान",
+    "Refunds": "रिफंड",
+    "Signed in": "लॉग इन हो गया",
+    "Your account is ready": "आपका अकाउंट तैयार है",
+    "Welcome back": "फिर से स्वागत है",
+    "Welcome to Stayora": "Stayora में आपका स्वागत है",
+    "Good to see you again. Pick up right where you left off.": "आपको फिर देखकर अच्छा लगा। जहाँ छोड़ा था, वहीं से शुरू करें।",
+    "Quick links": "जल्दी जाएँ",
+    "Explore stays": "स्टे देखें",
+    "Complete your profile": "अपनी प्रोफ़ाइल पूरी करें",
+    "Dismiss": "बंद करें",
+
+    // Search page
+    "Previous categories": "पिछली कैटेगरी",
+    "More categories": "और कैटेगरी",
+    "Filters": "फ़िल्टर",
+    "Remove filter": "फ़िल्टर हटाएँ",
+
+    // Footer
+    "Explore": "खोजें",
+    "All stays": "सभी स्टे",
+    "Map view": "मैप व्यू",
+    "Homes, villas and quiet corners to stay, with honest reviews from real guests and help when you need it.": "ठहरने के लिए घर, विला और शांत कोने, असली मेहमानों के सच्चे रिव्यू और ज़रूरत पड़ने पर मदद के साथ।",
+
+    // Login / signup
+    "Welcome back to Stayora": "Stayora में फिर से स्वागत है",
+    "Log in to see your trips, wishlist and messages.": "अपनी यात्राएँ, विशलिस्ट और संदेश देखने के लिए लॉग इन करें।",
+    "Join Stayora": "Stayora से जुड़ें",
+    "Book stays, save the places you love and host your own.": "स्टे बुक करें, पसंदीदा जगहें सेव करें और अपनी जगह होस्ट करें।",
+    "Protected accounts": "सुरक्षित अकाउंट",
+    "Passkeys, 2-step verification and an email when a new device logs in.": "पासकी, 2-स्टेप वेरिफ़िकेशन और नए डिवाइस से लॉग इन होने पर ईमेल।",
+    "Help when you need it": "ज़रूरत पड़ने पर मदद",
+    "Write to support or ask for a call, in English or Hindi.": "सपोर्ट को लिखें या कॉल माँगें, अंग्रेज़ी या हिंदी में।"
 };
 
 const DICTS = { hi: HI };
