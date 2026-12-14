@@ -112,7 +112,8 @@ async function startSession(req, res, user, method, { mfa = false } = {}) {
     req.session.lsid = String(ls._id);
     req.session.authAt = now;
     req.session.mfa = !!mfa;
-    User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(() => { });
+    const { afterResponse } = require("../utils/afterResponse.js");
+    await afterResponse("last login time", () => User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }));
 
     // New browser for this account? The first one we ever see (signup, or the first login after this
     // feature arrived) is the starting point, not "new".
@@ -128,7 +129,8 @@ async function startSession(req, res, user, method, { mfa = false } = {}) {
     } catch (e) { console.error("[security] device check failed:", e.message); }
 
     await log(req, "login", { user, meta: { method, newDevice, mfa: !!mfa } });
-    if (newDevice) await notify(req, user, "new login to your account", [`How: ${METHOD_LABEL[method] || method}`]);
+    // The "new login" email is sent after the response, so the login itself doesn't wait for the mail server
+    if (newDevice) await afterResponse("new login email", () => notify(req, user, "new login to your account", [`How: ${METHOD_LABEL[method] || method}`]));
     return ls;
 }
 const METHOD_LABEL = { password: "password", "2fa": "password + 2-step code", passkey: "passkey", google: "Google", github: "GitHub", signup: "new account", legacy: "earlier login" };

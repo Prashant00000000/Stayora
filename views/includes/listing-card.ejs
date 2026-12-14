@@ -5,6 +5,9 @@
   const _sz = (u, w) => (typeof sized === 'function') ? sized(u, w) : u;
   const _ss = (u) => (typeof srcsetOf === 'function') ? srcsetOf(u, [400, 640, 960]) : '';
   const _sizes = '(max-width: 600px) 92vw, (max-width: 1100px) 45vw, 320px';
+  // The first cards are on screen when the page opens: load their first photo straight away (it is often the
+  // largest thing on the page). Everything further down stays lazy.
+  const _eager = (typeof eager !== 'undefined') && !!eager;
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === _l.category) : null;
   const _bits = [];
   if (_l.guests) _bits.push(_l.guests + ' ' + (typeof t === 'function' ? t(_l.guests > 1 ? 'guests' : 'guest') : (_l.guests > 1 ? 'guests' : 'guest')));
@@ -18,7 +21,7 @@
     <a class="lc-track" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true" draggable="false">
       <% if (!_ph.length) { %><span class="lc-slide lc-none"><i class="fa-solid fa-house"></i></span><% } %>
       <% _ph.forEach((p, i) => { const _set = _ss(p.url); %>
-        <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="lazy" decoding="async" draggable="false" data-img-fallback="class:lc-broken"></span>
+        <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="<%= (_eager && !i) ? 'eager' : 'lazy' %>" decoding="async" draggable="false" data-img-fallback="class:lc-broken"></span>
       <% }) %>
     </a>
     <% if (_ph.length > 1) { %>

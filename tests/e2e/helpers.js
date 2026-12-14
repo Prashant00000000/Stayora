@@ -6,8 +6,9 @@ const mongoose = require("mongoose");
 const ROOT = path.join(__dirname, "..", "..");
 const MONGO_URL = process.env.MONGO_URL_TEST_E2E || "mongodb://127.0.0.1:27017/stayora_test_e2e";
 
-// The pages load Bootstrap and flatpickr from a CDN. Tests make no network calls, so those exact versions
-// are served from node_modules (dev dependencies) and every other outside request (icons, maps) is dropped.
+// Some pages still load flatpickr (date picker) from a CDN. Tests make no network calls, so that exact version
+// is served from node_modules (a dev dependency) and every other outside request (maps, photos) is dropped.
+// Bootstrap and Font Awesome are served by the app itself (public/vendor).
 const LOCAL = {
     "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/": "node_modules/bootstrap/dist/",
     "https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/": "node_modules/flatpickr/dist/",

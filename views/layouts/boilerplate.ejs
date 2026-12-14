@@ -37,17 +37,15 @@
     <title><%= (typeof pageTitle !== 'undefined' && pageTitle) ? pageTitle + ' | Stayora' : 'Stayora | Find your place, make memories' %></title>
     <meta name="description" content="Stayora: find your place, make memories. Discover and list stays.">
 
-    <!-- Bootstrap 5.3.3 CSS -->
-    <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-        rel="stylesheet"
-    >
+    <!-- Listing photos come from these hosts: open the connection early -->
+    <link rel="preconnect" href="https://images.unsplash.com">
+    <link rel="preconnect" href="https://res.cloudinary.com">
 
-    <!-- Font Awesome -->
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css"
-    >
+    <!-- Bootstrap 5.3.3 CSS and Font Awesome 6.4.2, served from this site (public/vendor, scripts/vendor-sync.js).
+         Same files as the CDN copies, but no extra connections to other domains before the page can show. -->
+    <link rel="stylesheet" href="/vendor/bootstrap-5.3.3/bootstrap.min.css">
+    <link rel="preload" href="/vendor/fontawesome-6.4.2/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/vendor/fontawesome-6.4.2/css/all.min.css">
 
     <!-- Custom CSS -->
     <link rel="stylesheet" href="<%= asset('/css/style.css') %>">
@@ -104,10 +102,23 @@
     <!-- Footer -->
     <%- include("../includes/footer.ejs") %>
 
-    <!-- Bootstrap 5.3.3 JavaScript -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-
     <script src="<%= asset('/js/site.js') %>" defer></script>
+
+    <!-- Faster page changes (Chrome and Edge): when the pointer rests on a link to one of these public pages, the
+         browser fetches it in advance, so the click opens it at once. Only pages that change nothing on the server
+         when opened; never login, account, booking, payment or admin pages. Other browsers ignore this. -->
+    <script type="speculationrules" nonce="<%= cspNonce %>">
+    {"prefetch": [{
+      "where": {"or": [
+        {"href_matches": "/"},
+        {"href_matches": "/listings"},
+        {"href_matches": "/listings?*"},
+        {"href_matches": {"pathname": "/listings/:id([a-f0-9]{24})"}},
+        {"href_matches": "/:page(help|safety|contact|hosting|community|about|careers|news|privacy|terms|refund-policy)"}
+      ]},
+      "eagerness": "moderate"
+    }]}
+    </script>
 
 </body>
 </html>
