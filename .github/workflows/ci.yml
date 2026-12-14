@@ -45,6 +45,38 @@ jobs:
       - name: Integration tests
         run: npm run test:int
 
+  # Browser tests: Chromium drives the real pages (sign up, calendar, reserve, test checkout, search,
+  # login, phone layout) against a throwaway database. No outside network calls: CDN files come from node_modules.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      MONGO_URL_TEST_E2E: mongodb://127.0.0.1:27017/stayora_test_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:e2e
+      - name: Keep the report when a test fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

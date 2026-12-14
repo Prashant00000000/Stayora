@@ -27,7 +27,7 @@ Settings: Vercel > Project > Settings > Environment Variables, scope **Preview**
 ## 3. Production settings (before merging)
 Scope **Production**:
 - [ ] `CSP_MODE` = `report-only` for the first days. The site keeps the old policy and reports what the new one would block. After a few days with no unexpected `csp` events in Admin > Operations, remove it (strict is enforced).
-- [ ] `OPS_ALERT_EMAIL` = the team inbox (optional; otherwise `SUPPORT_NOTIFY_EMAIL` is used).
+- [ ] `OPS_ALERT_EMAIL` = the team inbox (optional; otherwise `SUPPORT_NOTIFY_EMAIL` is used). After a redeploy, press **Send a test alert email** in Admin > Operations and check the inbox.
 - [ ] Optional, `REFUND_APPROVAL_THRESHOLD` (default 10000), `REFUND_SURGE_COUNT` (10), `REFUND_SURGE_AMOUNT` (200000).
 - [ ] Optional, Turnstile (bot check):
   - [ ] Create a widget at dash.cloudflare.com > Turnstile, with domain `stayora-two.vercel.app`.
@@ -72,6 +72,6 @@ GitHub > repository > Settings > Secrets and variables > Actions > New repositor
 
 ## Never
 - Never enable Razorpay Live Mode as part of this change.
-- Never run `scripts/loadtest.js` against production.
+- Never run a full load test against production. The only allowed run there is the capped smoke test, with the owner's permission: `node scripts/loadtest.js --url https://stayora-two.vercel.app --production-smoke`.
 - Never restore into the production database.
 - Never commit `.env` or backup files.

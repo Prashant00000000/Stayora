@@ -23,8 +23,8 @@ This document covers the 20 weaknesses from the review. For each one it says wha
 | 12 | Transactions | **EVALUATED; DEFERRED WITH REASON** | See "Transactions" below. |
 | 13 | No background job queue | **FIXED AND VERIFIED** | MongoDB-backed queue. Test: runs once, keyed enqueue is idempotent, payload encrypted, backoff, gives up and alerts. |
 | 14 | CPU-heavy work | **MEASURED; DEFERRED WITH REASON** | `npm run bench:cpu`: Argon2id takes 63 ms but runs off the event loop. A PDF e-ticket takes 62 ms on the event loop (p99 delay 47 ms), and only on download. |
-| 15 | No TypeScript | **IMPLEMENTED AND VERIFIED** (gradual) | `npm run typecheck` passes on 4 `// @ts-check` files. It found and fixed 2 real type gaps in `services/jobs.js`. |
-| 16 | No load testing | **FIXED AND VERIFIED** locally | `scripts/loadtest.js`, 20 users for 20 s against a local server: 2,607 requests, 0 errors, p95 230 ms. It refuses the production site. |
+| 15 | No TypeScript | **IMPLEMENTED AND VERIFIED** | `npm run typecheck` now checks all server code (app, routes, services, utils, models, scripts) with real Node types (`@types/node`, dev only). It started at 123 errors, mostly loose option types, now 0. Not yet `strict`, and mongoose is still typed loosely. |
+| 16 | No load testing | **FIXED AND VERIFIED** | Local: 20 users for 20 s, 2,607 requests, 0 errors, p95 230 ms. Production (2026-12-14, with the owner's permission): a capped `--production-smoke` run, 5 users for 60 s, GET only: 717 requests, 0 errors, p50 97 ms, p95 188 ms, p99 586 ms, max 7.2 s (a cold start). |
 | 17 | DB connection pooling | **IMPLEMENTED BUT NOT VERIFIED** on Vercel | Pool of 5 per function on Vercel (20 for a long-running server), and idle connections close after 60 s. |
 | 18 | Caching and search | **DEFERRED WITH REASON / REQUIRES PAID INFRASTRUCTURE** | See below. |
 | 19 | Cron only daily | **IMPLEMENTED**. It needs **EXTERNAL CONFIGURATION** | A GitHub Actions scheduler calls `/internal/cron` every 15 min. A database lease prevents overlapping runs. The cron test passes. |

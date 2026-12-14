@@ -10,6 +10,7 @@ const svc = require("./bookingService.js");
 // Razorpay: payment ko booking se jodo aur confirm karo. details webhook se aaye hon to wahi, warna Razorpay se maango.
 // Signature sirf ye batata hai ki payment Razorpay ki hai; paisa sach mein capture hua ya nahi, ye alag se check hota hai.
 // Return: confirmPaid ka result, ya null (abhi capture nahi hua / match nahi hua: booking pending rehti hai).
+/** @param {{ orderId: string, paymentId: string, details?: any }} p */
 async function settleRazorpay({ orderId, paymentId, details }) {
     // RAZORPAY_LIVE=on with test keys: these are test payments, so they must not confirm real bookings
     if (payments.UNAVAILABLE) { console.error("[razorpay] payments are switched off (RAZORPAY_LIVE is on without live keys); not confirming", orderId); return null; }

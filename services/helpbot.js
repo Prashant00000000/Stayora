@@ -15,6 +15,7 @@ const INTENTS = {
 };
 
 // Har intent ke shabd. Pehla match jeetta hai, isliye zyada khaas wale (refund, payment) upar.
+/** @type {Array<[string, string[]]>} */
 const WORDS = [
     ["safety", ["unsafe", "danger", "emergency", "harass", "police", "fire", "theft", "chori", "khatra", "suraksha", "असुरक्षित", "खतरा", "पुलिस", "सुरक्षा"]],
     ["refund", ["refund", "money back", "paisa wapas", "paise wapas", "paisa nahi aaya", "paise nahi aaye", "rifund", "रिफंड", "पैसा वापस", "पैसे वापस"]],
@@ -41,6 +42,7 @@ const title = (b) => (b.snapshot && b.snapshot.title) || "your stay";
 const addWorkingDays = (d, n) => { const x = new Date(d); let k = 0; while (k < n) { x.setDate(x.getDate() + 1); const w = x.getDay(); if (w !== 0 && w !== 6) k++; } return x; };
 
 // bookings: is user ki (guest wali) bookings, nayi pehle. user null = login nahi kiya.
+/** @param {string} intent @param {{ user?: any, bookings?: any[], now?: Date }} [ctx] */
 function answer(intent, { user, bookings = [], now = new Date() } = {}) {
     const lines = [], actions = [];
     const need = (m) => ({ lines: [m], actions: [link("Log in", "/login?next=/support")] });

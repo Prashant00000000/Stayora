@@ -38,7 +38,7 @@ const couponSchema = Joi.object({
     maxUses: Joi.number().integer().min(0).max(1000000).empty("").default(0),
     validUntil: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).empty("").default(null),
     note: Joi.string().trim().allow("").max(120).default("")
-}).custom((v, h) => (v.kind === "percent" && v.value > 90) ? h.message("A percent coupon can give at most 90% off") : v);
+}).custom((v, h) => (v.kind === "percent" && v.value > 90) ? h.message(/** @type {any} */ ("A percent coupon can give at most 90% off")) : v);
 
 const reasonSchema = Joi.object({ reason: Joi.string().trim().min(5).max(300).required().messages({ "string.min": "Write a reason (at least 5 characters)", "string.empty": "Write a reason", "any.required": "Write a reason" }) });
 const actSchema = Joi.object({ action: Joi.string().valid("dismiss", "remove", "hide", "warn").required(), reason: Joi.string().trim().allow("").max(300).default("") });
@@ -404,6 +404,22 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const r = await reconcile.run();
         if (r && r.skipped) setFlash(req, "error", "A reconciliation run is already in progress. Try again in a few minutes.");
         else setFlash(req, "success", `Reconciliation done. Payments: ${r.payments.checked} checked, ${r.payments.confirmed} confirmed, ${r.payments.discrepancies} need you. Refunds: ${r.refunds.checked} checked, ${r.refunds.resolved + r.refunds.updated} updated, ${r.refunds.discrepancies} need you.${r.payments.errors + r.refunds.errors ? " Some checks couldn't reach the gateway and will be retried." : ""}`);
+        res.redirect("/admin/operations");
+    }));
+    // Sends one test email to the alert address, so an admin can check alerts really arrive.
+    // It is not an incident (nothing is logged as critical) and is limited to 3 per 10 minutes.
+    router.post("/admin/operations/test-alert", perm("ops.view"), wrapAsync(async (req, res) => {
+        const to = String(process.env.OPS_ALERT_EMAIL || process.env.SUPPORT_NOTIFY_EMAIL || "").trim();
+        if (!to) { setFlash(req, "error", "No alert email is set. Add OPS_ALERT_EMAIL in Vercel (Production), redeploy, then try again."); return res.redirect("/admin/operations"); }
+        const g = await require("../services/adminAlerts.js").gate("test-alert");
+        if (g.count > 3) { setFlash(req, "error", "Test alerts were sent a moment ago. Please wait 10 minutes before sending another."); return res.redirect("/admin/operations"); }
+        const { sendMail } = require("../utils/mailer.js");
+        const base = (process.env.BASE_URL || "").replace(/\/$/, "");
+        const r = await sendMail({ to, subject: "[Stayora alert] Test alert", text: `This is a test alert sent by ${req.user.username} from Admin > Operations. If you can read this, Stayora's alert emails reach you.\n\nOpen: ${base}/admin/operations` });
+        if (r && r.ok) setFlash(req, "success", "Test alert sent. Check the alert inbox (and its spam folder).");
+        else if (r && r.queued) setFlash(req, "error", "The mail server didn't accept it right now. It will be retried automatically.");
+        else setFlash(req, "error", "The test alert couldn't be sent: email (SMTP) isn't working. Check SMTP_HOST, SMTP_USER and SMTP_PASS.");
+        require("../utils/monitor.js").event("other", "Test alert email sent", { level: "info", req, meta: { ok: !!(r && r.ok) } }).catch(() => { });
         res.redirect("/admin/operations");
     }));
     router.post("/admin/operations/payments/:id/resolve", perm("reconcile.run"), wrapAsync(async (req, res) => {

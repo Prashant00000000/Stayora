@@ -64,6 +64,7 @@ const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("
 const MERGE_MS = 10 * MIN;                  // same failure, same IP, within 10 minutes: one row, count + 1
 const SHORT_KEEP_MS = 30 * DAY;            // failures with no account are kept 30 days (others 180)
 
+/** @param {any} req @param {string} type @param {{ user?: any, ok?: boolean, meta?: any }} [opts] */
 function log(req, type, { user, ok = true, meta } = {}) {
     const now = new Date();
     const uid = user ? (user._id || user) : undefined;

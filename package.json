@@ -16,7 +16,8 @@
     "backup": "node scripts/backup.js",
     "backup:verify": "node scripts/backup-verify.js",
     "restore": "node scripts/restore.js",
-    "typecheck": "npx -y -p typescript@5 tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test:e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -43,5 +44,12 @@
   },
   "engines": {
     "node": "24.x"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "bootstrap": "5.3.3",
+    "flatpickr": "4.6.13",
+    "typescript": "5.9.3"
   }
 }

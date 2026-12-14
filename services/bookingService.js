@@ -225,6 +225,7 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
 }
 
 // Payment record banao ya wahi wapas do (idempotent: same payment id dobara aaye to duplicate nahi banega)
+/** @param {{ booking: any, user: any, provider: string, orderId?: string, paymentId?: string, method?: string, brand?: string, last4?: string, status: string, failureReason?: string }} p */
 async function recordPayment({ booking, user, provider, orderId, paymentId, method, brand, last4, status, failureReason }) {
     if (paymentId) {
         const existing = await Payment.findOne({ providerPaymentId: paymentId });

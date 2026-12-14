@@ -4,14 +4,16 @@ Scope: the changes on the `security-hardening` branch (uncommitted). Date: 2026-
 
 ## How it was tested
 - `npm test`: 72 pass, 0 fail (unit tests).
-- `npm run test:int`: 196 pass, 0 fail. This is the real Express app against a local MongoDB, with test databases that are dropped afterwards. 23 tests are new, in `tests/ops.test.js`.
-- `npm run typecheck`: passes (TypeScript 5, on the files marked `// @ts-check`).
+- `npm run test:int`: 197 pass, 0 fail. This is the real Express app against a local MongoDB, with test databases that are dropped afterwards. 23 tests are new, in `tests/ops.test.js`.
+- `npm run typecheck`: passes (TypeScript 5, all server code, with Node's types).
+- `npm run test:e2e`: 11 pass. Chromium drives the real pages against a throwaway database: sign up, calendar, reserve, test checkout, a declined card, a double booking, search, login, private pages, phone layout. CDN files come from `node_modules`, so no network calls.
 - `npm audit --omit=dev --audit-level=high`: 0 vulnerabilities.
 - Backup drill on temporary local databases:
   - 1,534 documents were backed up, verified and restored, identical to the source.
   - A changed file, a wrong key and a non-empty target were all refused.
   - The temporary databases were deleted afterwards.
-- Load test against a local server on a temporary database (never production): 2,607 GET requests, 0 errors, p95 230 ms.
+- Load test against a local server on a temporary database: 2,607 GET requests, 0 errors, p95 230 ms.
+- Production smoke load test (capped at 5 users for 60 s, GET only, with permission): 717 requests, 0 errors, p95 188 ms.
 - The tests made no network calls:
   - Razorpay and Cloudflare were replaced by fakes.
   - Emails went to the console outbox.
