@@ -300,3 +300,22 @@ button.is-busy, input.is-busy { cursor:progress; opacity:.7; position:relative; 
 button.is-busy::after { content:""; display:inline-block; width:.9em; height:.9em; margin-left:.5em; vertical-align:-.1em; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:is-busy-spin .7s linear infinite; }
 @keyframes is-busy-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { button.is-busy::after { animation:none; } }
+
+/* Connection banner (public/js/connectivity.js): floats at the top, never moves the page */
+.sx-conn { position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:1200; display:flex; align-items:center; gap:10px;
+  width:max-content; max-width:calc(100vw - 24px); box-sizing:border-box; padding:10px 10px 10px 16px; border-radius:16px;
+  background:#222; color:#fff; box-shadow:0 10px 30px rgba(0,0,0,.22); font-size:.92rem; line-height:1.4; animation:sx-conn-in .25s ease-out; }
+.sx-conn[hidden] { display:none; }
+.sx-conn > i { flex:none; font-size:1rem; }
+.sx-conn.is-offline > i, .sx-conn.is-server > i { color:#ff8a9e; }
+.sx-conn.is-ok { background:#1f7a4d; }
+.sx-conn-text { flex:1 1 auto; min-width:0; }
+.sx-conn-retry { flex:none; border:1px solid rgba(255,255,255,.55); background:transparent; color:#fff; border-radius:10px; padding:5px 12px; font-weight:700; font-size:.85rem; cursor:pointer; }
+.sx-conn-retry:hover { background:rgba(255,255,255,.12); }
+.sx-conn-retry[hidden] { display:none; }
+.sx-conn-close { flex:none; width:30px; height:30px; border:0; border-radius:50%; background:transparent; color:#fff; font-size:1.3rem; line-height:1; cursor:pointer; }
+.sx-conn-close:hover { background:rgba(255,255,255,.14); }
+.sx-conn button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+@media (max-width:576px) { .sx-conn { top:8px; width:calc(100vw - 16px); max-width:none; font-size:.88rem; align-items:flex-start; } .sx-conn > i { margin-top:3px; } }
+@keyframes sx-conn-in { from { opacity:0; transform:translate(-50%,-8px); } to { opacity:1; transform:translate(-50%,0); } }
+@media (prefers-reduced-motion:reduce) { .sx-conn { animation:none; } }
