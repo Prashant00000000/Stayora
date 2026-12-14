@@ -67,7 +67,7 @@
     </div>
     <% if (_latest.length) { %>
       <div class="lc-grid">
-        <% _latest.forEach((l, _n) => { %><%- include('includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath: '/', eager: _n < 4 }) %><% }) %>
+        <% _latest.forEach((l, _n) => { %><%- include('includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath: '/', eager: _n === 0 }) %><% }) %>
       </div>
     <% } else { %>
       <div class="sx-empty">
