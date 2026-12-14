@@ -44,7 +44,7 @@
     };
     var place = function () {
       if (!cur) return;
-      var r = cur.getBoundingClientRect(), w = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
+      var r = (cur.closest(".sn-search") || cur).getBoundingClientRect(), w = Math.min(Math.max(r.width, 300), window.innerWidth - 16);   // under the whole search pill
       var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
       box.style.left = (left + window.pageXOffset) + "px";
       box.style.top = (r.bottom + window.pageYOffset + 8) + "px";
