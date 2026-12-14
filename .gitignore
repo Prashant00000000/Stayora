@@ -10,3 +10,7 @@ install.sh
 # Database backups (encrypted, but never commit them)
 backups/
 *.stybk
+
+# Playwright
+test-results/
+playwright-report/

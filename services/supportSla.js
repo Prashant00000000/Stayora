@@ -30,7 +30,7 @@ async function setTargets(value, by) {
 
 // Mongo filter: waiting for us longer than the target for its priority
 function overdueFilter(t, now = new Date()) {
-    return { status: { $in: OUR_TURN }, $or: Object.entries(t).map(([p, h]) => ({ priority: p, lastMessageAt: { $lt: new Date(now - h * 3600000) } })) };
+    return { status: { $in: OUR_TURN }, $or: Object.entries(t).map(([p, h]) => ({ priority: p, lastMessageAt: { $lt: new Date(+now - h * 3600000) } })) };
 }
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:" + (process.env.PORT || 8080)).replace(/\/$/, "");
@@ -65,7 +65,7 @@ async function tellUser(tk, kind, note = "") {
 // Dashboard numbers. Times are averages over the last 30 days, in hours.
 async function stats(now = new Date()) {
     const t = await targets();
-    const since = new Date(now - 30 * 86400000);
+    const since = new Date(+now - 30 * 86400000);
     const ACTIVE = SupportTicket.ACTIVE;
     const [total, open, unresolved, high, refunds, overdue, times] = await Promise.all([
         SupportTicket.estimatedDocumentCount(),

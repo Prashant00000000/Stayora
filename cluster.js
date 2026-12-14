@@ -1,5 +1,5 @@
 // Multi-core: ek machine par kai workers (WEB_CONCURRENCY). Chalane ke liye: npm run start:cluster
-const cluster = require("cluster");
+const cluster = /** @type {import("cluster").Cluster} */ (/** @type {unknown} */ (require("cluster")));
 const os = require("os");
 const n = Math.max(1, parseInt(process.env.WEB_CONCURRENCY, 10) || os.cpus().length);
 

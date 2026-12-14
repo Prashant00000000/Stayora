@@ -34,6 +34,7 @@ function getTransport() {
 const outbox = [];
 
 // Kabhi throw nahi karta: email fail hone se booking/signup nahi rukna chahiye
+/** @param {{ to: any, subject: string, html?: string, text?: string, attachments?: any[] }} msg */
 async function sendMail({ to, subject, html, text, attachments }) {
     const from = process.env.MAIL_FROM || "Stayora <no-reply@stayora.example>";
     if (!smtpOn()) {
@@ -118,6 +119,7 @@ const templates = {
         };
     },
     // Sent only after the server verified the payment with the gateway (confirmPaid)
+    /** @param {any} b @param {string} link @param {{ pay?: any, name?: string }} [opts] */
     bookingConfirmed(b, link, { pay, name } = {}) {
         const rows = [["Guest", name || b.guestName], ["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["Check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["Check-out", dateStr(b.checkOut)],
             ["Guests", b.guests], ["Amount paid", rupee(b.total)], ["Payment ID", pay && pay.providerPaymentId], ["Payment status", pay ? "Paid (captured)" : "Paid"]];
@@ -272,6 +274,7 @@ const templates = {
     },
     // Payment did not go through (no booking was confirmed)
     // link: the checkout while the dates are still held, otherwise the listing (choose dates again)
+    /** @param {any} b @param {string} reason @param {string} link @param {{ name?: string, held?: boolean }} [opts] */
     paymentFailed(b, reason, link, { name, held } = {}) {
         const rows = [["Booking ID", b.code], ["Property", b.snapshot && b.snapshot.title], ["Dates", `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`], ["Amount", rupee(b.total)], ["Reason", reason]];
         const retry = held ? "You can try the payment again while we hold your dates." : "Your hold on these dates has ended, so please choose your dates again.";

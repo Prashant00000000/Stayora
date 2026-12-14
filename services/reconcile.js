@@ -144,7 +144,7 @@ async function runPayments({ now = new Date(), gateway = payments, limit = 50 } 
     if (gateway.MODE === "razorpay") {
         const open = await Payment.find({
             provider: "razorpay", status: { $in: ["created", "pending", "authorized", "failed"] }, providerOrderId: { $exists: true },
-            duplicateOf: { $exists: false }, createdAt: { $lt: new Date(now - STALE), $gt: new Date(now - MAX_AGE) },
+            duplicateOf: { $exists: false }, createdAt: { $lt: new Date(+now - STALE), $gt: new Date(+now - MAX_AGE) },
             "recon.state": { $nin: ["resolved", "discrepancy"] },
             $or: [{ "recon.nextAt": { $exists: false } }, { "recon.nextAt": { $lte: now } }]
         }).sort({ createdAt: 1 }).limit(limit).lean();
@@ -156,7 +156,7 @@ async function runPayments({ now = new Date(), gateway = payments, limit = 50 } 
     // Only payments whose booking does NOT point at them (a plain find would fill the limit with normal, attached payments)
     const paid = await Payment.aggregate([
         { $match: { status: "paid", duplicateOf: { $exists: false }, refundClaimedAt: { $exists: false }, failureReason: { $exists: false },
-            updatedAt: { $lt: new Date(now - STALE), $gt: new Date(now - MAX_AGE) } } },
+            updatedAt: { $lt: new Date(+now - STALE), $gt: new Date(+now - MAX_AGE) } } },
         { $lookup: { from: Booking.collection.name, localField: "booking", foreignField: "_id", as: "b", pipeline: [{ $project: { payment: 1 } }] } },
         { $match: { $expr: { $ne: [{ $first: "$b.payment" }, "$_id"] } } },
         { $project: { b: 0 } },
@@ -166,7 +166,7 @@ async function runPayments({ now = new Date(), gateway = payments, limit = 50 } 
     for (const p of paid) {
         try { await attachPaid(p, out); } catch (e) { out.errors++; await monitor.capture(e, { area: "reconcile", meta: { payment: idOf(p) } }); }
     }
-    const claimed = await Payment.find({ status: "paid", refundClaimedAt: { $lt: new Date(now - REFUND_STUCK) } }).limit(limit).lean();
+    const claimed = await Payment.find({ status: "paid", refundClaimedAt: { $lt: new Date(+now - REFUND_STUCK) } }).limit(limit).lean();
     for (const p of claimed) {
         try { await finishDuplicateRefund(p, { gateway, out }); } catch (e) { out.errors++; await monitor.capture(e, { area: "reconcile", meta: { payment: idOf(p) } }); }
     }
@@ -216,14 +216,14 @@ async function settleRequested(b, { now, gateway, out }) {
 
 async function runRefunds({ now = new Date(), gateway = payments, limit = 50 } = {}) {
     const out = { checked: 0, resolved: 0, updated: 0, discrepancies: 0, errors: 0 };
-    const stuck = await Booking.find({ "cancel.refundStatus": "requested", "cancel.refundUpdatedAt": { $lt: new Date(now - REFUND_STUCK) } }).limit(limit).lean();
+    const stuck = await Booking.find({ "cancel.refundStatus": "requested", "cancel.refundUpdatedAt": { $lt: new Date(+now - REFUND_STUCK) } }).limit(limit).lean();
     for (const b of stuck) {
         try { await settleRequested(b, { now, gateway, out }); } catch (e) { out.errors++; await monitor.capture(e, { area: "reconcile", meta: { booking: idOf(b) } }); }
     }
     // Refunds still with the bank: ask once a day (the 10-day "attention" sweep stays in refunds.sweepLate)
     if (gateway.MODE === "razorpay") {
         const waiting = await Booking.find({ "cancel.refundStatus": { $in: ["initiated", "attention"] }, "cancel.refundId": { $exists: true },
-            $or: [{ "cancel.refundCheckedAt": { $exists: false } }, { "cancel.refundCheckedAt": { $lt: new Date(now - REFUND_POLL) } }] }).limit(limit);
+            $or: [{ "cancel.refundCheckedAt": { $exists: false } }, { "cancel.refundCheckedAt": { $lt: new Date(+now - REFUND_POLL) } }] }).limit(limit);
         for (const b of waiting) {
             try {
                 out.checked++;
