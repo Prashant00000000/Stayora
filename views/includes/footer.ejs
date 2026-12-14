@@ -1,60 +1,74 @@
-<footer>
-    <div class="footer-container">
-
-        <div class="footer-top">
-            <div class="footer-brand">
-                <h2>Stayora</h2>
-                <p><%= t('Find your place. Make memories.') %></p>
-            </div>
-
-            <div class="footer-column">
-                <h4><%= t('Support') %></h4>
-                <a href="/help"><%= t('Help Center') %></a>
-                <a href="/support"><%= t('Help & support') %></a>
-                <a href="/safety"><%= t('Safety Information') %></a>
-                <a href="/contact"><%= t('Contact Us') %></a>
-            </div>
-
-            <div class="footer-column">
-                <h4><%= t('Hosting') %></h4>
-                <a href="/listings/new"><%= t('List Your Property') %></a>
-                <a href="/hosting"><%= t('Hosting Resources') %></a>
-                <a href="/community"><%= t('Community') %></a>
-            </div>
-
-            <div class="footer-column">
-                <h4>Stayora</h4>
-                <a href="/about"><%= t('About Us') %></a>
-                <a href="/careers"><%= t('Careers') %></a>
-                <a href="/news"><%= t('Newsroom') %></a>
-            </div>
+<footer class="sf">
+  <div class="sf-in">
+    <div class="sf-top">
+      <div class="sf-brand">
+        <a class="sf-logo" href="/" aria-label="Stayora home">
+          <svg class="sn-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="sfMarkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff385c"/><stop offset="1" stop-color="#ff7a45"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#sfMarkG)"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="sn-word">Stayora</span>
+        </a>
+        <p class="sf-tag"><%= t('Find your place. Make memories.') %></p>
+        <p><%= t('Homes, villas and quiet corners to stay, with honest reviews from real guests and help when you need it.') %></p>
+        <div class="sf-contact">
+          <% if (SUPPORT_EMAIL) { %><a href="mailto:<%= SUPPORT_EMAIL %>"><%- icon('mail') %> <%= SUPPORT_EMAIL %></a><% } %>
+          <a href="/contact"><%- icon('chat') %> <%= t('Contact Us') %></a>
         </div>
+      </div>
 
-        <hr>
+      <nav class="sf-col" aria-labelledby="sfExplore">
+        <h2 id="sfExplore"><%= t('Explore') %></h2>
+        <ul>
+          <li><a href="/listings"><%= t('All stays') %></a></li>
+          <li><a href="/listings?view=map"><%= t('Map view') %></a></li>
+          <% (Array.isArray(STAY_CATEGORIES) ? STAY_CATEGORIES : []).slice(0, 4).forEach(c => { %><li><a href="/listings?category=<%= c.key %>"><%= c.label %></a></li><% }) %>
+        </ul>
+      </nav>
 
-        <div class="footer-bottom">
-            <div class="footer-bottom-left">
-                <span>&copy; 2026 <%= LEGAL_NAME %></span>
-                <a href="/privacy"><%= t('Privacy') %></a>
-                <a href="/terms"><%= t('Terms') %></a>
-                <a href="/refund-policy"><%= t('Refund policy') %></a>
-            </div>
+      <nav class="sf-col" aria-labelledby="sfSupport">
+        <h2 id="sfSupport"><%= t('Support') %></h2>
+        <ul>
+          <li><a href="/help"><%= t('Help Center') %></a></li>
+          <li><a href="/support"><%= t('Help & support') %></a></li>
+          <li><a href="/safety"><%= t('Safety Information') %></a></li>
+          <li><a href="/refund-policy"><%= t('Refund policy') %></a></li>
+          <li><a href="/contact"><%= t('Contact Us') %></a></li>
+        </ul>
+      </nav>
 
-            <div class="footer-prefs">
-                <form method="POST" action="/lang" class="ft-lang">
-                    <input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>">
-                    <i class="fa-solid fa-globe" aria-hidden="true"></i>
-                    <% LANGS.forEach(l => { %><button type="submit" name="lang" value="<%= l.code %>" class="<%= lang === l.code ? 'on' : '' %>" <%- lang === l.code ? 'aria-current="true"' : '' %> lang="<%= l.code %>"><%= l.label %></button><% }) %>
-                </form>
-                <button type="button" class="ft-theme" data-theme-toggle><i class="fa-regular fa-moon" aria-hidden="true"></i> <span data-theme-label><%= t('Dark mode') %></span></button>
-            </div>
+      <nav class="sf-col" aria-labelledby="sfHosting">
+        <h2 id="sfHosting"><%= t('Hosting') %></h2>
+        <ul>
+          <li><a href="/listings/new"><%= t('List Your Property') %></a></li>
+          <li><a href="/hosting"><%= t('Hosting Resources') %></a></li>
+          <li><a href="/community"><%= t('Community') %></a></li>
+        </ul>
+      </nav>
 
-            <div class="footer-socials">
-                <a href="/contact#follow" aria-label="Instagram"><i class="fa-brands fa-instagram"></i></a>
-                <a href="/contact#follow" aria-label="Facebook"><i class="fa-brands fa-facebook"></i></a>
-                <a href="/contact#follow" aria-label="X"><i class="fa-brands fa-x-twitter"></i></a>
-            </div>
-        </div>
-
+      <nav class="sf-col" aria-labelledby="sfCompany">
+        <h2 id="sfCompany">Stayora</h2>
+        <ul>
+          <li><a href="/about"><%= t('About Us') %></a></li>
+          <li><a href="/careers"><%= t('Careers') %></a></li>
+          <li><a href="/news"><%= t('Newsroom') %></a></li>
+        </ul>
+      </nav>
     </div>
+
+    <div class="sf-bottom">
+      <div class="sf-legal">
+        <span>&copy; 2026 <%= LEGAL_NAME %></span>
+        <a href="/privacy"><%= t('Privacy') %></a>
+        <a href="/terms"><%= t('Terms') %></a>
+        <a href="/refund-policy"><%= t('Refund policy') %></a>
+      </div>
+
+      <div class="sf-prefs">
+        <form method="POST" action="/lang" class="sf-lang" aria-label="<%= t('Language') %>">
+          <input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>">
+          <%- icon('globe') %>
+          <% LANGS.forEach(l => { %><button type="submit" name="lang" value="<%= l.code %>" class="<%= lang === l.code ? 'on' : '' %>" <%- lang === l.code ? 'aria-current="true"' : '' %> lang="<%= l.code %>"><%= l.label %></button><% }) %>
+        </form>
+        <button type="button" class="sf-theme" data-theme-toggle><%- icon('moon', 'ic-moon') %><%- icon('sun', 'ic-sun') %> <span data-theme-label><%= t('Dark mode') %></span></button>
+      </div>
+    </div>
+  </div>
 </footer>

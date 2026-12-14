@@ -10,7 +10,7 @@
   <!-- HERO -->
   <section class="hm-hero">
     <div class="hm-hero-in">
-      <span class="hm-pill"><i class="fa-solid fa-star"></i> <%= t('Honest reviews from real guests') %></span>
+      <span class="hm-pill"><%- icon('star') %> <%= t('Honest reviews from real guests') %></span>
       <h1><%= t('Find your place.') %><br><span><%= t('Make memories.') %></span></h1>
       <p><%= t('Discover homes, villas and quiet corners to stay, or share your own space and start hosting.') %></p>
 
@@ -30,17 +30,21 @@
           <span><%= t('Max price / night') %></span>
           <input type="number" name="max" min="0" max="1000000" step="500" placeholder="<%= t('Any') %>" inputmode="numeric">
         </label>
-        <button type="submit" class="hm-go"><i class="fa-solid fa-magnifying-glass"></i><span><%= t('Search') %></span></button>
+        <button type="submit" class="hm-go"><%- icon('search') %><span><%= t('Search') %></span></button>
       </form>
     </div>
   </section>
 
   <!-- CATEGORIES -->
-  <nav class="hm-cats" aria-label="Browse by type">
-    <% CATEGORIES.forEach(c => { %>
-      <a href="/listings?category=<%= c.key %>"><span class="cat-ico"><i class="fa-solid <%= c.icon %>" aria-hidden="true"></i></span><span class="cat-name"><%= c.label %></span></a>
-    <% }) %>
-  </nav>
+  <div class="cat-scroll" data-cat-scroll>
+    <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
+    <nav class="hm-cats" aria-label="Browse by type">
+      <% CATEGORIES.forEach(c => { %>
+        <a href="/listings?category=<%= c.key %>"><span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span></a>
+      <% }) %>
+    </nav>
+    <button type="button" class="cat-arrow cat-next" data-cat-dir="1" aria-label="<%= t('More categories') %>" hidden><%- icon('chevron-right') %></button>
+  </div>
 
   <% if (_places.length) { %>
   <!-- POPULAR PLACES -->
@@ -63,7 +67,7 @@
   <section class="hm-sec">
     <div class="hm-head">
       <h2><%= t('Latest stays') %></h2>
-      <% if (_total > _latest.length) { %><a class="hm-all" href="/listings"><%= t('Show all {n}', { n: _total }) %> <i class="fa-solid fa-arrow-right"></i></a><% } %>
+      <% if (_total > _latest.length) { %><a class="hm-all" href="/listings"><%= t('Show all {n}', { n: _total }) %> <%- icon('arrow-right') %></a><% } %>
     </div>
     <% if (_latest.length) { %>
       <div class="lc-grid">
@@ -71,7 +75,7 @@
       </div>
     <% } else { %>
       <div class="sx-empty">
-        <i class="fa-solid fa-house-circle-plus"></i>
+        <%- icon('home-plus') %>
         <strong><%= t('No stays yet') %></strong>
         <span><%= t('Be the first to list a place on Stayora.') %></span>
         <a class="sx-btn" href="/listings/new"><%= t('List your property') %></a>
@@ -83,9 +87,9 @@
   <section class="hm-sec">
     <div class="hm-head"><h2><%= t('Why Stayora') %></h2></div>
     <div class="hm-why">
-      <div><span><i class="fa-solid fa-star"></i></span><strong><%= t('Honest reviews') %></strong><p><%= t('One review per guest per stay, so ratings stay fair and trustworthy.') %></p></div>
-      <div><span><i class="fa-solid fa-shield-halved"></i></span><strong><%= t('Safe by design') %></strong><p><%= t('Protected accounts, hashed passwords and careful handling of your data.') %></p></div>
-      <div><span><i class="fa-solid fa-bolt"></i></span><strong><%= t('Host in minutes') %></strong><p><%= t('Add photos, price and amenities, and your place is live straight away.') %></p></div>
+      <div><span><%- icon('star') %></span><strong><%= t('Honest reviews') %></strong><p><%= t('One review per guest per stay, so ratings stay fair and trustworthy.') %></p></div>
+      <div><span><%- icon('shield') %></span><strong><%= t('Safe by design') %></strong><p><%= t('Protected accounts, hashed passwords and careful handling of your data.') %></p></div>
+      <div><span><%- icon('bolt') %></span><strong><%= t('Host in minutes') %></strong><p><%= t('Add photos, price and amenities, and your place is live straight away.') %></p></div>
     </div>
   </section>
 

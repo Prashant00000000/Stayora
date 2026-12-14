@@ -55,6 +55,8 @@
     <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
     <link rel="stylesheet" href="<%= asset('/css/app2.css') %>">
     <link rel="stylesheet" href="<%= asset('/css/features.css') %>">
+    <!-- Shared components of the redesign (header, search, categories, cards, footer, auth): uses tokens.css -->
+    <link rel="stylesheet" href="<%= asset('/css/ui.css') %>">
 
 </head>
 
@@ -89,8 +91,31 @@
         </div>
     <% } %>
 
-    <!-- Flash message (success / error) -->
-    <% if (typeof flash !== 'undefined' && flash) { %>
+    <!-- After login / signup: a greeting card with the person's name. Other messages: success / error bar. -->
+    <% if (typeof flash !== 'undefined' && flash && (flash.type === 'welcome' || flash.type === 'welcome-new')) {
+         const _me = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+         const _first = _me ? (String(_me.name || '').trim().split(/\s+/)[0] || _me.username) : '';
+         const _isNew = flash.type === 'welcome-new'; %>
+        <section class="sx-hello" role="status" data-hello>
+            <span class="sx-hello-av" aria-hidden="true"><%= String(_first || 'S').charAt(0).toUpperCase() %></span>
+            <div class="sx-hello-txt">
+                <p class="sx-hello-eyebrow"><%- icon('sparkle') %> <%= _isNew ? t('Your account is ready') : t('Signed in') %></p>
+                <h2><%= _isNew ? t('Welcome to Stayora') : t('Welcome back') %><%= _first ? ', ' + _first : '' %></h2>
+                <p><%= flash.msg || t('Good to see you again. Pick up right where you left off.') %></p>
+            </div>
+            <nav class="sx-hello-links" aria-label="<%= t('Quick links') %>">
+                <% if (_isNew) { %>
+                    <a href="/listings"><%- icon('search') %> <%= t('Explore stays') %></a>
+                    <a href="/profile"><%- icon('user') %> <%= t('Complete your profile') %></a>
+                <% } else { %>
+                    <a href="/trips"><%- icon('suitcase') %> <%= t('My trips') %></a>
+                    <a href="/wishlist"><%- icon('heart') %> <%= t('Wishlist') %></a>
+                    <a href="/inbox"><%- icon('chat') %> <%= t('Messages') %></a>
+                <% } %>
+            </nav>
+            <button type="button" class="sx-hello-x" data-dismiss="hello" aria-label="<%= t('Dismiss') %>"><%- icon('x') %></button>
+        </section>
+    <% } else if (typeof flash !== 'undefined' && flash) { %>
         <div class="sa-flash sa-flash-<%= flash.type %>" role="status">
             <i class="fa-solid <%= flash.type === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation' %>"></i>
             <span><%= flash.msg %></span>
@@ -98,7 +123,7 @@
     <% } %>
 
     <!-- Main Content -->
-    <main class="container">
+    <main class="container" id="main">
         <%- body %>
     </main>
 
