@@ -1,4 +1,4 @@
-// Browser tests for the speed work: Bootstrap and Font Awesome come from this site (no outside CDN on every
+// Browser tests for the speed work: Bootstrap, Font Awesome and the SVG icon sprite come from this site (no outside CDN on every
 // page), icons still render, versioned files may be cached for a year, a form can't be sent twice by a double
 // click, and the hover-prefetch rules are valid and list only safe public pages.
 const { test, expect } = require("@playwright/test");
@@ -8,6 +8,13 @@ test("Bootstrap and Font Awesome load from this site, and icons render", async (
     const external = await offline(page);
     const errors = watchErrors(page);
     await page.goto("/listings");
+    // the redesigned pages draw their icons from the SVG sprite: the sprite loads and an icon has a real size
+    const svg = await page.evaluate(() => { const u = document.querySelector("svg.ic use"); const r = u && u.closest("svg").getBoundingClientRect(); return u ? { href: u.getAttribute("href"), w: r.width } : null; });
+    expect(svg && svg.href, "an SVG icon from the sprite").toMatch(/^\/icons\/sprite\.svg\?v=\w+#i-/);
+    expect(svg.w).toBeGreaterThan(0);
+    expect((await page.request.get(svg.href.split("#")[0])).status()).toBe(200);
+    // pages that were not redesigned still use Font Awesome, from this site
+    await page.goto("/about");
     expect(external.filter((u) => /cdnjs\.cloudflare\.com|bootstrap@/.test(u)), "no CDN request for Bootstrap or Font Awesome").toEqual([]);
     const iconFont = await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('900 16px "Font Awesome 6 Free"'); });
     expect(iconFont, "the solid icon font is loaded").toBe(true);

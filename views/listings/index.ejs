@@ -37,58 +37,68 @@
 <div class="ix">
 
   <div class="cat-wrap">
-    <div class="ix-cats cat-bar" id="catBar" role="navigation" aria-label="Categories">
-      <a href="<%= qs({ category: '' }) %>" class="<%= !f.category ? 'on' : '' %>" <%- !f.category ? 'aria-current="page"' : '' %>>
-        <span class="cat-ico"><i class="fa-solid fa-border-all"></i></span><span class="cat-name"><%= t('All') %></span>
-        <% if (typeof catAll !== 'undefined') { %><em class="cat-n"><%= catAll %></em><% } %>
-      </a>
-      <% CATEGORIES.forEach(c => { const n = (typeof catCounts !== 'undefined' && catCounts[c.key]) || 0; %>
-        <a href="<%= qs({ category: c.key }) %>" class="<%= f.category === c.key ? 'on' : '' %> <%= n ? '' : 'cat-zero' %>" <%- f.category === c.key ? 'aria-current="page"' : '' %> title="<%= n ? n + ' stay' + (n > 1 ? 's' : '') : 'No stays yet' %>">
-          <span class="cat-ico"><i class="fa-solid <%= c.icon %>"></i></span><span class="cat-name"><%= c.label %></span>
-          <em class="cat-n"><%= n %></em>
+    <div class="cat-scroll" data-cat-scroll>
+      <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
+      <div class="ix-cats cat-bar" id="catBar" role="navigation" aria-label="Categories">
+        <a href="<%= qs({ category: '' }) %>" class="<%= !f.category ? 'on' : '' %>" <%- !f.category ? 'aria-current="page"' : '' %>>
+          <span class="cat-ico"><%- icon('grid') %></span><span class="cat-name"><%= t('All') %></span>
+          <% if (typeof catAll !== 'undefined') { %><em class="cat-n"><%= catAll %></em><% } %>
         </a>
-      <% }) %>
+        <% CATEGORIES.forEach(c => { const n = (typeof catCounts !== 'undefined' && catCounts[c.key]) || 0; %>
+          <a href="<%= qs({ category: c.key }) %>" class="<%= f.category === c.key ? 'on' : '' %> <%= n ? '' : 'cat-zero' %>" <%- f.category === c.key ? 'aria-current="page"' : '' %> title="<%= n ? n + ' stay' + (n > 1 ? 's' : '') : 'No stays yet' %>">
+            <span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span>
+            <em class="cat-n"><%= n %></em>
+          </a>
+        <% }) %>
+      </div>
+      <button type="button" class="cat-arrow cat-next" data-cat-dir="1" aria-label="<%= t('More categories') %>" hidden><%- icon('chevron-right') %></button>
     </div>
   </div>
 
-  <form class="ix-filters" action="/listings" method="GET">
+  <% const _adv = ['min', 'max', 'guests'].filter(k => f[k] !== '' && f[k] !== undefined && f[k] !== null).length + (f.sort && f.sort !== 'new' ? 1 : 0); %>
+  <form class="ix-filters<%= _adv ? ' ix-open' : '' %>" action="/listings" method="GET" data-filters>
     <% if (f.category) { %><input type="hidden" name="category" value="<%= f.category %>"><% } %>
     <% if (f.bbox) { %><input type="hidden" name="bbox" value="<%= f.bbox %>"><% } %>
     <% if (_view === 'map') { %><input type="hidden" name="view" value="map"><% } %>
-    <label><%= t('Search') %><input type="search" name="q" value="<%= f.q || '' %>" maxlength="80" placeholder="<%= t('Place, city or country') %>" autocomplete="off" data-suggest></label>
-    <label><%= t('Min price') %><input type="number" name="min" value="<%= f.min %>" min="0" max="1000000" step="500" placeholder="0" inputmode="numeric"></label>
-    <label><%= t('Max price') %><input type="number" name="max" value="<%= f.max %>" min="0" max="1000000" step="500" placeholder="Any" inputmode="numeric"></label>
-    <label><%= t('Guests') %>
-      <select name="guests">
-        <option value=""><%= t('Any') %></option>
-        <% for (let g = 1; g <= 10; g++) { %><option value="<%= g %>" <%= String(f.guests) === String(g) ? 'selected' : '' %>><%= g %>+</option><% } %>
-      </select>
+    <label><span><%= t('Where') %></span><span class="ix-in"><%- icon('pin') %><input type="search" name="q" value="<%= f.q || '' %>" maxlength="80" placeholder="<%= t('Place, city or country') %>" autocomplete="off" data-suggest></span></label>
+    <label class="ix-adv"><span><%= t('Min price') %></span><span class="ix-in"><span class="ix-pre" aria-hidden="true">₹</span><input type="number" name="min" value="<%= f.min %>" min="0" max="1000000" step="500" placeholder="0" inputmode="numeric"></span></label>
+    <label class="ix-adv"><span><%= t('Max price') %></span><span class="ix-in"><span class="ix-pre" aria-hidden="true">₹</span><input type="number" name="max" value="<%= f.max %>" min="0" max="1000000" step="500" placeholder="<%= t('Any') %>" inputmode="numeric"></span></label>
+    <label class="ix-adv"><span><%= t('Guests') %></span>
+      <span class="ix-in">
+        <select name="guests">
+          <option value=""><%= t('Any') %></option>
+          <% for (let g = 1; g <= 10; g++) { %><option value="<%= g %>" <%= String(f.guests) === String(g) ? 'selected' : '' %>><%= g %>+</option><% } %>
+        </select><%- icon('chevron-down', 'ix-chev') %>
+      </span>
     </label>
-    <label><%= t('Sort by') %>
-      <select name="sort">
-        <option value="new" <%= f.sort === 'new' || !f.sort ? 'selected' : '' %>><%= t('Newest') %></option>
-        <option value="price_asc" <%= f.sort === 'price_asc' ? 'selected' : '' %>><%= t('Price: low to high') %></option>
-        <option value="price_desc" <%= f.sort === 'price_desc' ? 'selected' : '' %>><%= t('Price: high to low') %></option>
-      </select>
+    <label class="ix-adv"><span><%= t('Sort by') %></span>
+      <span class="ix-in">
+        <select name="sort">
+          <option value="new" <%= f.sort === 'new' || !f.sort ? 'selected' : '' %>><%= t('Newest') %></option>
+          <option value="price_asc" <%= f.sort === 'price_asc' ? 'selected' : '' %>><%= t('Price: low to high') %></option>
+          <option value="price_desc" <%= f.sort === 'price_desc' ? 'selected' : '' %>><%= t('Price: high to low') %></option>
+        </select><%- icon('chevron-down', 'ix-chev') %>
+      </span>
     </label>
-    <button type="submit" class="sx-btn"><i class="fa-solid fa-sliders"></i> <%= t('Apply') %></button>
+    <button type="button" class="ix-more" aria-expanded="<%= _adv ? 'true' : 'false' %>" data-filters-toggle><%- icon('sliders') %> <%= t('Filters') %> <b <%- _adv ? '' : 'hidden' %>><%= _adv %></b></button>
+    <button type="submit" class="sx-btn ix-apply" aria-label="<%= t('Apply') %>"><%- icon('search') %> <span><%= t('Apply') %></span></button>
   </form>
 
   <div class="ix-bar">
     <p class="ix-count" aria-live="polite"><%- _total === 1 ? t('1 stay found').replace('1', '<strong>1</strong>') : t('{n} stays found', { n: '<strong>' + _total + '</strong>' }) %></p>
     <div class="ix-tools">
       <div class="ix-view" role="group" aria-label="View">
-        <a href="<%= qs({ view: '' }) %>" class="<%= _view === 'list' ? 'on' : '' %>"><i class="fa-solid fa-list"></i> <%= t('List') %></a>
-        <a href="<%= qs({ view: 'map' }) %>" class="<%= _view === 'map' ? 'on' : '' %>"><i class="fa-regular fa-map"></i> <%= t('Map') %></a>
+        <a href="<%= qs({ view: '' }) %>" class="<%= _view === 'list' ? 'on' : '' %>" <%- _view === 'list' ? 'aria-current="true"' : '' %>><%- icon('list') %> <%= t('List') %></a>
+        <a href="<%= qs({ view: 'map' }) %>" class="<%= _view === 'map' ? 'on' : '' %>" <%- _view === 'map' ? 'aria-current="true"' : '' %>><%- icon('map') %> <%= t('Map') %></a>
       </div>
       <form method="POST" action="/saved-searches" class="ix-save">
         <% ['q', 'category', 'min', 'max', 'guests', 'bbox'].forEach(k => { if (f[k] !== '' && f[k] !== undefined && f[k] !== null) { %><input type="hidden" name="<%= k %>" value="<%= f[k] %>"><% } }) %>
-        <button type="submit" class="sx-link-btn" title="<%= typeof searchLabel !== 'undefined' ? searchLabel : '' %>"><i class="fa-regular fa-bookmark"></i> <%= t('Save this search') %></button>
+        <button type="submit" class="ix-savebtn" title="<%= typeof searchLabel !== 'undefined' ? searchLabel : '' %>"><%- icon('bookmark') %> <%= t('Save this search') %></button>
       </form>
     </div>
     <% if (active.length) { %>
       <div class="ix-chips">
-        <% active.forEach(a => { %><a href="<%= a.url %>" class="ix-chip" title="Remove filter"><%= a.t %> <i class="fa-solid fa-xmark"></i></a><% }) %>
+        <% active.forEach(a => { %><a href="<%= a.url %>" class="ix-chip" title="Remove filter" aria-label="<%= t('Remove filter') %>: <%= a.t %>"><%= a.t %> <%- icon('x') %></a><% }) %>
         <a href="/listings<%= _view === 'map' ? '?view=map' : '' %>" class="ix-clear"><%= t('Clear all') %></a>
       </div>
     <% } %>
@@ -98,7 +108,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
     <div class="ix-mapwrap">
       <div class="ix-map" id="ixMap" data-api="/api/map?<%= qs({ page: '', sort: '', view: '' }).split('?')[1] || '' %>" data-bbox="<%= f.bbox || '' %>" data-base="<%= qs({ bbox: '', page: '' }) %>" role="region" aria-label="<%= t('Map') %>"></div>
-      <button type="button" class="ix-area" id="ixArea" hidden><i class="fa-solid fa-magnifying-glass"></i> <%= t('Search this area') %></button>
+      <button type="button" class="ix-area" id="ixArea" hidden><%- icon('search') %> <%= t('Search this area') %></button>
       <p class="ix-maphint" id="ixHint" hidden><%= t('Move the map to see stays here.') %></p>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -112,16 +122,16 @@
 
     <% if (_pages > 1) { %>
       <nav class="ix-pager" aria-label="Pages">
-        <% if (_page > 1) { %><a href="<%= qs({ page: _page - 1 }) %>" rel="prev"><i class="fa-solid fa-chevron-left"></i> <%= t('Prev') %></a><% } %>
+        <% if (_page > 1) { %><a href="<%= qs({ page: _page - 1 }) %>" rel="prev"><%- icon('chevron-left') %> <%= t('Prev') %></a><% } %>
         <% let last = 0; pageNums.forEach(n => { if (last && n - last > 1) { %><span class="gap">&hellip;</span><% } last = n; %>
           <a href="<%= qs({ page: n }) %>" class="<%= n === _page ? 'on' : '' %>" <%- n === _page ? 'aria-current="page"' : '' %>><%= n %></a>
         <% }) %>
-        <% if (_page < _pages) { %><a href="<%= qs({ page: _page + 1 }) %>" rel="next"><%= t('Next') %> <i class="fa-solid fa-chevron-right"></i></a><% } %>
+        <% if (_page < _pages) { %><a href="<%= qs({ page: _page + 1 }) %>" rel="next"><%= t('Next') %> <%- icon('chevron-right') %></a><% } %>
       </nav>
     <% } %>
   <% } else { %>
     <div class="sx-empty">
-      <i class="fa-solid fa-magnifying-glass-location"></i>
+      <%- icon('search') %>
       <strong><%= t('No stays match your search') %></strong>
       <span><%= t('Try a different place, a wider price range, or clear the filters.') %></span>
       <a class="sx-btn" href="/listings"><%= t('Clear filters') %></a>
