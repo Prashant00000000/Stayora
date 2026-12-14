@@ -10,15 +10,14 @@
   <!-- HERO -->
   <section class="hm-hero">
     <div class="hm-hero-in">
-      <span class="hm-pill"><%- icon('star') %> <%= t('Honest reviews from real guests') %></span>
-      <h1><%= t('Find your place.') %><br><span><%= t('Make memories.') %></span></h1>
-      <p><%= t('Discover homes, villas and quiet corners to stay, or share your own space and start hosting.') %></p>
-
       <form class="sn-search hm-bigsearch" action="/listings" method="GET" role="search">
         <%- icon('search', 'sn-search-ic') %>
         <input type="search" name="q" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
         <button type="submit"><%- icon('search') %><span><%= t('Search') %></span></button>
       </form>
+      <span class="hm-pill"><%- icon('star') %> <%= t('Honest reviews from real guests') %></span>
+      <h1><%= t('Find your place.') %><br><span><%= t('Make memories.') %></span></h1>
+      <p><%= t('Discover homes, villas and quiet corners to stay, or share your own space and start hosting.') %></p>
     </div>
   </section>
 
