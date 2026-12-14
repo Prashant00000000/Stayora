@@ -1,7 +1,7 @@
 // Stayora service worker: app install ho sake, CSS/JS/photos tez khulein, aur internet na ho to saaf "offline" page.
 // Pages (HTML) kabhi cache nahi hote: login / booking / payment hamesha taaza server se aate hain.
-const VERSION = "stayora-v2";
-const CORE = ["/offline.html", "/css/style.css", "/css/site.css", "/css/app2.css", "/css/features.css", "/js/site.js", "/icons/icon-192.png", "/favicon.svg"];
+const VERSION = "stayora-v3";
+const CORE = ["/offline.html", "/js/offline-page.js", "/css/style.css", "/css/site.css", "/css/app2.css", "/css/features.css", "/js/site.js", "/icons/icon-192.png", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

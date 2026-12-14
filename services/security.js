@@ -133,6 +133,11 @@ async function startSession(req, res, user, method, { mfa = false } = {}) {
     if (newDevice) await afterResponse("new login email", () => notify(req, user, "new login to your account", [`How: ${METHOD_LABEL[method] || method}`]));
     return ls;
 }
+// Store the session NOW. Use right before answering a login: express-session's own save at the end sends the
+// response headers before its write finishes, so a browser following the redirect could read the session as
+// req.login left it (no authAt / lsid) and be logged out again by the "password changed" check.
+// Saving here leaves nothing for that late save (it skips an unchanged session), so it costs no extra write.
+const saveSession = (req) => new Promise((resolve, reject) => req.session.save((err) => err ? reject(err) : resolve()));
 const METHOD_LABEL = { password: "password", "2fa": "password + 2-step code", passkey: "passkey", google: "Google", github: "GitHub", signup: "new account", legacy: "earlier login" };
 
 // Runs on every request of a logged-in user (after passport). Ends logins that were revoked, unused for
@@ -203,6 +208,6 @@ function requireRecentAuth({ setFlash, wantsJson }) {
 const recentEvents = (userId, limit = 15) => SecurityEvent.find({ user: userId }).sort({ lastAt: -1, at: -1 }).limit(limit).lean();
 
 module.exports = {
-    log, notify, startSession, checkSession, endCurrent, revoke, revokeOthers, listSessions,
+    log, notify, startSession, saveSession, checkSession, endCurrent, revoke, revokeOthers, listSessions,
     recentAuth, requireRecentAuth, recentEvents, maskIp, deviceOf, deviceId, limitsFor, LIMITS, REAUTH_MS, DEVICE_COOKIE, METHOD_LABEL
 };

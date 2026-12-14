@@ -101,9 +101,11 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
             req.session.strongAuthAt = Date.now();
             if (c.reset) {
                 setFlash(req, "success", "You're logged in with your passkey. Choose a new password below.");
+                try { await security.saveSession(req); } catch (e) { return next(e); }
                 return res.json({ ok: true, next: "/profile#security" });
             }
             setFlash(req, "success", `Welcome back, ${user.username}!`);
+            try { await security.saveSession(req); } catch (e) { return next(e); }   // stored before the page moves on
             res.json({ ok: true, next: safePath(c.returnTo) });
         });
     }));
