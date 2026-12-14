@@ -7,20 +7,24 @@
 //   SMTP_USER=you@gmail.com
 //   SMTP_PASS=app-password
 //   MAIL_FROM="Stayora <you@gmail.com>"
-let nodemailer = null;
-try { nodemailer = require("nodemailer"); } catch (e) { /* optional: npm i nodemailer */ }
+// nodemailer loads when the first email is sent, not at startup (faster cold starts)
+let nodemailer;
+const mailLib = () => {
+    if (nodemailer === undefined) { try { nodemailer = require("nodemailer"); } catch (e) { nodemailer = null; /* optional: npm i nodemailer */ } }
+    return nodemailer;
+};
 
 const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const isProd = process.env.NODE_ENV === "production";
 
 let transport = null;
-const smtpOn = () => !!(nodemailer && process.env.SMTP_HOST);
-if (isProd && !smtpOn()) {
+const smtpOn = () => !!(process.env.SMTP_HOST && mailLib());
+if (isProd && !process.env.SMTP_HOST) {
     console.warn("[warn] Production mein SMTP set nahi hai: verify / reset / booking emails users tak nahi jayenge (aur email verify kiye bina booking nahi hoti).");
 }
 function getTransport() {
     if (transport) return transport;
-    transport = nodemailer.createTransport({
+    transport = mailLib().createTransport({
         host: process.env.SMTP_HOST,
         port: Number(process.env.SMTP_PORT) || 587,
         secure: Number(process.env.SMTP_PORT) === 465,

@@ -1,6 +1,8 @@
 // Passkeys (WebAuthn) with @simplewebauthn/server: add a passkey to an account, and log in with one.
 // The browser part is public/js/passkey.js.
-const wa = require("@simplewebauthn/server");
+// Loaded on first use, not at startup: it is a large library and only passkey pages need it (faster cold starts)
+let waLib = null;
+const wa = () => waLib || (waLib = require("@simplewebauthn/server"));
 const Passkey = require("../Models/passkey.js");
 
 const MAX_PER_USER = 10;
@@ -22,7 +24,7 @@ function rp(req) {
 async function registrationOptions(req, user) {
     const { rpID, rpName } = rp(req);
     const existing = await Passkey.find({ user: user._id }).select("credId transports").lean();
-    const options = await wa.generateRegistrationOptions({
+    const options = await wa().generateRegistrationOptions({
         rpName, rpID,
         userName: user.username,
         userDisplayName: user.name || user.username,
@@ -37,7 +39,7 @@ async function registrationOptions(req, user) {
 
 async function register(req, user, response, expectedChallenge, name) {
     const { origin, rpID } = rp(req);
-    const v = await wa.verifyRegistrationResponse({ response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
+    const v = await wa().verifyRegistrationResponse({ response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
     if (!v.verified || !v.registrationInfo) return null;
     const { credential, credentialDeviceType, credentialBackedUp } = v.registrationInfo;
     return Passkey.create({
@@ -49,7 +51,7 @@ async function register(req, user, response, expectedChallenge, name) {
 }
 
 // Login: no allowCredentials list, so the device offers whichever Stayora passkeys it has (no username needed)
-const authenticationOptions = (req) => wa.generateAuthenticationOptions({ rpID: rp(req).rpID, userVerification: "required" });
+const authenticationOptions = (req) => wa().generateAuthenticationOptions({ rpID: rp(req).rpID, userVerification: "required" });
 
 // Returns the Passkey (with .user id) on success, or null
 async function authenticate(req, response, expectedChallenge) {
@@ -59,7 +61,7 @@ async function authenticate(req, response, expectedChallenge) {
     const { origin, rpID } = rp(req);
     let v;
     try {
-        v = await wa.verifyAuthenticationResponse({
+        v = await wa().verifyAuthenticationResponse({
             response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
             credential: { id: pk.credId, publicKey: new Uint8Array(pk.publicKey), counter: pk.counter, transports: pk.transports }
         });
