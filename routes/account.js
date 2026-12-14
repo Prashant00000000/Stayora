@@ -23,15 +23,19 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
     const mailLimiter = makeLimiter(6, 15 * 60 * 1000);
 
     // Signup ke baad (app.js se) aur "resend" par: verify link banao aur email bhejo
-    async function issueEmailVerification(user, req) {
+    // background: send the email after the response (signup). The link is saved first either way.
+    async function issueEmailVerification(user, req, { background = false } = {}) {
         const token = randomToken(32);
         await User.updateOne({ _id: user._id }, { $set: { emailVerifyHash: sha256(token), emailVerifyExpires: new Date(Date.now() + EMAIL_TTL), emailVerifySentAt: new Date() } });
         const link = `${baseUrl(req)}/verify-email/${token}`;
         const m = templates.verifyEmail(user, link);
-        const r = await sendMail({ to: user.email, ...m });
         // Sirf development mein (SMTP nahi hai): link seedha page par dikhao taaki bina email ke test ho sake
         if (!isProd && !smtpOn() && req.session) req.session.devVerifyLink = link;
-        return r;
+        if (background) {
+            await require("../utils/afterResponse.js").afterResponse("verification email", () => sendMail({ to: user.email, ...m }));
+            return { ok: true, background: true };
+        }
+        return sendMail({ to: user.email, ...m });
     }
 
     const bodyOf = (schema, req) => schema.validate(req.body, { abortEarly: true, stripUnknown: true });

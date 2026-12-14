@@ -107,7 +107,7 @@
 
   <% if (_list.length) { %>
     <div class="lc-grid">
-      <% _list.forEach(l => { %><%- include('../includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath }) %><% }) %>
+      <% _list.forEach((l, _n) => { %><%- include('../includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath, eager: _n < 4 }) %><% }) %>
     </div>
 
     <% if (_pages > 1) { %>

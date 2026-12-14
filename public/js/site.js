@@ -328,3 +328,33 @@ document.addEventListener("click", function (e) {
   if (!b) return;
   if (history.length > 1) history.back(); else location.assign(b.getAttribute("data-go-back") || "/");
 });
+
+// Forms answer the click at once: after a POST form is sent, its button shows it is working and is disabled, so a
+// second click can't send the same thing twice (two bookings, two messages). Forms whose own script handles the
+// submit (it calls preventDefault) and forms with data-busy (care.js / support.js) are left alone.
+// Coming back with the browser's Back button, or a request that never leaves the page, enables the button again.
+(function () {
+  "use strict";
+  var SAFETY_MS = 15000;
+  function release(form) {
+    delete form.dataset.sending;
+    form.querySelectorAll("[data-busy-btn]").forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); b.removeAttribute("data-busy-btn"); b.classList.remove("is-busy"); });
+  }
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form || form.tagName !== "FORM" || (form.getAttribute("method") || "get").toLowerCase() !== "post") return;
+    if (form.hasAttribute("data-busy") || form.hasAttribute("data-no-busy") || form.getAttribute("target")) return;
+    if (form.dataset.sending === "1") { e.preventDefault(); return; }   // already on its way
+    var btn = e.submitter || form.querySelector("button[type=submit], button:not([type]), input[type=submit]");
+    // After every other handler has run: only if the browser is really sending the form
+    setTimeout(function () {
+      if (e.defaultPrevented) return;
+      form.dataset.sending = "1";
+      if (btn && !btn.disabled) {
+        btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.setAttribute("data-busy-btn", ""); btn.classList.add("is-busy");
+      }
+      setTimeout(function () { release(form); }, SAFETY_MS);
+    }, 0);
+  });
+  window.addEventListener("pageshow", function () { document.querySelectorAll("form[data-sending]").forEach(release); });
+})();

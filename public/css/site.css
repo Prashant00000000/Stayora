@@ -294,3 +294,9 @@ img { max-width: 100%; }
 .ix-cats a.cat-zero:not(.on) { opacity:.55; }
 .ix-cats a:focus-visible, .hm-cats a:focus-visible { outline:3px solid rgba(255,56,92,.4); outline-offset:2px; }
 @media (max-width:640px) { .cat-wrap { top:60px; } .ix-cats a, .hm-cats a { padding:6px 12px 6px 6px; font-size:.85rem; } .cat-ico { width:32px; height:32px; } }
+
+/* A button whose form is being sent (site.js): looks pressed and shows it is working */
+button.is-busy, input.is-busy { cursor:progress; opacity:.7; position:relative; }
+button.is-busy::after { content:""; display:inline-block; width:.9em; height:.9em; margin-left:.5em; vertical-align:-.1em; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:is-busy-spin .7s linear infinite; }
+@keyframes is-busy-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { button.is-busy::after { animation:none; } }

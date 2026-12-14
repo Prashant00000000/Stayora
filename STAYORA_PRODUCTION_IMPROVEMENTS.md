@@ -173,12 +173,44 @@ Already in place:
 - an in-process cache (`utils/cache.js`), cleared on listing changes;
 - indexed MongoDB queries with regex search on a capped result set;
 - 30-second caching of announcements;
-- static assets with hashed URLs and a 7-day cache.
+- static assets with hashed URLs, cached for a year (see "Speed" below).
 
 Next steps, each needing paid infrastructure or a larger change:
 - **Shared cache across instances:** Redis or Upstash (paid beyond the free tier).
 - **Full-text and typo-tolerant search:** Atlas Search. M0 has limited index counts, so check the plan limits first.
 - **CDN caching of logged-out listing pages:** needs splitting personalised parts out of the HTML.
+
+## Speed (performance pass, branch perf-speed)
+Measured first, then changed one area at a time. Booking, payment, GST, refund and double-booking code is not touched.
+
+**What was slow (measured before the change):**
+- **Cold starts on Vercel:** first request 3.9–7.2 s. Loading the app took about 2 s locally, and every cold start re-ran about 30 index commands and a few data fixes before serving.
+- **Render-blocking CSS from CDNs:** Lighthouse (mobile) on `/listings` scored 75 (FCP 3.9 s, LCP 4.4 s). Bootstrap CSS from jsDelivr (927 ms) and Font Awesome from cdnjs (1043 ms) blocked the first paint; Bootstrap's JS (310 ms) was loaded but never used.
+- **Static files revalidated on every visit:** `max-age=0`, and the service worker fetched CSS/JS from the network first.
+- **Login and signup waited for email:** the new-device email and the verification email were sent over SMTP before the response.
+- Warm server time was already small (about 0.14–0.22 s live, 13–50 ms locally), and the Vercel region (bom1) matches Atlas (Mumbai).
+
+**What changed:**
+- **Startup once per deployment** (`utils/boot.js`). On Vercel, mongoose `autoIndex` is off. The first cold start of a deployment builds the indexes, the booking ones first and awaited before any traffic, then runs the data fixes and records `boot:<deployment id>` in `joblocks`. Later cold starts only read that record. Indexes are only added, never dropped. A failed startup is not recorded, so the next cold start tries again. A normal server (`npm start`) does it on every start, as before.
+- **Lazy loading:** `@simplewebauthn/server` (passkeys), `pdfkit` and `qrcode` (PDFs) and `nodemailer` load only when first used. Loading the app dropped from about 2.0 s to about 1.35 s locally.
+- **Email after the response** (`utils/afterResponse.js`): the new-login email, the login-time update and the signup verification email. On Vercel this uses the platform's `waitUntil` (read from Vercel's request context, without adding `@vercel/functions`). If that is missing the work is awaited as before, so nothing is lost. A failure is only logged. The token is saved before the response, and "resend verification" stays synchronous.
+- **Bootstrap and Font Awesome served from this site** (`public/vendor/`, copied from `node_modules` by `npm run vendor:sync`; files identical to the CDN ones by SHA-256). Fewer DNS/TLS handshakes, and the main icon font is preloaded. Bootstrap's JS bundle was removed because nothing uses it.
+- **Caching:** versioned files (`?v=<hash>`) and `/vendor/<name>-<version>/` are cached for a year as immutable, in `vercel.json` and in Express. Unversioned files keep the old rules, and `sw.js` is `no-cache`. The service worker (`stayora-v2`) serves versioned files cache-first and removes older versions of the same file.
+- **Images:** the first 4 listing cards load eagerly, the rest lazily (the listing page's main photo was already eager with high priority). Preconnect to the image hosts.
+- **Hover prefetch** (Speculation Rules, `moderate`): only the home page, the listings list and search, a listing page and the static info pages. Login, booking, payment, account and admin pages are never prefetched. Browsers without support ignore it.
+- **Double-submit guard** (`public/js/site.js`): after a POST form is sent, its button is disabled and shows a spinner, so a double click can't send it twice. It is released on Back/forward navigation or after 15 s. Forms with their own handling are skipped.
+- **Server-Timing header:** `app;dur` (time in the app), `cold;dur` (first request of an instance) and `wu` (waitUntil available). It contains only timings.
+
+**Tests added:** `tests/perf.test.js` (9: afterResponse, runBoot, Server-Timing, cache headers) and `tests/e2e/perf.spec.js` (4: assets from own origin with icons rendering, cache headers, a double submit sends one request, prefetch rules match only safe URLs). The double-submit test was checked to fail when the guard is turned off.
+
+**No new runtime dependencies.** Dev only: `@fortawesome/fontawesome-free` 6.4.2 (the source for `vendor:sync`). No new indexes, no new settings.
+
+**Still slow, not changed:**
+- **Logged-in pages:** each makes 9–20 small queries (session, login session, navbar counts).
+- **The leaked-password check at signup** (HIBP, at most 2.5 s): kept for security.
+- **The large Unsplash photo** on listing pages (an external image; resizing it needs an image CDN).
+- **Cold starts:** still pay for loading mongoose and Express. Vercel's Fluid Compute (a project setting) keeps instances warm longer.
+- **Leaflet and flatpickr:** still load from the CDN, but only on the pages that use them.
 
 ## Host payouts, support and call centre (item 20): design only
 - **Payouts.** Use Razorpay Route.
