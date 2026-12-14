@@ -630,6 +630,7 @@ app.post("/signup", authLimiter, botCheck.guard("signup", "users/signup.ejs"), v
             try { await security.startSession(req, res, registeredUser, "signup"); } catch (e) { return next(e); }
             try { await accountRouter.issueEmailVerification(registeredUser, req, { background: true }); } catch (e) { console.error("[verify mail]", e.message); }
             setFlash(req, "success", `Welcome to Stayora, ${registeredUser.username}! Please verify your email (check your inbox).`);
+            try { await security.saveSession(req); } catch (e) { return next(e); }   // stored before the browser follows the redirect
             res.redirect(safePath(res.locals.returnTo));
         });
     } catch (err) {
@@ -688,6 +689,7 @@ function finishLogin(req, res, next, user, returnTo, extraMsg, method = "passwor
         if (err) return next(err);
         try { await security.startSession(req, res, user, method, { mfa }); } catch (e) { return next(e); }
         setFlash(req, "success", `Welcome back, ${user.username}!` + (extraMsg ? " " + extraMsg : ""));
+        try { await security.saveSession(req); } catch (e) { return next(e); }   // stored before the browser follows the redirect
         res.redirect(safePath(returnTo));
     });
 }
