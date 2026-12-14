@@ -13,10 +13,25 @@ delete process.env.SESSION_STORE;
 process.env.SMTP_HOST = "";
 process.env.SMS_PROVIDER = "console";
 process.env.CLOUDINARY_URL = "";
+// Production mode would ask haveibeenpwned.com about the signup password: no network calls in tests
+process.env.HIBP_OFF = "true";
+const realFetch = global.fetch;
+global.fetch = (url, opts) => /^http:\/\/127\.0\.0\.1:/.test(String(url)) ? realFetch(url, opts)
+  : Promise.reject(new Error("proxy.test.js: no network calls in tests (" + String(url).slice(0, 60) + ")"));
 
 const { it, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
+// A slow database, every time: the session write made after the login (authAt, lsid) takes 300 ms. The answer to
+// the signup must still wait for it, or the next page reads the session without authAt and is logged out
+// (this once failed only now and then, on a busy CI machine).
+const cm = require("connect-mongo");
+const Store = [cm, cm.default, cm.MongoStore].find((c) => c && typeof c.create === "function");
+const realSet = Store.prototype.set;
+Store.prototype.set = function (sid, sess, cb) {
+  if (sess && sess.lsid) return void setTimeout(() => realSet.call(this, sid, sess, cb), 300);
+  return realSet.call(this, sid, sess, cb);
+};
 const { app, main } = require("../app.js");
 
 let server, base;
