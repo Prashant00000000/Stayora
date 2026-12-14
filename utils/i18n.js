@@ -19,6 +19,7 @@ const HI = {
     "Help Center": "सहायता केंद्र",
     "Help & support": "मदद और सपोर्ट",
     "Support requests": "सपोर्ट अनुरोध", "Security log": "सुरक्षा लॉग",
+    "Listing requests": "लिस्टिंग अनुरोध", "Payments (admin)": "पेमेंट (एडमिन)", "Operations": "ऑपरेशन्स",
     "Log out": "लॉग आउट",
     "Dark mode": "डार्क मोड",
     "Light mode": "लाइट मोड",
