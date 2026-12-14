@@ -44,6 +44,17 @@ body { font-family: var(--font); -webkit-font-smoothing: antialiased; -moz-osx-f
   box-shadow: 0 4px 12px color-mix(in srgb, var(--brand) 35%, transparent); transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), filter var(--dur); }
 .sn-search button .ic { width: 18px; height: 18px; }
 .sn-search button:hover { filter: brightness(1.05); box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 45%, transparent); }
+.sn-in-nosearch { grid-template-columns: auto auto; }   /* home page: the search sits in the hero instead */
+/* the one big search in the home hero (same form as the header search: q + suggestions) */
+.sn-search.hm-bigsearch { max-width: 680px; height: 64px; margin: 0 auto; padding: 0 8px 0 24px; box-shadow: var(--shadow-2); text-align: left; }
+.sn-search.hm-bigsearch input { font-size: 1.08rem; }
+.sn-search.hm-bigsearch button { width: auto; height: 50px; padding: 0 26px 0 20px; font-size: 1rem; }
+.sn-search.hm-bigsearch button span { display: inline; }
+@media (max-width: 640px) {
+  .sn-search.hm-bigsearch { height: 56px; padding: 0 6px 0 16px; gap: 8px; }
+  .sn-search.hm-bigsearch input { font-size: 1rem; }
+  .sn-search.hm-bigsearch button { height: 44px; padding: 0 16px; }
+}
 .sn-search button:active { transform: scale(.97); }
 
 .sn-links { display: flex; align-items: center; gap: 4px; }
