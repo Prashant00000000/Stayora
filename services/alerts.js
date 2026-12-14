@@ -102,7 +102,7 @@ async function runAll(now = new Date()) {
     running = true;
     try {
         const out = {};
-        for (const [k, fn] of [["checkin", checkinReminders], ["review", reviewReminders], ["searches", savedSearchDigests]]) {
+        for (const [k, fn] of /** @type {Array<[string, (now: Date) => Promise<number>]>} */ ([["checkin", checkinReminders], ["review", reviewReminders], ["searches", savedSearchDigests]])) {
             try { out[k] = await fn(now); } catch (e) { console.error(`[alerts] ${k}:`, e.message); out[k] = -1; }
         }
         return out;

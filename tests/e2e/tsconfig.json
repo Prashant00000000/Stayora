@@ -1,0 +1,5 @@
+{
+  // Used by Playwright only. The root tsconfig.json maps "mongoose" to a loose type stub for the type check;
+  // Playwright would apply that mapping at run time, so the browser tests use this empty config instead.
+  "compilerOptions": {}
+}

@@ -9,6 +9,7 @@ const PHOTO = (id, w = 1200) => `https://images.unsplash.com/${id}?auto=format&f
 const CREDIT = { credit: "Unsplash", creditUrl: "https://unsplash.com/license" };
 
 // [seed cover photo id, [[photo id, category], ...]]  pehli photo = nayi cover
+/** @type {Array<[string, Array<[string, string]>]>} */
 const GALLERIES = [
     // Cozy Beachfront Cottage
     ["photo-1552733407-5d5c46c3bb3b", [

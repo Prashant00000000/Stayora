@@ -124,6 +124,7 @@ async function save(level, area, message, meta, req) {
     } catch (e) { /* monitoring never breaks the app */ }
 }
 
+/** @param {any} err @param {{ req?: any, area?: string, level?: string, meta?: any }} [opts] */
 function capture(err, { req, area = "http", level = "error", meta } = {}) {
     const message = (err && (err.message || String(err))) || "Unknown error";
     const s = sentryOn() ? sentry : null;
@@ -141,11 +142,13 @@ function capture(err, { req, area = "http", level = "error", meta } = {}) {
     return save(level, area, message, { ...(meta || {}), ...(stack ? { stack } : {}) }, req);
 }
 
+/** @param {string} area @param {string} message @param {{ level?: string, meta?: any, req?: any }} [opts] */
 function event(area, message, { level = "info", meta, req } = {}) {
     return save(level, area, message, meta, req);
 }
 
 // Tell the team now. Never throws.
+/** @param {string} key @param {string} subject @param {string} text @param {{ area?: string, meta?: any, link?: string }} [opts] */
 async function alert(key, subject, text, { area = "other", meta, link = "/admin/operations" } = {}) {
     try {
         await save("critical", area, subject, meta);
@@ -174,13 +177,14 @@ async function alert(key, subject, text, { area = "other", meta, link = "/admin/
 }
 
 // Database connection drops (Atlas failover, network): log them so they show up in monitoring
+const dbWatch = { done: false, closing: false };
 function watchDatabase(mongoose) {
-    if (watchDatabase.done) return;
-    watchDatabase.done = true;
+    if (dbWatch.done) return;
+    dbWatch.done = true;
     // "disconnecting" only happens on our own close() (shutdown, tests): that one is not an incident
-    mongoose.connection.on("disconnecting", () => { watchDatabase.closing = true; });
-    mongoose.connection.on("connected", () => { watchDatabase.closing = false; });
-    mongoose.connection.on("disconnected", () => { if (!watchDatabase.closing) capture(new Error("MongoDB disconnected"), { area: "db", level: "critical" }); });
+    mongoose.connection.on("disconnecting", () => { dbWatch.closing = true; });
+    mongoose.connection.on("connected", () => { dbWatch.closing = false; });
+    mongoose.connection.on("disconnected", () => { if (!dbWatch.closing) capture(new Error("MongoDB disconnected"), { area: "db", level: "critical" }); });
     mongoose.connection.on("reconnected", () => event("db", "MongoDB reconnected", { level: "warning" }));
     mongoose.connection.on("error", (e) => capture(e, { area: "db", level: "critical" }));
 }

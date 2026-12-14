@@ -22,7 +22,7 @@ const SUPPORT_EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(String(process.
 const UPDATED = "9 December 2026";
 
 // express-rate-limit install hai to use karo (contact form par spam rokne ke liye)
-let rateLimit = null;
+let rateLimit = /** @type {any} */ (null);
 try { rateLimit = require("express-rate-limit"); } catch (e) { /* optional */ }
 const contactLimiter = rateLimit
   ? rateLimit({
