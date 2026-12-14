@@ -104,7 +104,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
                 try { await security.saveSession(req); } catch (e) { return next(e); }
                 return res.json({ ok: true, next: "/profile#security" });
             }
-            setFlash(req, "success", `Welcome back, ${user.username}!`);
+            setFlash(req, "welcome", "");
             try { await security.saveSession(req); } catch (e) { return next(e); }   // stored before the page moves on
             res.json({ ok: true, next: safePath(c.returnTo) });
         });

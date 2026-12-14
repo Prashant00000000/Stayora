@@ -1,7 +1,19 @@
 <% layout('layouts/boilerplate') %>
-<div class="sa-wrap">
+<div class="sa-wrap sa-split">
+  <aside class="sa-side" aria-hidden="true">
+    <span class="sa-side-brand"><svg class="sn-mark" viewBox="0 0 64 64" focusable="false"><rect width="64" height="64" rx="18" fill="#fff" fill-opacity=".18"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg> Stayora</span>
+    <div>
+      <h2><%= t('Join Stayora') %></h2>
+      <p><%= t('Book stays, save the places you love and host your own.') %></p>
+    </div>
+    <ul class="sa-points">
+      <li><%- icon('star') %><span><b><%= t('Honest reviews') %></b><%= t('One review per guest per stay, so ratings stay fair and trustworthy.') %></span></li>
+      <li><%- icon('shield') %><span><b><%= t('Protected accounts') %></b><%= t('Passkeys, 2-step verification and an email when a new device logs in.') %></span></li>
+      <li><%- icon('lifebuoy') %><span><b><%= t('Help when you need it') %></b><%= t('Write to support or ask for a call, in English or Hindi.') %></span></li>
+    </ul>
+  </aside>
   <div class="sa-card">
-    <div class="sa-logo"><i class="fa-solid fa-house-chimney"></i> Stayora</div>
+    <div class="sa-logo"><svg class="sn-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="18" fill="#ff385c"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg> Stayora</div>
     <h1 class="sa-title">Create your account</h1>
     <p class="sa-sub">Review stays, host your own place and join the Stayora community.</p>
 
@@ -26,7 +38,7 @@
         <input type="password" id="saPass" name="password" placeholder=" " maxlength="64" autocomplete="new-password" required
                data-pw-rules data-pw-user="#saUser" data-pw-email="#saEmail" aria-describedby="saPwHelp">
         <label for="saPass">Password</label>
-        <button type="button" class="sa-eye" id="saEye" aria-label="Show password"><i class="fa-regular fa-eye"></i></button>
+        <button type="button" class="sa-eye" id="saEye" aria-label="Show password" aria-pressed="false"><%- icon('eye', 'ic-show') %><%- icon('eye-off', 'ic-hide') %></button>
       </div>
 
       <p class="sa-hint" id="saPwHelp">Your password must meet every point in the list. Tip: a short sentence like <i>Blue-Train-at-7pm!</i> is strong and easy to remember.</p>
@@ -47,7 +59,7 @@
   eye.addEventListener("click", function () {
     var show = pass.type === "password";
     pass.type = show ? "text" : "password";
-    eye.innerHTML = show ? '<i class="fa-regular fa-eye-slash"></i>' : '<i class="fa-regular fa-eye"></i>';
+    eye.classList.toggle("on", show); eye.setAttribute("aria-pressed", show ? "true" : "false");
     eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
   });
 

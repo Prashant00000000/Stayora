@@ -19,35 +19,35 @@
 <article class="lc">
   <div class="lc-media<%= _ph.length > 1 ? ' lc-multi' : '' %>">
     <a class="lc-track" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true" draggable="false">
-      <% if (!_ph.length) { %><span class="lc-slide lc-none"><i class="fa-solid fa-house"></i></span><% } %>
+      <% if (!_ph.length) { %><span class="lc-slide lc-none"><%- icon('home') %></span><% } %>
       <% _ph.forEach((p, i) => { const _set = _ss(p.url); %>
         <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="<%= (_eager && !i) ? 'eager' : 'lazy' %>" decoding="async" draggable="false" data-img-fallback="class:lc-broken"></span>
       <% }) %>
     </a>
     <% if (_ph.length > 1) { %>
-      <button type="button" class="lc-nav lc-prev" aria-label="Previous photo" hidden><i class="fa-solid fa-chevron-left"></i></button>
-      <button type="button" class="lc-nav lc-next" aria-label="Next photo"><i class="fa-solid fa-chevron-right"></i></button>
+      <button type="button" class="lc-nav lc-prev" aria-label="Previous photo" hidden><%- icon('chevron-left') %></button>
+      <button type="button" class="lc-nav lc-next" aria-label="Next photo"><%- icon('chevron-right') %></button>
       <div class="lc-dots" aria-hidden="true"><% _ph.forEach((p, i) => { %><i<%- i === 0 ? ' class="on"' : '' %>></i><% }) %></div>
       <span class="lc-count" aria-hidden="true"><b>1</b> / <%= _ph.length %></span>
     <% } %>
-    <% if (_cat) { %><span class="lc-tag"><i class="fa-solid <%= _cat.icon %>"></i> <%= _cat.label %></span><% } %>
+    <% if (_cat) { %><span class="lc-tag"><%- categoryIcon(_cat) %> <%= _cat.label %></span><% } %>
   </div>
   <form class="lc-wish" method="POST" action="/wishlist/<%= _l._id %>">
     <input type="hidden" name="next" value="<%= (typeof nextPath !== 'undefined' && nextPath) ? nextPath : '/listings' %>">
     <button type="submit" class="lc-heart<%= _on ? ' on' : '' %>" data-id="<%= _l._id %>" aria-pressed="<%= _on %>" aria-label="<%= _on ? 'Remove from wishlist' : 'Save to wishlist' %>">
-      <i class="<%= _on ? 'fa-solid' : 'fa-regular' %> fa-heart"></i>
+      <%- icon('heart') %>
     </button>
   </form>
   <a class="lc-body" href="/listings/<%= _l._id %>">
     <div class="lc-row">
       <h3 class="lc-title"><%= _l.title %></h3>
       <% if (_cnt) { %>
-        <span class="lc-rate" title="<%= _avg.toFixed(1) %> out of 5"><i class="fa-solid fa-star"></i> <%= _avg.toFixed(1) %> <small>(<%= _cnt %>)</small></span>
+        <span class="lc-rate" title="<%= _avg.toFixed(1) %> out of 5"><%- icon('star') %> <%= _avg.toFixed(1) %> <small>(<%= _cnt %>)</small></span>
       <% } else { %>
         <span class="lc-new"><%= t('New') %></span>
       <% } %>
     </div>
-    <div class="lc-loc"><%= _l.location %>, <%= _l.country %></div>
+    <div class="lc-loc"><%- icon('pin') %><span><%= _l.location %>, <%= _l.country %></span></div>
     <% if (_bits.length) { %><div class="lc-meta"><%= _bits.join(' · ') %></div><% } %>
     <div class="lc-price"><strong><%= (typeof inr === 'function') ? inr(_l.price) : _l.price %></strong> <span><%= t('night') %></span></div>
   </a>

@@ -177,6 +177,7 @@ app.engine('ejs', ejsmate);
 
 // Har template mein milne wale helpers
 app.locals.CATEGORIES = CATEGORIES;
+app.locals.STAY_CATEGORIES = CATEGORIES;   // same list; pages like /support pass their own CATEGORIES, the footer reads this one
 app.locals.AMENITIES = AMENITIES;
 app.locals.MAX_PHOTOS = MAX_PHOTOS;
 app.locals.MAX_UPLOAD = MAX_UPLOAD;
@@ -201,8 +202,12 @@ app.locals.supportUnread = 0;
 // WhatsApp support button: sirf tab dikhe jab SUPPORT_WHATSAPP (sirf digits, jaise 919876543210) set ho
 // Name in the footer: the business name from KYC/GST (STAYORA_LEGAL_NAME, also printed on invoices)
 app.locals.LEGAL_NAME = String(process.env.STAYORA_LEGAL_NAME || "").trim().slice(0, 120) || "Stayora";
+// Public support email for the footer (same setting and check as routes/pages.js); empty: the footer links to the contact form
+app.locals.SUPPORT_EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(String(process.env.STAYORA_SUPPORT_EMAIL || "").trim()) ? String(process.env.STAYORA_SUPPORT_EMAIL).trim() : "";
 app.locals.SUPPORT_WHATSAPP = String(process.env.SUPPORT_WHATSAPP || "").replace(/\D/g, "").slice(0, 15) || null;
 app.locals.asset = require("./utils/assets.js").assetHelper(path.join(__dirname, "public"));   // /css/x.css?v=<hash>
+app.locals.icon = require("./utils/icons.js").iconHelper(path.join(__dirname, "public"));     // <%- icon("heart") %>: SVG from /icons/sprite.svg
+app.locals.categoryIcon = require("./utils/icons.js").categoryIconHelper(app.locals.icon);   // <%- categoryIcon(c) %> for CATEGORIES
 app.locals.HOST_DUTIES = require("./utils/duties.js").HOST_DUTIES;
 app.locals.announcements = [];
 app.locals.currentPath = "/";
@@ -629,7 +634,7 @@ app.post("/signup", authLimiter, botCheck.guard("signup", "users/signup.ejs"), v
             if (err) return next(err);
             try { await security.startSession(req, res, registeredUser, "signup"); } catch (e) { return next(e); }
             try { await accountRouter.issueEmailVerification(registeredUser, req, { background: true }); } catch (e) { console.error("[verify mail]", e.message); }
-            setFlash(req, "success", `Welcome to Stayora, ${registeredUser.username}! Please verify your email (check your inbox).`);
+            setFlash(req, "welcome-new", "Please verify your email (check your inbox).");   // shown as a greeting card (layouts/boilerplate.ejs)
             try { await security.saveSession(req); } catch (e) { return next(e); }   // stored before the browser follows the redirect
             res.redirect(safePath(res.locals.returnTo));
         });
@@ -688,7 +693,7 @@ function finishLogin(req, res, next, user, returnTo, extraMsg, method = "passwor
     req.login(user, async (err) => {
         if (err) return next(err);
         try { await security.startSession(req, res, user, method, { mfa }); } catch (e) { return next(e); }
-        setFlash(req, "success", `Welcome back, ${user.username}!` + (extraMsg ? " " + extraMsg : ""));
+        setFlash(req, "welcome", extraMsg || "");   // greeting card with the user's name (layouts/boilerplate.ejs)
         try { await security.saveSession(req); } catch (e) { return next(e); }   // stored before the browser follows the redirect
         res.redirect(safePath(returnTo));
     });
