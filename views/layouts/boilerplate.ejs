@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#ff385c">
     <!-- Dark mode: page dikhne se PEHLE lagao (warna ek pal safed chamakta hai). Sirf user ki apni choice. -->
-    <script nonce="<%= cspNonce %>">try { if (localStorage.getItem("theme") === "dark") { document.documentElement.setAttribute("data-theme", "dark"); } } catch (e) {}
+    <script nonce="<%= cspNonce %>">try { if (localStorage.getItem("theme") === "dark") { document.documentElement.setAttribute("data-theme", "dark"); document.documentElement.setAttribute("data-bs-theme", "dark"); } } catch (e) {}
     (function () {
       // Broken photos: <img data-img-fallback="hide|invisible|remove|class:NAME">. Runs before the page body, so no error is missed
       // (the strict CSP blocks inline event-handler attributes).
@@ -46,6 +46,9 @@
     <link rel="stylesheet" href="/vendor/bootstrap-5.3.3/bootstrap.min.css">
     <link rel="preload" href="/vendor/fontawesome-6.4.2/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/vendor/fontawesome-6.4.2/css/all.min.css">
+
+    <!-- Design tokens (light + dark colors, type, radius, shadows): every stylesheet below uses them -->
+    <link rel="stylesheet" href="<%= asset('/css/tokens.css') %>">
 
     <!-- Custom CSS -->
     <link rel="stylesheet" href="<%= asset('/css/style.css') %>">

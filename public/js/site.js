@@ -303,14 +303,14 @@
       var i = b.querySelector("i"); if (i) i.className = dark ? "fa-regular fa-sun" : "fa-regular fa-moon";
       var s = b.querySelector("[data-theme-label]"); if (s) s.textContent = label;
     });
-    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", dark ? "#18181b" : "#ff385c");
+    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", dark ? "#121215" : "#ff385c");
   };
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("[data-theme-toggle]") : null;
     if (!b) return;
     var dark = root.getAttribute("data-theme") !== "dark";
-    if (dark) root.setAttribute("data-theme", "dark");
-    else root.removeAttribute("data-theme");
+    if (dark) { root.setAttribute("data-theme", "dark"); root.setAttribute("data-bs-theme", "dark"); }
+    else { root.removeAttribute("data-theme"); root.removeAttribute("data-bs-theme"); }
     try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (err) { /* private mode */ }
     paintTheme();
   });
