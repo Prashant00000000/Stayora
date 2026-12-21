@@ -1537,9 +1537,9 @@ describe("real (live) payments switch and demo listings", () => {
     try {
       payments.LIVE = true;
       payments.MODE = "razorpay";
-      // Demo listing: still bookable, clearly marked, and the checkout is the test one (no Razorpay order, no real money)
+      // Demo listing: still bookable, no note on the listing page, and the checkout is the test one (no Razorpay order, no real money)
       const page = await (await guest.get(`/listings/${demoL._id}`)).text();
-      assert.ok(page.includes("Demo listing.") && page.includes("no real money is charged"), "the widget says it is a demo with a test payment");
+      assert.ok(!page.includes("Demo listing."), "no demo note on the listing page");
       assert.ok(page.includes('id="bwForm"'), "the Reserve form is there");
       const d = await svc.createBooking({ listing: await Listing.findById(demoL._id), user: g, stay: stay(345), guests: 1 });
       assert.equal(d.demo, true);
