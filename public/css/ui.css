@@ -452,3 +452,33 @@ html[data-theme="dark"] .sf-theme .ic-sun { display: inline-block; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .lc:hover .lc-slide img { transform: none; }
 }
+
+/* ---------- Flash messages: Bootstrap alert, dressed up (icon, heading, close button, auto-hide timer) ---------- */
+.sx-flash { position: relative; overflow: hidden; max-width: 1272px; margin: 18px auto 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px;
+  padding: 14px 16px 14px 14px; border-radius: var(--r-lg); border-width: 1px; box-shadow: 0 10px 30px -12px rgba(17, 17, 26, .25), var(--shadow-1);
+  animation: sx-flash-in .45s var(--ease) both; }
+.sx-flash-ok { --fl: #12b76a; }
+.sx-flash-err { --fl: #e5484d; }
+.alert.sx-flash { color: var(--ink); border-color: color-mix(in srgb, var(--fl) 30%, var(--line));
+  background: radial-gradient(560px 170px at 0% 0%, color-mix(in srgb, var(--fl) 15%, transparent), transparent 72%), var(--surface); }
+.sx-flash-title { color: color-mix(in srgb, var(--fl) 72%, var(--ink)); }
+.sx-flash-msg { color: var(--ink-2); opacity: 1; }
+.sx-flash::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--fl); }
+.sx-flash-ic { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-size: 1.25rem; color: #fff;
+  background: linear-gradient(135deg, var(--fl), color-mix(in srgb, var(--fl) 70%, #000)); box-shadow: 0 6px 14px -4px color-mix(in srgb, var(--fl) 60%, transparent); }
+.sx-flash-ok .sx-flash-ic i { animation: sx-flash-pop .5s .15s var(--ease) both; }
+.sx-flash-txt { min-width: 0; }
+.sx-flash-title { margin: 0; font-weight: 800; font-size: 1rem; line-height: 1.3; }
+.sx-flash-msg { margin: 2px 0 0; font-size: .93rem; line-height: 1.45; overflow-wrap: anywhere; }
+.sx-flash-x { align-self: start; padding: 8px; border-radius: 50%; opacity: .55; }
+.sx-flash-x:hover, .sx-flash-x:focus-visible { opacity: 1; }
+.sx-flash-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--fl); opacity: .5; transform-origin: left; animation: sx-flash-timer 6s linear forwards; }
+.sx-flash:hover .sx-flash-timer, .sx-flash:focus-within .sx-flash-timer { animation-play-state: paused; }
+.sx-flash.is-leaving { animation: sx-flash-out .35s var(--ease) forwards; }
+@keyframes sx-flash-in { from { opacity: 0; transform: translateY(-10px) scale(.98); } }
+@keyframes sx-flash-out { to { opacity: 0; transform: translateY(-8px) scale(.98); } }
+@keyframes sx-flash-pop { from { transform: scale(.3); opacity: 0; } 70% { transform: scale(1.15); } }
+@keyframes sx-flash-timer { to { transform: scaleX(0); } }
+@media (max-width: 1320px) { .sx-flash { margin-left: 24px; margin-right: 24px; } }
+@media (max-width: 640px) { .sx-flash { margin: 12px 12px 0; gap: 12px; padding: 12px 12px 12px 12px; } .sx-flash-ic { width: 36px; height: 36px; font-size: 1.05rem; } }
+@media (prefers-reduced-motion: reduce) { .sx-flash, .sx-flash.is-leaving, .sx-flash-ok .sx-flash-ic i { animation: none; } .sx-flash-timer { display: none; } }
