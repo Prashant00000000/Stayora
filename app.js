@@ -35,6 +35,7 @@ const pricing = require("./utils/pricing.js");
 const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
 const photoUtil = require("./utils/photos.js");
 const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
+const { addMoreListings } = require("./init/more-listings.js");
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
@@ -444,6 +445,7 @@ async function main() {
 // Ek baar ka kaam (dobara chalne par kuch nahi badalta, kuch delete nahi karta):
 // 1) purani listings ki photos ["url"] -> [{ url, category }]
 // 2) demo listings jinki koi photo list nahi, unhe jaanchi hui photo gallery (init/galleries.js)
+// 3) aur sample listings (init/more-listings.js), har database mein sirf ek baar
 async function migratePhotos() {
     const r = await Listing.collection.updateMany({ images: { $type: "string" } }, [{ $set: { images: { $map: {
         input: "$images", as: "p",
@@ -451,6 +453,8 @@ async function migratePhotos() {
     } } } }]);
     const g = await applyDemoGalleries(Listing);
     if (r.modifiedCount || g) { console.log(`[photos] ${r.modifiedCount} listings converted, ${g} demo galleries added`); clearCache(); }
+    const more = await addMoreListings(Listing);
+    if (more) { console.log(`[listings] ${more} more sample listings added`); clearCache(); }
     const d = await markDemoListings(Listing);
     if (d) console.log(`[listings] ${d} sample listings marked as demo (not bookable when real payments are on)`);
 }

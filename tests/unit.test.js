@@ -498,6 +498,10 @@ describe("listing photos", () => {
     assert.equal(PH.sized("https://res.cloudinary.com/demo/image/upload/v12/stayora/a.jpg", 640),
       "https://res.cloudinary.com/demo/image/upload/c_limit,w_640,f_auto,q_auto/v12/stayora/a.jpg");
     assert.equal(PH.sized("/uploads/a.jpg", 640), "/uploads/a.jpg");
+    const wm = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Castle.jpg/1280px-Castle.jpg";
+    assert.equal(PH.sized(wm, 640), "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Castle.jpg/960px-Castle.jpg");
+    assert.equal(PH.sized(wm, 200), "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Castle.jpg/330px-Castle.jpg");
+    assert.equal(PH.sized(wm, 1600), wm);
     assert.equal(PH.srcsetOf("/uploads/a.jpg"), "");
     assert.equal(PH.srcsetOf("https://images.unsplash.com/photo-1", [400, 800]).split(", ").length, 2);
   });
@@ -513,6 +517,31 @@ describe("listing photos", () => {
       if (photos.some(([, c]) => c === "pool")) assert.match(descOf(key), /pool/i, "pool photo but no pool in " + key);
       assert.ok(descOf(key), "gallery matches a seed listing: " + key);
     }
+  });
+
+  it("more sample listings: unique titles, known keys, free-licence photos with credit", () => {
+    const { MORE_LISTINGS, toDoc } = require("../init/more-listings.js");
+    const K = require("../utils/constants.js");
+    const titles = MORE_LISTINGS.map(l => l.title);
+    assert.equal(new Set(titles).size, titles.length);
+    const seedTitles = require("../init/data.js").data.map(l => l.title);
+    titles.forEach(t => assert.ok(!seedTitles.includes(t), "already a seed listing: " + t));
+    const urls = [];
+    for (const l of MORE_LISTINGS) {
+      const d = toDoc(l);
+      assert.ok(K.CATEGORY_KEYS.includes(d.category), d.category);
+      d.amenities.forEach(a => assert.ok(K.AMENITY_KEYS.includes(a), a));
+      assert.ok(d.price > 0 && d.weekendPrice >= d.price && d.lat >= -90 && d.lat <= 90 && d.lng >= -180 && d.lng <= 180, d.title);
+      assert.ok(d.images.length >= 2 && d.image === d.images[0].url && d.demo === true && !d.owner, d.title);
+      for (const p of d.images) {
+        assert.ok(PH.okUrl(p.url) && /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/thumb\/.+\/1280px-[^/]+$/.test(p.url), p.url);
+        assert.ok(PHOTO_CATEGORY_KEYS.includes(p.category), p.category);
+        assert.ok(p.credit && p.credit.length <= 120 && /(CC BY|CC0|Public domain)/.test(p.credit), p.credit);
+        assert.match(p.creditUrl, /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
+        urls.push(p.url);
+      }
+    }
+    assert.equal(new Set(urls).size, urls.length, "a photo is used twice");
   });
 });
 
