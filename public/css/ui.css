@@ -482,3 +482,45 @@ html[data-theme="dark"] .sf-theme .ic-sun { display: inline-block; }
 @media (max-width: 1320px) { .sx-flash { margin-left: 24px; margin-right: 24px; } }
 @media (max-width: 640px) { .sx-flash { margin: 12px 12px 0; gap: 12px; padding: 12px 12px 12px 12px; } .sx-flash-ic { width: 36px; height: 36px; font-size: 1.05rem; } }
 @media (prefers-reduced-motion: reduce) { .sx-flash, .sx-flash.is-leaving, .sx-flash-ok .sx-flash-ic i { animation: none; } .sx-flash-timer { display: none; } }
+
+/* ---------- Colourful categories: every category has its own colours (icon bubble, soft tint, gradient when picked) ---------- */
+[data-cat] { --c1: #ff385c; --c2: #ff7a45; }
+[data-cat="beach"]       { --c1: #0ea5e9; --c2: #22d3ee; }
+[data-cat="mountain"]    { --c1: #6366f1; --c2: #8b5cf6; }
+[data-cat="city"]        { --c1: #8b5cf6; --c2: #d946ef; }
+[data-cat="countryside"] { --c1: #16a34a; --c2: #84cc16; }
+[data-cat="villa"]       { --c1: #f59e0b; --c2: #f97316; }
+[data-cat="lake"]        { --c1: #0891b2; --c2: #3b82f6; }
+[data-cat="camping"]     { --c1: #f97316; --c2: #ef4444; }
+[data-cat="farm"]        { --c1: #65a30d; --c2: #ca8a04; }
+[data-cat="luxury"]      { --c1: #d97706; --c2: #a855f7; }
+[data-cat="budget"]      { --c1: #059669; --c2: #14b8a6; }
+.ix-cats a[data-cat], .hm-cats a[data-cat] { border-color: color-mix(in srgb, var(--c1) 30%, var(--line)); padding-left: 6px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c1) 11%, var(--surface)), color-mix(in srgb, var(--c2) 7%, var(--surface))); }
+[data-cat] .cat-ico { width: 34px; height: 34px; border-radius: 50%; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2));
+  box-shadow: 0 4px 10px -3px color-mix(in srgb, var(--c1) 70%, transparent); transition: transform var(--dur) var(--ease); }
+[data-cat] .cat-ico .ic { width: 18px; height: 18px; }
+.ix-cats a[data-cat]:hover, .hm-cats a[data-cat]:hover { border-color: color-mix(in srgb, var(--c1) 60%, var(--line)); transform: translateY(-1px);
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--c1) 60%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--c1) 17%, var(--surface)), color-mix(in srgb, var(--c2) 12%, var(--surface))); }
+.ix-cats a[data-cat]:hover .cat-ico, .hm-cats a[data-cat]:hover .cat-ico { color: #fff; transform: rotate(-8deg) scale(1.06); }
+[data-cat] .cat-n { background: color-mix(in srgb, var(--c1) 16%, var(--surface)); color: color-mix(in srgb, var(--c1) 80%, var(--ink)); }
+.ix-cats a[data-cat].on { background: linear-gradient(135deg, var(--c1), var(--c2)); border-color: transparent; color: #fff; box-shadow: 0 10px 22px -8px color-mix(in srgb, var(--c1) 75%, transparent); }
+.ix-cats a[data-cat].on .cat-ico { background: rgba(255, 255, 255, .22); box-shadow: none; }
+.ix-cats a[data-cat].on .cat-n { background: rgba(255, 255, 255, .25); color: #fff; }
+.ix-cats a[data-cat].cat-zero:not(.on) { opacity: .6; }
+.ix-cats a[data-cat].cat-zero:not(.on) .cat-ico { color: #fff; }
+@media (max-width: 640px) { [data-cat] .cat-ico { width: 30px; height: 30px; } .ix-cats a[data-cat], .hm-cats a[data-cat] { padding-left: 5px; } }
+
+/* filter box: gradient frame, tinted background, coloured icons */
+.ix-filters { border: 1.5px solid transparent;
+  background: linear-gradient(135deg, color-mix(in srgb, #ff385c 5%, var(--surface)), color-mix(in srgb, #8b5cf6 5%, var(--surface)) 55%, color-mix(in srgb, #0ea5e9 6%, var(--surface))) padding-box,
+              linear-gradient(120deg, #ff385c, #f97316 30%, #a855f7 65%, #0ea5e9) border-box;
+  box-shadow: 0 14px 34px -18px rgba(168, 85, 247, .45); }
+.ix-filters label > span:first-child { color: color-mix(in srgb, #a855f7 55%, var(--ink)); letter-spacing: .01em; }
+.ix-filters label:nth-of-type(1) .ix-in > .ic { color: #ff385c; }
+.ix-filters label:nth-of-type(2) .ix-pre, .ix-filters label:nth-of-type(3) .ix-pre { color: #16a34a; }
+.ix-filters input, .ix-filters select { border-color: color-mix(in srgb, #a855f7 22%, var(--line-strong)); }
+.ix-filters input:focus, .ix-filters select:focus { border-color: #a855f7; box-shadow: 0 0 0 4px color-mix(in srgb, #a855f7 18%, transparent); }
+.ix-view a.on { background: linear-gradient(135deg, #ff385c, #f97316); color: #fff; }
+.ix-view a.on .ic { color: #fff; }
+.ix-savebtn { border-color: color-mix(in srgb, #ff385c 35%, var(--line)) !important; background: color-mix(in srgb, #ff385c 7%, var(--surface)) !important; }
