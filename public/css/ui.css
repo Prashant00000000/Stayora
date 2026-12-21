@@ -452,3 +452,10 @@ html[data-theme="dark"] .sf-theme .ic-sun { display: inline-block; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .lc:hover .lc-slide img { transform: none; }
 }
+
+/* ---------- Page progress bar: runs along the top while an action is processing ---------- */
+.sx-topbar { position: fixed; top: 0; left: 0; z-index: 3000; height: 3px; width: 0; opacity: 0; pointer-events: none; border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, var(--brand), #ff7a45); box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 60%, transparent); }
+.sx-topbar.on { opacity: 1; animation: sx-topbar 9s cubic-bezier(.1, .7, .1, 1) forwards; }
+@keyframes sx-topbar { 0% { width: 0; } 8% { width: 35%; } 30% { width: 68%; } 100% { width: 92%; } }
+@media (prefers-reduced-motion: reduce) { .sx-topbar.on { animation: none; width: 60%; } }

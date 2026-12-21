@@ -400,32 +400,75 @@ document.addEventListener("click", function (e) {
   if (history.length > 1) history.back(); else location.assign(b.getAttribute("data-go-back") || "/");
 });
 
-// Forms answer the click at once: after a POST form is sent, its button shows it is working and is disabled, so a
-// second click can't send the same thing twice (two bookings, two messages). Forms whose own script handles the
-// submit (it calls preventDefault) and forms with data-busy (care.js / support.js) are left alone.
-// Coming back with the browser's Back button, or a request that never leaves the page, enables the button again.
+// Actions take a short, deliberate "processing" moment, like big booking sites: the button shows a spinner and a
+// working label, a thin bar runs along the top of the page, and only then is the form sent or the link opened.
+// Nothing is skipped or changed: the same request goes to the server, just a moment later. While a form is on its
+// way its button is disabled, so a second click can't send the same thing twice (two bookings, two messages).
+// Forms or links whose own script handles them (they call preventDefault) are left alone, and so are links that open
+// in a new tab, downloads and links to other sites. Coming back with the browser's Back button resets everything.
+// To make an element instant, give it data-instant.
 (function () {
   "use strict";
-  var SAFETY_MS = 15000;
+  var FORM_MS = 800, LINK_MS = 350, SAFETY_MS = 15000;
+  var LABELS = [[/\/login\/?$/, "Logging in\u2026"], [/\/signup\/?$/, "Creating your account\u2026"], [/\/logout\/?$/, "Logging out\u2026"],
+                [/\/listings\/?$/, "Publishing your listing\u2026"], [/\/reviews\/?$/, "Posting your review\u2026"]];
+
+  // thin progress bar at the top of the page
+  var bar = document.createElement("div"); bar.className = "sx-topbar"; bar.setAttribute("aria-hidden", "true");
+  document.body.appendChild(bar);
+  var barStop = null;
+  function startBar() { bar.classList.remove("on"); void bar.offsetWidth; bar.classList.add("on"); clearTimeout(barStop); barStop = setTimeout(stopBar, SAFETY_MS); }
+  function stopBar() { bar.classList.remove("on"); }
+
   function release(form) {
     delete form.dataset.sending;
-    form.querySelectorAll("[data-busy-btn]").forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); b.removeAttribute("data-busy-btn"); b.classList.remove("is-busy"); });
+    form.querySelectorAll("[data-busy-btn]").forEach(function (b) {
+      b.disabled = false; b.removeAttribute("aria-busy"); b.removeAttribute("data-busy-btn"); b.classList.remove("is-busy");
+      if (b.dataset.busyHtml !== undefined) { b.innerHTML = b.dataset.busyHtml; delete b.dataset.busyHtml; }
+    });
   }
+  function labelFor(form) { var a = (form.getAttribute("action") || location.pathname).split("?")[0].split("#")[0];
+    for (var k = 0; k < LABELS.length; k++) if (LABELS[k][0].test(a)) return LABELS[k][1]; return null; }
+  // send the form the way the browser would have, keeping the clicked button's name/value and its form* overrides
+  function send(form, sub) {
+    if (sub && sub.name) { var h = document.createElement("input"); h.type = "hidden"; h.name = sub.name; h.value = sub.value; form.appendChild(h); }
+    if (sub) ["action", "method", "enctype", "target"].forEach(function (k) { var v = sub.getAttribute("form" + k); if (v) form.setAttribute(k, v); });
+    HTMLFormElement.prototype.submit.call(form);
+  }
+
   document.addEventListener("submit", function (e) {
     var form = e.target;
-    if (!form || form.tagName !== "FORM" || (form.getAttribute("method") || "get").toLowerCase() !== "post") return;
-    if (form.hasAttribute("data-busy") || form.hasAttribute("data-no-busy") || form.getAttribute("target")) return;
-    if (form.dataset.sending === "1") { e.preventDefault(); return; }   // already on its way
-    var btn = e.submitter || form.querySelector("button[type=submit], button:not([type]), input[type=submit]");
-    // After every other handler has run: only if the browser is really sending the form
-    setTimeout(function () {
-      if (e.defaultPrevented) return;
-      form.dataset.sending = "1";
-      if (btn && !btn.disabled) {
-        btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.setAttribute("data-busy-btn", ""); btn.classList.add("is-busy");
-      }
-      setTimeout(function () { release(form); }, SAFETY_MS);
-    }, 0);
+    if (!form || form.tagName !== "FORM" || e.defaultPrevented) return;          // its own script handles it
+    if (form.getAttribute("target") || form.hasAttribute("data-instant")) return;
+    if (form.dataset.sending === "1") { e.preventDefault(); return; }             // already on its way
+    var sub = e.submitter || form.querySelector("button[type=submit], button:not([type]), input[type=submit]");
+    if (sub && sub.hasAttribute("data-instant")) return;
+    e.preventDefault();
+    form.dataset.sending = "1";
+    var post = (form.getAttribute("method") || "get").toLowerCase() === "post";
+    // the form's own handlers have already run (some set their own "Saving\u2026" text); now show the working state
+    if (sub && !form.hasAttribute("data-busy")) {
+      var own = sub.disabled, label = !own && post && sub.tagName === "BUTTON" ? labelFor(form) : null;
+      if (label) { sub.dataset.busyHtml = sub.innerHTML; sub.textContent = label; }
+      sub.disabled = true; sub.setAttribute("aria-busy", "true"); sub.setAttribute("data-busy-btn", ""); sub.classList.add("is-busy");
+    }
+    startBar();
+    setTimeout(function () { send(form, e.submitter); }, FORM_MS);
+    setTimeout(function () { release(form); }, SAFETY_MS);
   });
-  window.addEventListener("pageshow", function () { document.querySelectorAll("form[data-sending]").forEach(release); });
+
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || a.hasAttribute("download") || a.hasAttribute("data-instant") || (a.target && a.target !== "_self")) return;
+    var raw = a.getAttribute("href"); if (!raw || raw.charAt(0) === "#") return;
+    var url; try { url = new URL(a.href, location.href); } catch (_) { return; }
+    if (url.origin !== location.origin || !/^https?:$/.test(url.protocol)) return;
+    if (url.pathname === location.pathname && url.search === location.search && url.hash) return;   // same-page anchor
+    e.preventDefault();
+    startBar();
+    setTimeout(function () { location.assign(url.href); }, LINK_MS);
+  });
+
+  window.addEventListener("pageshow", function () { stopBar(); document.querySelectorAll("form[data-sending]").forEach(release); });
 })();
