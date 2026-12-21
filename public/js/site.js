@@ -387,6 +387,22 @@
     var card = b.closest("[data-hello]"); if (card) card.remove();
   });
 
+  // ---------- Flash messages: close button, and success messages hide themselves after 6 s (paused while hovered or focused) ----------
+  (function () {
+    function hide(el) { if (!el || el.classList.contains("is-leaving")) return; var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduce) { el.remove(); return; } el.classList.add("is-leaving"); setTimeout(function () { el.remove(); }, 360); }
+    document.addEventListener("click", function (e) { var b = e.target.closest ? e.target.closest('[data-dismiss="flash"]') : null; if (b) hide(b.closest("[data-flash]")); });
+    document.querySelectorAll("[data-flash][data-autohide]").forEach(function (el) {
+      var left = 6000, start = Date.now(), timer = null;
+      function run() { start = Date.now(); timer = setTimeout(function () { hide(el); }, left); }
+      function pause() { if (timer) { clearTimeout(timer); timer = null; left -= Date.now() - start; } }
+      el.addEventListener("mouseenter", pause); el.addEventListener("focusin", pause);
+      el.addEventListener("mouseleave", function () { if (!timer && !el.contains(document.activeElement)) run(); });
+      el.addEventListener("focusout", function () { setTimeout(function () { if (!timer && !el.matches(":hover") && !el.contains(document.activeElement)) run(); }, 0); });
+      run();
+    });
+  })();
+
   // ---------- Install as app (PWA): service worker ----------
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () { /* app bina iske bhi chalti hai */ }); });
