@@ -520,19 +520,25 @@ describe("listing photos", () => {
   });
 
   it("more sample listings: unique titles, known keys, free-licence photos with credit", () => {
-    const { MORE_LISTINGS, toDoc } = require("../init/more-listings.js");
+    const { MORE_LISTINGS, EXTRA_LISTINGS, TOP_UPS, toDoc } = require("../init/more-listings.js");
+    const { GALLERIES } = require("../init/galleries.js");
     const K = require("../utils/constants.js");
-    const titles = MORE_LISTINGS.map(l => l.title);
+    const ALL = [...MORE_LISTINGS, ...EXTRA_LISTINGS];
+    const titles = ALL.map(l => l.title);
     assert.equal(new Set(titles).size, titles.length);
     const seedTitles = require("../init/data.js").data.map(l => l.title);
     titles.forEach(t => assert.ok(!seedTitles.includes(t), "already a seed listing: " + t));
     const urls = [];
-    for (const l of MORE_LISTINGS) {
+    for (const l of ALL) {
       const d = toDoc(l);
       assert.ok(K.CATEGORY_KEYS.includes(d.category), d.category);
       d.amenities.forEach(a => assert.ok(K.AMENITY_KEYS.includes(a), a));
       assert.ok(d.price > 0 && d.weekendPrice >= d.price && d.lat >= -90 && d.lat <= 90 && d.lng >= -180 && d.lng <= 180, d.title);
-      assert.ok(d.images.length >= 2 && d.image === d.images[0].url && d.demo === true && !d.owner, d.title);
+      assert.ok(d.images.length >= 8 && d.images.length <= 10 && d.image === d.images[0].url && d.demo === true && !d.owner, d.title);
+      // the house and its rooms come before the views
+      assert.ok(["exterior", "living"].includes(d.images[0].category), d.title);
+      assert.ok(d.images.filter(p => ["bedroom", "living", "kitchen", "dining", "bathroom"].includes(p.category)).length >= 2, d.title);
+      if (d.images.some(p => p.category === "pool")) assert.ok(d.amenities.includes("pool"), "pool photo but no pool amenity: " + d.title);
       for (const p of d.images) {
         assert.ok(PH.okUrl(p.url) && /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/thumb\/.+\/1280px-[^/]+$/.test(p.url), p.url);
         assert.ok(PHOTO_CATEGORY_KEYS.includes(p.category), p.category);
@@ -541,7 +547,17 @@ describe("listing photos", () => {
         urls.push(p.url);
       }
     }
-    assert.equal(new Set(urls).size, urls.length, "a photo is used twice");
+    for (const [key, add] of TOP_UPS) {
+      const g = GALLERIES.find(([k]) => k === key);
+      assert.ok(g, "top-up for a seed gallery: " + key);
+      assert.ok(g[1].length + add.length >= 7, key);
+      for (const [p, c, credit, page] of add) {
+        assert.ok(PHOTO_CATEGORY_KEYS.includes(c) && credit.length <= 120 && /(CC BY|CC0|Public domain)/.test(credit), p);
+        assert.match(page, /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
+        urls.push(p);
+      }
+    }
+    assert.equal(new Set(urls.map(u => u.replace(/^.*\/commons\/thumb\//, ""))).size, urls.length, "a photo is used twice");
   });
 });
 
