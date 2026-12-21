@@ -115,10 +115,29 @@
             </nav>
             <button type="button" class="sx-hello-x" data-dismiss="hello" aria-label="<%= t('Dismiss') %>"><%- icon('x') %></button>
         </section>
-    <% } else if (typeof flash !== 'undefined' && flash) { %>
-        <div class="sa-flash sa-flash-<%= flash.type %>" role="status">
-            <i class="fa-solid <%= flash.type === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation' %>"></i>
-            <span><%= flash.msg %></span>
+    <% } else if (typeof flash !== 'undefined' && flash) {
+         /* Bootstrap alert with a heading picked from the message; success hides itself after a few seconds, errors stay until closed */
+         const _ok = flash.type === 'success', _m = String(flash.msg || '');
+         const _title = !_ok ? (/log ?in|sign ?in/i.test(_m) ? t('Please sign in') : t('Something needs your attention'))
+             : /logged out of|aren't logged in anywhere/i.test(_m) ? t('Other devices signed out')
+             : /logged out/i.test(_m) ? t('Logged out')
+             : /listing is live/i.test(_m) ? t('Listing created')
+             : /listing was sent for review/i.test(_m) ? t('Listing submitted')
+             : /listing updated/i.test(_m) ? t('Listing updated')
+             : /listing deleted/i.test(_m) ? t('Listing deleted')
+             : /booking confirmed/i.test(_m) ? t('Booking confirmed')
+             : /email verified/i.test(_m) ? t('Email verified')
+             : /password (updated|changed)/i.test(_m) ? t('Password updated')
+             : /profile updated/i.test(_m) ? t('Profile updated')
+             : t('Done'); %>
+        <div class="alert <%= _ok ? 'alert-success' : 'alert-danger' %> sx-flash <%= _ok ? 'sx-flash-ok' : 'sx-flash-err' %>" role="<%= _ok ? 'status' : 'alert' %>" data-flash<%= _ok ? ' data-autohide' : '' %>>
+            <span class="sx-flash-ic" aria-hidden="true"><i class="fa-solid <%= _ok ? 'fa-circle-check' : 'fa-circle-exclamation' %>"></i></span>
+            <div class="sx-flash-txt">
+                <p class="alert-heading sx-flash-title"><%= _title %></p>
+                <p class="sx-flash-msg"><%= flash.msg %></p>
+            </div>
+            <button type="button" class="btn-close sx-flash-x" data-dismiss="flash" aria-label="<%= t('Dismiss') %>"></button>
+            <% if (_ok) { %><span class="sx-flash-timer" aria-hidden="true"></span><% } %>
         </div>
     <% } %>
 
