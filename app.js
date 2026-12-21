@@ -35,7 +35,7 @@ const pricing = require("./utils/pricing.js");
 const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
 const photoUtil = require("./utils/photos.js");
 const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
-const { addMoreListings } = require("./init/more-listings.js");
+const { addMoreListings, giveDemoHost } = require("./init/more-listings.js");
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
 const Message = require("./Models/message.js");
@@ -455,6 +455,8 @@ async function migratePhotos() {
     if (r.modifiedCount || g) { console.log(`[photos] ${r.modifiedCount} listings converted, ${g} demo galleries added`); clearCache(); }
     const more = await addMoreListings(Listing);
     if (more) { console.log(`[listings] ${more} more sample listings added`); clearCache(); }
+    const hosted = await giveDemoHost(Listing);
+    if (hosted) { console.log(`[listings] ${hosted} sample listings given the demo host (bookable with the test checkout)`); clearCache(); }
     const d = await markDemoListings(Listing);
     if (d) console.log(`[listings] ${d} sample listings marked as demo (not bookable when real payments are on)`);
 }

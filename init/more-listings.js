@@ -1,7 +1,8 @@
 // More sample (demo) listings: Scottish castles, Switzerland, glaciers, Himachal, the Amazon, beaches and more.
 // Photos come from Wikimedia Commons under free licences (CC BY, CC BY-SA, CC0 or public domain). The licence asks for
 // credit, so every photo keeps its author, licence and file page (shown in the photo gallery).
-// Like the other sample listings they have no owner: they can be viewed and saved, not booked.
+// Like the other sample listings they are demo listings: bookable only through the built-in test checkout, never with
+// real money. They get the same host as the existing demo listings (see demoHost), so they can be booked like them.
 //
 // addMoreListings() runs once per database (marker "seed:more-listings-v1" in joblocks): it inserts only the titles
 // that are missing, so it never duplicates and never changes or deletes anything. A listing an admin deletes later
@@ -478,4 +479,26 @@ async function addMoreListings(Listing) {
     return added;
 }
 
-module.exports = { MORE_LISTINGS, addMoreListings, toDoc };
+// The host of the existing demo listings: the owner of most of them (not suspended). null if there is none.
+async function demoHost(Listing) {
+    const [row] = await Listing.aggregate([
+        { $match: { demo: true, owner: { $type: "objectId" }, ownerSuspended: { $ne: true }, title: { $nin: MORE_LISTINGS.map((l) => l.title) } } },
+        { $group: { _id: "$owner", n: { $sum: 1 } } },
+        { $sort: { n: -1, _id: 1 } },
+        { $limit: 1 }
+    ]);
+    return row ? row._id : null;
+}
+
+// These listings were first added without a host, so they could not be booked. Give the ones that still have no
+// host the demo host. Only demo listings with these titles and no owner change; running it again changes nothing.
+async function giveDemoHost(Listing) {
+    const missing = { title: { $in: MORE_LISTINGS.map((l) => l.title) }, demo: true, owner: { $exists: false } };
+    if (!(await Listing.exists(missing))) return 0;
+    const host = await demoHost(Listing);
+    if (!host) return 0;
+    const r = await Listing.collection.updateMany(missing, { $set: { owner: host } });
+    return r.modifiedCount;
+}
+
+module.exports = { MORE_LISTINGS, addMoreListings, giveDemoHost, demoHost, toDoc };
