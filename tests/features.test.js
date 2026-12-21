@@ -1546,7 +1546,7 @@ describe("real (live) payments switch and demo listings", () => {
       const ck = await guest.get(`/bookings/${d._id}/checkout`);
       assert.equal(ck.status, 200);
       const html = await ck.text();
-      assert.ok(html.includes("/pay/sandbox") && html.includes("Demo listing"), "test checkout with the demo notice");
+      assert.ok(html.includes("/pay/sandbox") && html.includes("4111 1111 1111 1111"), "test checkout with the test card hint");
       assert.ok(!html.includes("checkout.razorpay.com"), "Razorpay is never opened for a demo booking");
       assert.equal(await Payment.countDocuments({ booking: d._id, provider: "razorpay" }), 0, "no Razorpay order made");
       const paid = await payBooking(guest, d._id);
