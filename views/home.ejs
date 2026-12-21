@@ -26,7 +26,7 @@
     <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
     <nav class="hm-cats" aria-label="Browse by type">
       <% CATEGORIES.forEach(c => { %>
-        <a href="/listings?category=<%= c.key %>"><span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span></a>
+        <a href="/listings?category=<%= c.key %>" data-cat="<%= c.key %>"><span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span></a>
       <% }) %>
     </nav>
     <button type="button" class="cat-arrow cat-next" data-cat-dir="1" aria-label="<%= t('More categories') %>" hidden><%- icon('chevron-right') %></button>
