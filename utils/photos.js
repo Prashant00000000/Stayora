@@ -50,6 +50,9 @@ function sized(url, w) {
     // Cloudinary: /image/upload/ ke baad size jodo (sirf tab jab pehle se koi transform na ho)
     const m = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(v\d+\/.+)$/.exec(url);
     if (m) return `${m[1]}c_limit,w_${w},f_auto,q_auto/${m[2]}`;
+    // Wikimedia Commons thumbnails (sample listings): only the standard thumbnail widths are served, up to the stored 1280px
+    const wm = /^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/thumb\/[^?#]+\/)1280px-([^/?#]+)$/.exec(url);
+    if (wm) return `${wm[1]}${[330, 500, 960].find(s => s >= w) || 1280}px-${wm[2]}`;
     return url;
 }
 // <img srcset> ke liye; size na badal sake to khaali
