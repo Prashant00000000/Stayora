@@ -40,12 +40,12 @@
     <div class="cat-scroll" data-cat-scroll>
       <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
       <div class="ix-cats cat-bar" id="catBar" role="navigation" aria-label="Categories">
-        <a href="<%= qs({ category: '' }) %>" class="<%= !f.category ? 'on' : '' %>" <%- !f.category ? 'aria-current="page"' : '' %>>
+        <a href="<%= qs({ category: '' }) %>" data-cat="all" class="<%= !f.category ? 'on' : '' %>" <%- !f.category ? 'aria-current="page"' : '' %>>
           <span class="cat-ico"><%- icon('grid') %></span><span class="cat-name"><%= t('All') %></span>
           <% if (typeof catAll !== 'undefined') { %><em class="cat-n"><%= catAll %></em><% } %>
         </a>
         <% CATEGORIES.forEach(c => { const n = (typeof catCounts !== 'undefined' && catCounts[c.key]) || 0; %>
-          <a href="<%= qs({ category: c.key }) %>" class="<%= f.category === c.key ? 'on' : '' %> <%= n ? '' : 'cat-zero' %>" <%- f.category === c.key ? 'aria-current="page"' : '' %> title="<%= n ? n + ' stay' + (n > 1 ? 's' : '') : 'No stays yet' %>">
+          <a href="<%= qs({ category: c.key }) %>" data-cat="<%= c.key %>" class="<%= f.category === c.key ? 'on' : '' %> <%= n ? '' : 'cat-zero' %>" <%- f.category === c.key ? 'aria-current="page"' : '' %> title="<%= n ? n + ' stay' + (n > 1 ? 's' : '') : 'No stays yet' %>">
             <span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span>
             <em class="cat-n"><%= n %></em>
           </a>
