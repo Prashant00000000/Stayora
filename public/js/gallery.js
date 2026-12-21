@@ -1,4 +1,4 @@
-// Listing ki photos: upar grid (phone par swipe), aur poori screen gallery: aage/peeche (buttons, keyboard arrows,
+// Listing ki photos: upar slider (ek photo, arrows / swipe), aur poori screen gallery: aage/peeche (buttons, keyboard arrows,
 // swipe), category par jump (Bedroom, Pool...), tap karke zoom. Photo load na ho to "Photo unavailable".
 (function () {
   "use strict";
@@ -83,14 +83,33 @@
     if (c) open(Number(c.dataset.i) || 0);
   });
 
-  // Phone par upar wali photos swipe hoti hain: "3 / 8" badlo
+  // Upar wala slider: swipe / arrows par "3 / 8" badlo
   var at = document.getElementById("syHeroAt");
+  var hPrev = document.getElementById("syHeroPrev"), hNext = document.getElementById("syHeroNext");
+  function heroGo(n) {
+    if (!track || !track.clientWidth) return;
+    n = Math.max(0, Math.min(photos.length - 1, n));
+    track.scrollTo({ left: n * track.clientWidth });
+  }
+  function heroArrows() {
+    if (!hPrev || !hNext) return;
+    var k = heroIndex();
+    hPrev.disabled = k <= 0;
+    hNext.disabled = k >= photos.length - 1;
+  }
+  if (hPrev) hPrev.addEventListener("click", function (e) { e.stopPropagation(); heroGo(heroIndex() - 1); });
+  if (hNext) hNext.addEventListener("click", function (e) { e.stopPropagation(); heroGo(heroIndex() + 1); });
+  heroArrows();
+  if (track) track.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); heroGo(heroIndex() - 1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); heroGo(heroIndex() + 1); }
+  });
   function heroIndex() { return track && track.scrollWidth > track.clientWidth + 2 && track.clientWidth ? Math.round(track.scrollLeft / track.clientWidth) : 0; }
   if (track && at) {
     var pending = false;
     track.addEventListener("scroll", function () {
       if (pending) return; pending = true;
-      requestAnimationFrame(function () { pending = false; at.textContent = Math.min(photos.length, heroIndex() + 1); });
+      requestAnimationFrame(function () { pending = false; at.textContent = Math.min(photos.length, heroIndex() + 1); heroArrows(); });
     }, { passive: true });
   }
 
