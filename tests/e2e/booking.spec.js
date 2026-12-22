@@ -51,8 +51,8 @@ test("a guest signs up, books with the calendar and pays with the test checkout"
 
     await Promise.all([page.waitForURL(/\/bookings\/[a-f0-9]{24}\/checkout$/), page.click("#bwGo")]);
     await expect(page.locator("#ckPay")).toContainText(total);
-    // Test mode is clearly marked on the checkout page
-    await expect(page.getByText(/test mode/i).first()).toBeVisible();
+    // The test card to use is shown under the card form
+    await expect(page.getByText(/Test card:/).first()).toBeVisible();
 
     await page.fill("#ckNum", "4111 1111 1111 1111");
     await page.fill("#ckExp", "12/34");

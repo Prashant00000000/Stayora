@@ -18,12 +18,6 @@
 
     <!-- LEFT: payment -->
     <section class="ap-card ck-pay">
-      <% if (typeof demo !== 'undefined' && demo) { %>
-        <div class="ap-note ap-note-warn"><i class="fa-solid fa-circle-info"></i><div><strong>Demo listing</strong><p>This is a sample place to show how Stayora works. You can try the whole booking, but the payment below is a test: no real money is charged, and there is no real stay.</p></div></div>
-      <% } %>
-      <% if (sandbox) { %>
-        <div class="ap-note ap-note-warn"><i class="fa-solid fa-flask"></i><div><strong>Test mode</strong><p>No real money is charged. Use card <b>4111 1111 1111 1111</b>, any future expiry and any CVV. UPI: <b>test@upi</b>. A card ending 0002 is declined, so you can see a failed payment too.</p></div></div>
-      <% } %>
 
       <% if (_err) { %><p class="ck-err" role="alert"><i class="fa-solid fa-circle-exclamation"></i> <%= _err %></p><% } %>
 
@@ -46,10 +40,12 @@
             <label class="ck-f">CVV<input type="password" name="cvv" id="ckCvv" inputmode="numeric" autocomplete="off" placeholder="•••" maxlength="4"></label>
           </div>
           <label class="ck-f">Name on card<input type="text" name="name" autocomplete="off" maxlength="60" placeholder="As printed on the card"></label>
+          <% if (sandbox) { %><p class="ck-hint">Test card: <b>4111 1111 1111 1111</b>, any future expiry and CVV</p><% } %>
         </div>
 
         <div class="ck-pane" data-pane="upi">
           <label class="ck-f">UPI ID<input type="text" name="upi" autocomplete="off" maxlength="60" placeholder="yourname@bank"></label>
+          <% if (sandbox) { %><p class="ck-hint">Test UPI ID: <b>test@upi</b></p><% } %>
           <p class="ap-mute">You will approve the request in your UPI app (GPay, PhonePe, Paytm...).</p>
         </div>
 
