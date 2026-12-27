@@ -35,6 +35,7 @@ const pricing = require("./utils/pricing.js");
 const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
 const photoUtil = require("./utils/photos.js");
 const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
+const seo = require("./routes/seo.js");
 const { addMoreListings, upgradeListings, giveDemoHost } = require("./init/more-listings.js");
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
@@ -324,6 +325,7 @@ app.use((req, res, next) => {
     res.locals.lang = i18n.langOf(req);
     res.locals.currentPath = req.method === "GET" ? safePath(req.originalUrl.slice(0, 500)) : "/";
     res.locals.t = i18n.translator(res.locals.lang);
+    res.locals.siteUrl = seo.baseUrl(req);
     // Admin ki nayi warning (jo user ne abhi "I understand" nahi kiya)
     const ws = (req.user && req.user.warnings) || [];
     const lastW = ws.length ? ws[ws.length - 1] : null;
@@ -890,7 +892,7 @@ app.get('/', wrapAsync(async (req, res) => {
         ])),
         cached("homeTotal", 60000, () => Listing.countDocuments(VISIBLE))
     ]);
-    res.render('home.ejs', { latest, places, totalListings: total, wishIds: wishIdsOf(req) });
+    res.render('home.ejs', { share: { path: "/" }, latest, places, totalListings: total, wishIds: wishIdsOf(req) });
 }));
 
 
@@ -938,6 +940,7 @@ app.get("/listings", wrapAsync(async (req, res) => {
 
     res.render('listings/index.ejs', {
         pageTitle: "Explore stays",
+        share: seo.searchShare({ category, label: (CATEGORIES.find(c => c.key === category) || {}).label, page, filtered: !!(q || guests || min !== null || max !== null || s.bbox || sort !== "new" || req.query.view === "map") || !total }),
         catCounts,
         catAll,
         listings,
@@ -1026,6 +1029,7 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
 
     res.render('listings/show.ejs', {
         pageTitle: listing.title,
+        share: unapproved ? null : seo.listingShare(listing),
         listing,
         pageReviews: reviews,
         reviewStats: { count, avg: count ? sum / count : 0, dist },
@@ -1321,7 +1325,11 @@ app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, 
 app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
 
 // Footer pages (Help, Safety, Contact, Privacy, Terms ...)
-app.use(require("./routes/pages.js"));
+const pageRoutes = require("./routes/pages.js");
+app.use(pageRoutes);
+
+// robots.txt and sitemap.xml for search engines
+app.use(seo.seoRoutes({ Listing, VISIBLE, wrapAsync, cached, pages: pageRoutes.slugs, CATEGORY_KEYS }));
 
 app.use((req, res, next) => {
     next(new Expresserror('Page Not Found', 404));

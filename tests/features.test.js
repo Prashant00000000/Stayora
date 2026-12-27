@@ -1804,3 +1804,56 @@ describe("security hardening before real payments", () => {
     assert.equal(ttl.expireAfterSeconds, 0, "old counts are deleted by MongoDB");
   });
 });
+
+describe("Link previews, sitemap and robots.txt", () => {
+  const seo = require("../routes/seo.js"), { shareImage } = require("../utils/photos.js");
+  const page = async (p) => (await client().get(p)).text();
+  const tag = (html, re) => (html.match(re) || [])[1];
+
+  it("a listing shows its own title, words and photo, safely escaped; private pages never show their address", async () => {
+    const l = await Listing.create({ title: 'Lake "House" <b>', description: "Quiet wooden house right by the water.", price: 900, location: "Bhimtal", country: "India", category: "lake", guests: 4, bedrooms: 2, images: [{ url: "https://images.unsplash.com/photo-1", category: "exterior" }] });
+    try {
+      const html = await page("/listings/" + l._id);
+      assert.match(tag(html, /<link rel="canonical" href="([^"]+)"/), new RegExp("/listings/" + l._id + "$"));
+      assert.match(html, /og:title" content="Lake &#34;House&#34; &lt;b&gt; · Bhimtal, India"/);
+      assert.match(tag(html, /og:description" content="([^"]+)"/), /sleeps 4, 2 bedrooms\)\. Quiet wooden house/);
+      assert.match(tag(html, /og:image" content="([^"]+)"/), /images\.unsplash\.com\/photo-1\?.*h=630/);
+      assert.doesNotMatch(html, /name="robots"/);
+      await Listing.updateOne({ _id: l._id }, { hidden: true });
+      assert.match(await page("/listings/" + l._id), /name="robots" content="noindex"/, "a hidden listing is not for search engines");
+    } finally { await Listing.deleteOne({ _id: l._id }); }
+    const reset = await page("/reset/secret-token-123"), head = reset.slice(0, reset.indexOf("</head>"));
+    assert.match(head, /name="robots" content="noindex"/);
+    assert.doesNotMatch(tag(head, /og:url" content="([^"]+)"/), /secret-token/);
+    assert.doesNotMatch(head, /rel="canonical"/);
+    assert.match(await page("/listings?q=goa"), /name="robots" content="noindex"/, "search results are not listed");
+  });
+
+  it("the sitemap has public listings and pages only, and robots.txt points to it", async () => {
+    const base = { description: "A place for the sitemap test.", price: 900, location: "Bhimtal", country: "India", category: "lake" };
+    const [ok, waiting, hidden] = await Listing.create([{ ...base, title: "Open one" }, { ...base, title: "Waiting one", approval: "pending" }, { ...base, title: "Hidden one", hidden: true }]);
+    require("../utils/cache.js").clearCache();
+    try {
+      const r = await client().get("/sitemap.xml"), text = await r.text();
+      assert.equal(r.status, 200);
+      assert.match(text, /^<\?xml/);
+      assert.ok(text.includes("/listings/" + ok._id + "</loc><lastmod>"));
+      assert.ok(!text.includes(String(waiting._id)) && !text.includes(String(hidden._id)));
+      for (const p of ["/listings</loc>", "/listings?category=lake</loc>", "/about</loc>", "/refund-policy</loc>"]) assert.ok(text.includes(p), p);
+      assert.ok(!/admin|login|bookings/.test(text));
+    } finally { await Listing.deleteMany({ _id: { $in: [ok._id, waiting._id, hidden._id] } }); require("../utils/cache.js").clearCache(); }
+    const robots = await page("/robots.txt");
+    assert.match(robots, /Sitemap: http.+\/sitemap\.xml/);
+    assert.match(robots, /Disallow: \/admin/);
+    process.env.VERCEL_ENV = "preview";
+    try { assert.equal(await page("/robots.txt"), "User-agent: *\nDisallow: /\n"); } finally { delete process.env.VERCEL_ENV; }
+  });
+
+  it("photo sizes for previews, and addresses without filters", () => {
+    assert.equal(shareImage("https://res.cloudinary.com/x/image/upload/v1/a.png"), "https://res.cloudinary.com/x/image/upload/c_fill,w_1200,h_630,f_jpg,q_auto/v1/a.png");
+    assert.equal(shareImage("/uploads/a.jpg"), "/uploads/a.jpg");
+    assert.equal(shareImage("javascript:alert(1)"), "");
+    assert.equal(seo.searchShare({ category: "beach", label: "Beach", page: 2, filtered: false }).path, "/listings?category=beach&page=2");
+    assert.ok(seo.short("word ".repeat(100)).length <= 190);
+  });
+});

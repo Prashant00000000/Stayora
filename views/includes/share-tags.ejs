@@ -1,0 +1,24 @@
+<%# Title, description, link preview (WhatsApp, LinkedIn, X ...) and canonical address of a page.
+    A public page passes `share` (routes/seo.js). Every other page (account, booking, admin, errors) shows the
+    general Stayora card, never its own address or title, and asks search engines not to list it. %>
+<%
+  const s = (typeof share !== 'undefined' && share) ? share : null;
+  const base = (typeof siteUrl !== 'undefined' && siteUrl) || '';
+  const tagline = 'Find your place, make memories';
+  const about = (s && s.description) || 'Homes, villas and quiet corners to stay, with honest reviews. Find a place, book it, or share your own.';
+  const own = !!(s && s.image);
+  const image = own ? (s.image.startsWith('/') ? base + s.image : s.image) : base + asset('/share.jpg');
+%>
+<title><%= (typeof pageTitle !== 'undefined' && pageTitle) ? pageTitle + ' | Stayora' : 'Stayora | ' + tagline %></title>
+    <meta name="description" content="<%= about %>">
+    <% if (s && !s.noindex) { %><link rel="canonical" href="<%= base + s.path %>"><% } else { %><meta name="robots" content="noindex"><% } %>
+    <meta property="og:site_name" content="Stayora">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="<%= base + (s ? s.path : '/') %>">
+    <meta property="og:title" content="<%= (s && s.title) || 'Stayora: ' + tagline.toLowerCase() %>">
+    <meta property="og:description" content="<%= about %>">
+    <meta property="og:image" content="<%= image %>">
+    <% if (!own) { %><meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <% } %><meta property="og:image:alt" content="<%= own ? s.imageAlt : 'Stayora: a street of small houses at night with the lights on' %>">
+    <meta name="twitter:card" content="summary_large_image">

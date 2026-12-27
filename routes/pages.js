@@ -384,7 +384,7 @@ const contactSchema = Joi.object({
 }).options({ stripUnknown: true });
 
 const renderPage = (res, slug, extra = {}) =>
-  res.status(extra.status || 200).render("pages/page", Object.assign({ page: PAGES[slug], slug, TOPICS, form: null, formErrors: null }, extra));
+  res.status(extra.status || 200).render("pages/page", Object.assign({ pageTitle: PAGES[slug].eyebrow === "Legal" || slug === "contact" ? PAGES[slug].title : PAGES[slug].eyebrow, share: { path: "/" + slug, title: `${PAGES[slug].title.replace(/\.$/, "")} · Stayora`, description: PAGES[slug].sub }, page: PAGES[slug], slug, TOPICS, form: null, formErrors: null }, extra));
 
 Object.keys(PAGES).forEach((slug) => {
   router.get("/" + slug, (req, res) => renderPage(res, slug));
@@ -407,4 +407,4 @@ router.post("/contact", contactLimiter, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { slugs: Object.keys(PAGES) });
