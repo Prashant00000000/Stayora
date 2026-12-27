@@ -24,19 +24,16 @@
         action.addEventListener("change", paint); window.addEventListener("pageshow", paint); paint();
         bulk.addEventListener("submit", function (e) {
             var all = bulk.querySelector("[name=scope]").value === "all", ticked = bulk.querySelectorAll("input[name=ids]:checked").length, v = action.value;
-            if (!all && !ticked) { e.preventDefault(); window.alert("Tick at least one request first."); return; }
+            if (!all && !ticked) { e.preventDefault(); window.stayoraTell("Tick at least one request first."); return; }
             var n = all ? bulk.querySelector("[name=scope] option[value=all]").textContent.trim() : ticked + (ticked === 1 ? " ticked request" : " ticked requests");
             var ask = v === "delete" ? "Delete " + n + " forever? This can't be undone." : v === "close" ? "Close " + n + " without a reply?" : "Send to " + n + "?";
-            if (!window.confirm(ask)) e.preventDefault();
+            window.stayoraAskForm(e, ask);
         });
     }
 })();
 
-// Confirm before important actions, and show that a form is sending (no double submit)
+// Show that a form is sending, no double submit ("are you sure?" is in ask.js)
 (function () {
-    document.querySelectorAll("button[data-confirm]").forEach(function (b) {
-        b.addEventListener("click", function (e) { if (!window.confirm(b.getAttribute("data-confirm"))) e.preventDefault(); });
-    });
     document.querySelectorAll("form[data-busy]").forEach(function (f) {
         f.addEventListener("submit", function () {
             var b = f.querySelector("button[type=submit]");

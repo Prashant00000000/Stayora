@@ -121,3 +121,37 @@ test("phone: price and Select dates stay in reach until the booking box is on sc
     await expect(page.locator("#bwDates")).toBeInViewport();
     expect(errors).toEqual([]);
 });
+
+test("are-you-sure box: in the middle of the screen, Go back and Esc change nothing, yes does it", async ({ page }) => {
+    await offline(page);
+    const errors = watchErrors(page);
+    let native = 0;
+    page.on("dialog", (d) => { native++; d.dismiss(); });
+    await signUp(page, "askuser" + Date.now().toString(36), "Blue-Train-7pm!");
+    await page.goto("/support/new");
+    await page.selectOption("[name=category]", "other");
+    await page.fill("[name=subject]", "Wrong photo");
+    await page.fill(".sp-form [name=body]", "Please have a look at this.");
+    await Promise.all([page.waitForURL(/support\/[a-f0-9]{24}/), page.getByRole("button", { name: "Send to support" }).click()]);
+    await page.goto("/support");
+    const cancel = page.getByRole("button", { name: /^Cancel SR-/ }), box = page.getByRole("alertdialog");
+    await cancel.click();
+    await expect(box).toBeVisible();
+    const [b, v] = [await box.boundingBox(), page.viewportSize()];
+    if (!b || !v) throw new Error("No box on the screen");
+    expect(Math.abs(b.y + b.height / 2 - v.height / 2)).toBeLessThan(12);
+    expect(Math.abs(b.x + b.width / 2 - v.width / 2)).toBeLessThan(12);
+    await expect(box.getByRole("button", { name: "Go back" })).toBeFocused();
+    await box.getByRole("button", { name: "Go back" }).click();
+    await expect(box).toHaveCount(0);
+    await cancel.click();
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+    await expect(cancel).toBeVisible();
+    await cancel.click();
+    await Promise.all([page.waitForNavigation(), box.getByRole("button", { name: "Yes, cancel it" }).click()]);
+    await page.goto("/support");
+    await expect(cancel).toHaveCount(0);
+    expect(native).toBe(0);
+    expect(errors).toEqual([]);
+});

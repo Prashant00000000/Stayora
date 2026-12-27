@@ -607,6 +607,14 @@ body :is(.ap, .lf, .sy-dialog, .bw-guests, .pg-field) select { background-image:
   .tr-tabs { width: auto; } .tr-tabs button { flex: 1 1 auto; padding: 0 11px; } .tr-tabs em { min-width: 22px; height: 22px; margin-left: 4px; }
   .ap-card, .lf-card { padding: 20px; border-radius: 22px; } .ap h3 { font-size: 1.2rem; } .lf-actions .sx-btn { flex: 1; } .lf-actions #lfSubmit { min-width: 0; } .sy-dialog { padding: 26px 22px; } }
 
+/* "Are you sure?" in the middle of the screen (ask.js) */
+html[data-theme="dark"] .ask { border: 1px solid var(--line-strong); }
+.ask { --tone: var(--brand-ink); --tint: var(--brand-tint); width: min(430px, calc(100% - 32px)); max-width: none; margin: auto; padding: 34px 30px 28px; text-align: center; overflow-wrap: anywhere; } .ask-red { --tone: var(--danger); --tint: var(--danger-tint); }
+.ask-ic { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 20px; border-radius: 50%; background: var(--tint); color: var(--tone); font-size: 1.6rem; box-shadow: 0 0 0 9px color-mix(in srgb, var(--tint) 45%, transparent); }
+.ask h4 { margin: 0; font-size: 1.5rem; } .ask p { margin: 10px 0 0; line-height: 1.55; white-space: pre-line; }
+.ask-row { display: flex; gap: 12px; margin-top: 26px; } .ask-row .sx-btn { flex: 1 1 0; min-width: 0; min-height: 52px; justify-content: center; margin: 0; border-radius: 16px; } .ask-red .ask-yes { background: #c0152f; box-shadow: 0 12px 24px -12px rgba(192, 21, 47, .9); }
+@media (max-width: 640px) { .ask { padding: 28px 20px 20px; border-radius: 26px; } }
+
 /* ---------- support requests: finish, cancel, remove ---------- */
 .sp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .sp-actions form, .sp-again, .sp-item form, .sp-or form, .sp-hrow form { margin: 0; } .cb-queue + .sp-actions, .sp-again { margin: 14px 0 20px; }
 .sx-btn-ghost.sp-danger, .sp-x.sp-danger { color: var(--danger) !important; } .sx-btn-ghost.sp-danger:hover { border-color: var(--danger); background: var(--danger-tint); }
@@ -649,14 +657,16 @@ html.is-dusk::view-transition-old(root), html.is-dusk::view-transition-new(root)
   /* the house at the top of a page comes up from the road */
   .sx-pagehead > .ho, .ix-street > .ho, .sa-card > .ho { transform-origin: 50% 100%; animation: ho-up .6s var(--ease) backwards; }
   .ix-street > .ho:nth-child(2) { animation-delay: .07s; } .ix-street > .ho:nth-child(3) { animation-delay: .14s; } .ix-street > .ho:nth-child(4) { animation-delay: .21s; }
-  .bd-success::before { animation: confetti 1.1s var(--ease) backwards; } .sy-dialog[open] { animation: ho-up .3s var(--ease); }
+  .bd-success::before { animation: confetti 1.1s var(--ease) backwards; } .sy-dialog[open] { animation: ho-up .3s var(--ease); } .sy-dialog[open]::backdrop { animation: ho-fade .25s ease; } .ask[open] { animation: ask-in .28s var(--ease); }
 }
 @keyframes ho-up { from { opacity: 0; transform: translateY(12px) scaleY(.8); } }
 @keyframes confetti { from { opacity: 0; transform: translateY(-46px); } }
+@keyframes ask-in { from { opacity: 0; transform: translateY(10px) scale(.94); } }
 @keyframes ho-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   /* less motion asked for: the houses and the confetti only fade in, one after the other */
   .sx-pagehead > .ho, .ix-street > .ho, .sa-card > .ho, .bd-success::before { animation: ho-fade .8s ease backwards !important; }
+  .ask[open], .ask[open]::backdrop { animation: ho-fade .2s ease !important; }
   .ix-street > .ho:nth-child(2) { animation-delay: .12s !important; } .ix-street > .ho:nth-child(3) { animation-delay: .24s !important; } .ix-street > .ho:nth-child(4) { animation-delay: .36s !important; }
   .bw-reach[hidden] { transform: none; opacity: 0; }
   .bd-success .ho .gl { animation-duration: .7s !important; animation-delay: calc(.35s + var(--i, 0) * .28s) !important; }

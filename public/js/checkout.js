@@ -14,7 +14,7 @@
       t.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
       fill.style.width = Math.min(100, left / total * 100) + "%";
       hold.classList.toggle("low", left < 3 * 60 * 1000);
-      if (left <= 0) { clearInterval(iv); alert("Your hold on these dates has expired. Please choose your dates again."); location.href = hold.dataset.back; }
+      if (left <= 0) { clearInterval(iv); window.stayoraTell("Your hold on these dates has expired. Please choose your dates again.").then(function () { location.href = hold.dataset.back; }); }
     };
     var iv = setInterval(tick, 1000); tick();
   }
