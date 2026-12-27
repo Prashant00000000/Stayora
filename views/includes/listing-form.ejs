@@ -11,10 +11,10 @@
   const _batch = (typeof MAX_UPLOAD !== 'undefined') ? MAX_UPLOAD : 5;
 %>
 <div class="lf">
-  <div class="sx-pagehead">
+  <div class="sx-pagehead" data-tone="villa"><div>
     <h1><%= _edit ? 'Edit your listing' : 'List your property' %></h1>
     <p><%= _edit ? 'Update the details, add photos or remove old ones.' : 'Tell guests about your place. You can edit everything later.' %></p>
-  </div>
+  </div><%- include('house', { key: 'villa' }) %></div>
 
   <form id="lfForm" method="POST" action="<%= action %>" enctype="multipart/form-data" data-max="<%= _max %>" data-batch="<%= _batch %>" data-existing="<%= _imgs.length %>">
 
@@ -109,7 +109,7 @@
           <% const _cat = v('category', ''); %>
           <label class="lf-pill"><input type="radio" name="listing[category]" value="" <%= !_cat ? 'checked' : '' %>><span>Not sure</span></label>
           <% CATEGORIES.forEach(c => { %>
-            <label class="lf-pill"><input type="radio" name="listing[category]" value="<%= c.key %>" <%= _cat === c.key ? 'checked' : '' %>><span><i class="fa-solid <%= c.icon %>"></i> <%= c.label %></span></label>
+            <label class="lf-pill" data-tone="<%= c.key %>"><input type="radio" name="listing[category]" value="<%= c.key %>" <%= _cat === c.key ? 'checked' : '' %>><span><i class="fa-solid <%= c.icon %>"></i> <%= c.label %></span></label>
           <% }) %>
         </div>
       </div>

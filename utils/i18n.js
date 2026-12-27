@@ -67,6 +67,31 @@ const HI = {
     "Have a place to share?": "शेयर करने के लिए जगह है?",
     "List your property for free and welcome guests from everywhere.": "अपनी प्रॉपर्टी मुफ़्त में लिस्ट करें और हर जगह से मेहमानों का स्वागत करें।",
     "Start hosting": "होस्टिंग शुरू करें",
+    "Still awake? The lights are on.": "अब तक जाग रहे हैं? बत्तियाँ जल रही हैं।",
+    "Good morning. The windows are open.": "सुप्रभात। खिड़कियाँ खुली हैं।",
+    "Good afternoon. The door is open.": "नमस्ते। दरवाज़ा खुला है।",
+    "Good evening. The lights are on.": "शुभ संध्या। बत्तियाँ जल चुकी हैं।",
+    "Walk down our street": "हमारी गली में घूमिए",
+    "Every house is a different kind of stay. Pick one and step in.": "हर घर एक अलग तरह का स्टे है। एक चुनिए और अंदर आइए।",
+    "See it at night": "रात में देखिए",
+    "See it by day": "दिन में देखिए",
+    "Pause photos": "फ़ोटो रोकें",
+    "Play photos": "फ़ोटो चलाएँ",
+
+    // Kinds of stays (utils/constants.js) and the line under each of them on the search page
+    "Beach": "बीच", "Mountains": "पहाड़", "City": "शहर", "Countryside": "गाँव", "Villas": "विला", "Lakeside": "झील किनारे", "Camping": "कैंपिंग", "Farm stays": "फ़ार्म स्टे", "Luxury": "लग्ज़री", "Budget": "बजट",
+    "Stays matching “{q}”": "“{q}” से मिलते स्टे",
+    "A house for every kind of trip.": "हर तरह के सफ़र के लिए एक घर।",
+    "Sand at the door and the sound of waves.": "दरवाज़े पर रेत और लहरों की आवाज़।",
+    "Cold air, warm rooms and a long view.": "ठंडी हवा, गर्म कमरे और दूर तक नज़ारा।",
+    "Close the door and the city is right there.": "दरवाज़ा बंद कीजिए और शहर सामने।",
+    "Slow mornings and quiet roads.": "धीमी सुबहें और शांत रास्ते।",
+    "Room for everyone you want to bring.": "जिसे साथ लाना चाहें, सबके लिए जगह।",
+    "Still water just outside the window.": "खिड़की के ठीक बाहर शांत पानी।",
+    "A fire, a tent and a sky full of stars.": "आग, तंबू और तारों भरा आसमान।",
+    "Open fields, fresh air and early birds.": "खुले खेत, ताज़ी हवा और सुबह के पंछी।",
+    "For the trip you will talk about for years.": "उस सफ़र के लिए जिसकी बातें बरसों होंगी।",
+    "Spend less on the room, more on the trip.": "कमरे पर कम, सफ़र पर ज़्यादा खर्च।",
 
     // Search page
     "All": "सभी",
@@ -97,6 +122,8 @@ const HI = {
     "New": "नया",
     "guest": "मेहमान",
     "guests": "मेहमान",
+    "bedroom": "बेडरूम",
+    "bedrooms": "बेडरूम",
 
     // Listing page + booking box
     "About this place": "इस जगह के बारे में",

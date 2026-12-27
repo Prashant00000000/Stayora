@@ -5,10 +5,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#ff385c">
+    <meta name="theme-color" content="#d6e0ff">
     <!-- Dark mode: page dikhne se PEHLE lagao (warna ek pal safed chamakta hai). Sirf user ki apni choice. -->
     <script nonce="<%= cspNonce %>">try { if (localStorage.getItem("theme") === "dark") { document.documentElement.setAttribute("data-theme", "dark"); document.documentElement.setAttribute("data-bs-theme", "dark"); } } catch (e) {}
     (function () {
+      // html.js = scripts run, html.is-stuck = the page is scrolled (the header on the home page lies on the photo until then, look.css)
+      var r = document.documentElement, stuck = function () { r.classList.toggle("is-stuck", window.pageYOffset > 12); };
+      r.classList.add("js"); window.addEventListener("scroll", stuck, { passive: true }); window.addEventListener("pageshow", stuck);
       // Broken photos: <img data-img-fallback="hide|invisible|remove|class:NAME">. Runs before the page body, so no error is missed
       // (the strict CSP blocks inline event-handler attributes).
       document.addEventListener("error", function (e) {
@@ -19,6 +22,8 @@
         else if (how === "remove") el.remove();
         else if (how.indexOf("class:") === 0) el.classList.add(how.slice(6));
       }, true);
+      // A page or day/night fade (look.css) that is cut short, because the visitor already clicked on, is not an error
+      window.addEventListener("unhandledrejection", function (e) { if (e.reason && /transition/i.test(e.reason.message || "")) e.preventDefault(); });
       // JavaScript errors on our pages go to Admin > Operations (at most 5 per page view, no personal data sent).
       var sent = 0;
       window.addEventListener("error", function (e) {
@@ -47,6 +52,9 @@
     <link rel="preload" href="/vendor/fontawesome-6.4.2/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/vendor/fontawesome-6.4.2/css/all.min.css">
 
+    <!-- Heading font (public/vendor/anek-1.003): asked for early, so headings appear in it straight away -->
+    <link rel="preload" href="/vendor/anek-1.003/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+
     <!-- Design tokens (light + dark colors, type, radius, shadows): every stylesheet below uses them -->
     <link rel="stylesheet" href="<%= asset('/css/tokens.css') %>">
 
@@ -57,6 +65,8 @@
     <link rel="stylesheet" href="<%= asset('/css/features.css') %>">
     <!-- Shared components of the redesign (header, search, categories, cards, footer, auth): uses tokens.css -->
     <link rel="stylesheet" href="<%= asset('/css/ui.css') %>">
+    <!-- The look of the whole site: home page, buttons, cards, footer and the finishing touches on every page. Loaded last. -->
+    <link rel="stylesheet" href="<%= asset('/css/look.css') %>">
 
 </head>
 

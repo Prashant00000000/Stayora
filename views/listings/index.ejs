@@ -33,8 +33,23 @@
   const _view = (typeof view !== 'undefined' && view === 'map') ? 'map' : 'list';
   const pageNums = [];
   for (let i = 1; i <= _pages; i++) { if (i === 1 || i === _pages || Math.abs(i - _page) <= 1) pageNums.push(i); }
+
+  // Top of the page: what is shown, one line about this kind of stay, and its house (all kinds: a few of them)
+  const _catNow = CATEGORIES.find(c => c.key === f.category);
+  const _tone = _catNow ? _catNow.key : 'all';
+  const _mood = { all: 'A house for every kind of trip.', beach: 'Sand at the door and the sound of waves.', mountain: 'Cold air, warm rooms and a long view.', city: 'Close the door and the city is right there.',
+    countryside: 'Slow mornings and quiet roads.', villa: 'Room for everyone you want to bring.', lake: 'Still water just outside the window.', camping: 'A fire, a tent and a sky full of stars.',
+    farm: 'Open fields, fresh air and early birds.', luxury: 'For the trip you will talk about for years.', budget: 'Spend less on the room, more on the trip.' };
 %>
 <div class="ix">
+
+  <header class="ix-head" data-tone="<%= _tone %>">
+    <div>
+      <h1><%= f.q ? t('Stays matching “{q}”', { q: f.q }) : _catNow ? t(_catNow.label) : t('All stays') %></h1>
+      <p><%= t(_mood[_tone]) %></p>
+    </div>
+    <div class="ix-street" aria-hidden="true"><% (_catNow ? [_tone] : ['beach', 'mountain', 'villa', 'lake']).forEach(k => { %><%- include('../includes/house', { key: k }) %><% }) %></div>
+  </header>
 
   <div class="cat-wrap">
     <div class="cat-scroll" data-cat-scroll>
@@ -46,7 +61,7 @@
         </a>
         <% CATEGORIES.forEach(c => { const n = (typeof catCounts !== 'undefined' && catCounts[c.key]) || 0; %>
           <a href="<%= qs({ category: c.key }) %>" data-cat="<%= c.key %>" class="<%= f.category === c.key ? 'on' : '' %> <%= n ? '' : 'cat-zero' %>" <%- f.category === c.key ? 'aria-current="page"' : '' %> title="<%= n ? n + ' stay' + (n > 1 ? 's' : '') : 'No stays yet' %>">
-            <span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span>
+            <span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= t(c.label) %></span>
             <em class="cat-n"><%= n %></em>
           </a>
         <% }) %>

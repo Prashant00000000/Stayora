@@ -2,10 +2,10 @@
 <% const active = !['resolved', 'closed'].includes(tk.status); %>
 <div class="ap">
   <p><a href="/admin/support" class="sx-back"><i class="fa-solid fa-arrow-left"></i> Support requests</a></p>
-  <div class="sx-pagehead">
+  <div class="sx-pagehead" data-tone="city"><div>
     <h1><%= tk.subject %></h1>
     <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %> · <span class="chip <%= tk.priority === 'urgent' ? 'bad' : tk.priority === 'high' ? 'warn' : 'done' %>"><%= PRIORITIES[tk.priority] || 'Normal' %></span> · <span class="chip <%= TONE[tk.status] || 'warn' %>"><%= STATUSES[tk.status] %></span> · opened <%= fmtDateTime(tk.createdAt) %><% if (tk.assignedName) { %> · handled by <b><%= tk.assignedName %></b><% } %><% if (tk.reopenCount) { %> · reopened <%= tk.reopenCount %>×<% } %></p>
-  </div>
+  </div><%- include('../includes/house', { key: 'city' }) %></div>
   <div class="bd-grid">
     <div>
       <section class="ap-card">

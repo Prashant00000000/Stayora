@@ -1,6 +1,6 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead"><h1>Messages</h1><p>Your conversations with hosts and guests, one per booking.</p></div>
+  <div class="sx-pagehead" data-tone="countryside"><div><h1>Messages</h1><p>Your conversations with hosts and guests, one per booking.</p></div><%- include('../includes/house', { key: 'countryside' }) %></div>
   <% if (!rows.length) { %>
     <div class="sx-empty"><i class="fa-regular fa-comments"></i><strong>No messages yet</strong><span>Open a booking to message your host or guest.</span><a class="sx-btn" href="/trips">My trips</a></div>
   <% } %>
@@ -9,7 +9,7 @@
       <a class="ib-row<%= r.unread ? ' unread' : '' %>" href="/bookings/<%= r.b._id %>#chat">
         <% if (snap.image) { %><img src="<%= snap.image %>" alt="" loading="lazy" data-img-fallback="invisible"><% } else { %><span class="ib-ph"><i class="fa-solid fa-house"></i></span><% } %>
         <span class="ib-main">
-          <b><%= r.withName %> <small>· <%= r.asGuest ? 'host' : 'guest' %> · <%= snap.title %></small></b>
+          <b><%= r.withName %></b><small><%= r.asGuest ? 'Host' : 'Guest' %> · <%= snap.title %></small>
           <span class="ib-last"><%= r.mine ? 'You: ' : '' %><%= String(r.last.body).slice(0, 140) %></span>
         </span>
         <span class="ib-meta"><small><%= fmtDateTime(r.last.createdAt) %></small><% if (r.unread) { %><span class="sn-badge"><%= r.unread %></span><% } %></span>

@@ -72,6 +72,10 @@
   <% } %>
 </div>
 <% if (_bookable) { %>
+<div class="bw-reach" id="bwReach" hidden>
+  <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small><%= t('/ night') %></small></p>
+  <a class="sy-btn sy-btn-primary" href="#booking"><%= t('Select dates') %></a>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
 <script src="<%= asset('/js/booking.js') %>" defer></script>
 <% } %>

@@ -2,7 +2,7 @@
 <div class="ap">
   <a class="ap-back" href="/profile#twofa"><i class="fa-solid fa-chevron-left"></i> Profile</a>
   <% if (backup) { %>
-    <div class="sx-pagehead"><h1>2-step verification is on</h1><p>From now on, you need a code from your app when you log in.</p></div>
+    <div class="sx-pagehead" data-tone="luxury"><div><h1>2-step verification is on</h1><p>From now on, you need a code from your app when you log in.</p></div><%- include('../includes/house', { key: 'luxury' }) %></div>
     <section class="ap-card tf-backup">
       <h3><i class="fa-solid fa-key"></i> Save your backup codes</h3>
       <p>If you lose your phone, each of these codes lets you log in once. <b>We show them only now.</b> Write them down or save them somewhere safe.</p>
@@ -19,7 +19,7 @@
       });
     </script>
   <% } else { %>
-    <div class="sx-pagehead"><h1>Turn on 2-step verification</h1><p>Use an authenticator app such as Google Authenticator, Microsoft Authenticator or Authy.</p></div>
+    <div class="sx-pagehead" data-tone="luxury"><div><h1>Turn on 2-step verification</h1><p>Use an authenticator app such as Google Authenticator, Microsoft Authenticator or Authy.</p></div><%- include('../includes/house', { key: 'luxury' }) %></div>
     <section class="ap-card tf-setup">
       <ol class="tf-steps">
         <li><b>Scan this QR code</b> with your authenticator app.

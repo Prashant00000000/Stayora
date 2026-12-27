@@ -5,10 +5,10 @@
   const _total = (typeof total !== 'undefined') ? Number(total) || 0 : _list.length;
 %>
 <div class="ix">
-  <div class="sx-pagehead">
+  <div class="sx-pagehead" data-tone="beach"><div>
     <h1>Your wishlist</h1>
     <p><%= _total %> saved stay<%= _total === 1 ? '' : 's' %></p>
-  </div>
+  </div><%- include('../includes/house', { key: 'beach' }) %></div>
   <% if (_list.length) { %>
     <div class="lc-grid">
       <% _list.forEach((l, _n) => { %><%- include('../includes/listing-card', { l, wished: true, nextPath: '/wishlist', eager: _n === 0 }) %><% }) %>

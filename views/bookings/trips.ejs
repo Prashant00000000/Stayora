@@ -8,7 +8,7 @@
   const first = groups.upcoming.length ? 'upcoming' : (groups.past.length ? 'past' : (groups.cancelled.length ? 'cancelled' : 'upcoming'));
 %>
 <div class="ap">
-  <div class="sx-pagehead"><h1><%= t('Your trips') %></h1><p><%= t('All your bookings in one place.') %></p></div>
+  <div class="sx-pagehead" data-tone="mountain"><div><h1><%= t('Your trips') %></h1><p><%= t('All your bookings in one place.') %></p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
 
   <div class="tr-tabs" role="tablist" id="trTabs">
     <% tabs.forEach(tb => { %><button type="button" role="tab" data-t="<%= tb.key %>" class="<%= tb.key === first ? 'on' : '' %>"><%= tb.label %> <em><%= tb.list.length %></em></button><% }) %>

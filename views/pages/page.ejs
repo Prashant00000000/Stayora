@@ -10,14 +10,22 @@
   const tocItems = p.toc ? blocks.map((b, i) => ({ b, i })).filter(x => x.b.type === 'section' && x.b.h) : [];
   const more = [['/help','Help Center','fa-circle-question'],['/safety','Safety','fa-shield-halved'],['/hosting','Hosting','fa-house-chimney'],['/about','About','fa-heart'],['/contact','Contact','fa-envelope']].filter(m => m[0] !== '/' + _slug);
 %>
+<%
+  // Every page has its own houses on the street (the first one gives the sky its color)
+  const HOUSES = { help: ['camping'], safety: ['lake'], contact: ['countryside'], hosting: ['villa', 'farm', 'budget'], community: ['countryside', 'beach', 'farm', 'city'],
+    about: ['beach', 'mountain', 'villa', 'lake'], careers: ['city'], news: ['budget'], privacy: ['mountain'], terms: ['luxury'], 'refund-policy': ['farm'] };
+  const houses = HOUSES[_slug] || ['mountain'];
+%>
 <div class="pg">
 
-  <header class="pg-hero">
-    <% if (p.icon) { %><span class="pg-icon" aria-hidden="true"><i class="fa-solid <%= p.icon %>"></i></span><% } %>
-    <% if (p.eyebrow) { %><div class="pg-eyebrow"><%= p.eyebrow %></div><% } %>
-    <h1><%= p.title %></h1>
-    <% if (p.sub) { %><p class="pg-sub"><%= p.sub %></p><% } %>
-    <% if (p.updated) { %><p class="pg-updated">Last updated: <%= p.updated %></p><% } %>
+  <header class="pg-hero sx-pagehead" data-tone="<%= houses[0] %>">
+    <div>
+      <% if (p.eyebrow) { %><div class="pg-eyebrow"><%= p.eyebrow %></div><% } %>
+      <h1><%= p.title %></h1>
+      <% if (p.sub) { %><p class="pg-sub"><%= p.sub %></p><% } %>
+      <% if (p.updated) { %><p class="pg-updated">Last updated: <%= p.updated %></p><% } %>
+    </div>
+    <div class="ix-street" aria-hidden="true"><% houses.forEach(k => { %><%- include('../includes/house', { key: k }) %><% }) %></div>
   </header>
 
   <div class="<%= tocItems.length ? 'pg-layout' : '' %>">

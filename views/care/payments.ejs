@@ -7,10 +7,10 @@
   };
 %>
 <div class="ap ap-narrow">
-  <div class="sx-pagehead">
+  <div class="sx-pagehead" data-tone="budget"><div>
     <h1>Your payments</h1>
     <p>Every payment you made or tried on Stayora, with what our payment provider confirmed.</p>
-  </div>
+  </div><%- include('../includes/house', { key: 'budget' }) %></div>
 
   <% if (!items.length) { %>
     <section class="ap-card rf-empty">

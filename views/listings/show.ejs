@@ -11,10 +11,10 @@
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === listing.category) : null;
   const _am = (typeof AMENITIES !== 'undefined' && Array.isArray(listing.amenities)) ? AMENITIES.filter(a => listing.amenities.includes(a.key)) : [];
   const _facts = [];
-  if (listing.guests) _facts.push(listing.guests + (listing.guests > 1 ? ' guests' : ' guest'));
-  if (listing.bedrooms !== undefined && listing.bedrooms !== null) _facts.push(listing.bedrooms + (listing.bedrooms === 1 ? ' bedroom' : ' bedrooms'));
-  if (listing.beds) _facts.push(listing.beds + (listing.beds > 1 ? ' beds' : ' bed'));
-  if (listing.bathrooms) _facts.push(listing.bathrooms + (listing.bathrooms > 1 ? ' bathrooms' : ' bathroom'));
+  if (listing.guests) _facts.push(['fa-user-group', listing.guests + (listing.guests > 1 ? ' guests' : ' guest')]);
+  if (listing.bedrooms !== undefined && listing.bedrooms !== null) _facts.push(['fa-door-open', listing.bedrooms + (listing.bedrooms === 1 ? ' bedroom' : ' bedrooms')]);
+  if (listing.beds) _facts.push(['fa-bed', listing.beds + (listing.beds > 1 ? ' beds' : ' bed')]);
+  if (listing.bathrooms) _facts.push(['fa-bath', listing.bathrooms + (listing.bathrooms > 1 ? ' bathrooms' : ' bathroom')]);
   const price = Number(listing.price) || 0;
   // Server (app.js) ye variables bhejta hai: pageReviews (latest page), reviewStats (saare reviews ka count/avg/bars)
   const _pageReviews = (typeof pageReviews !== 'undefined' && Array.isArray(pageReviews)) ? pageReviews : null;
@@ -49,7 +49,7 @@
 
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="sy-star" viewBox="0 0 24 24"><path d="M12 2.5l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.52l-5.88 3.09 1.12-6.55L2.48 9.42l6.58-.96L12 2.5z"/></symbol></svg>
 
-  <div class="sy-head">
+  <div class="sy-head" data-tone="<%= listing.category || '' %>">
     <div>
       <h1 class="sy-title"><%= listing.title %></h1>
       <div class="sy-meta">
@@ -101,9 +101,9 @@
     <!-- LEFT -->
     <div>
       <% if (_cat || _facts.length) { %>
-        <div class="sx-facts">
+        <div class="sx-facts" data-tone="<%= listing.category || '' %>">
           <% if (_cat) { %><a class="sx-cat" href="/listings?category=<%= _cat.key %>"><i class="fa-solid <%= _cat.icon %>"></i> <%= _cat.label %></a><% } %>
-          <% if (_facts.length) { %><span><%= _facts.join(' \u00B7 ') %></span><% } %>
+          <% if (_facts.length) { %><ul class="sy-facts"><% _facts.forEach(x => { %><li><i class="fa-solid <%= x[0] %>" aria-hidden="true"></i><%= x[1] %></li><% }) %></ul><% } %>
         </div>
       <% } %>
       <h3><%= t('About this place') %></h3>
@@ -264,7 +264,7 @@
     </div>
 
     <!-- RIGHT -->
-    <aside class="sy-card" aria-label="Booking">
+    <aside class="sy-card" id="booking" aria-label="Booking">
       <% const _sold = (typeof sold !== "undefined" && sold) ? sold : { soldOut: false }; const _wanted = (typeof wanted !== "undefined") ? wanted : null; %>
       <% if (_wanted) { %>
         <div class="so-box" role="alert">

@@ -1,7 +1,8 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead ad-head">
+  <div class="sx-pagehead ad-head" data-tone="city">
     <div><h1>Admin roles</h1><p>Each admin sees and does only what their role needs. Only super admins can change roles, and nobody can change their own.</p></div>
+  <%- include('../includes/house', { key: 'city' }) %>
   </div>
 
   <section class="ap-card">

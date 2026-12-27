@@ -1,9 +1,10 @@
 <% layout('layouts/boilerplate') %>
 <script src="<%= asset('/js/helpbot.js') %>" defer></script>
 <div class="ap">
-  <div class="sx-pagehead hd-top">
+  <div class="sx-pagehead hd-top" data-tone="camping">
     <div><h1>Help &amp; support</h1><p>Write to the Stayora team about a booking, payment, refund or anything else. We reply here.</p></div>
     <div class="hd-actions"><a class="sx-btn" href="/support/new"><i class="fa-solid fa-plus"></i> New request</a></div>
+  <%- include('../includes/house', { key: 'camping' }) %>
   </div>
 
   <section class="ap-card hb" id="assistant" aria-labelledby="hbTitle">
@@ -55,7 +56,7 @@
         <a class="ib-row<%= t.unreadUser ? ' unread' : '' %>" href="/support/<%= t._id %>">
           <span class="ib-ph"><i class="fa-regular fa-life-ring"></i></span>
           <span class="ib-main">
-            <b><%= t.subject %> <small>· <%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small></b>
+            <b><%= t.subject %></b><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small>
             <span class="ib-last"><span class="chip <%= TONE[st] || 'warn' %>"><%= STATUSES[st] %></span></span>
           </span>
           <span class="ib-meta"><small><%= fmtDateTime(t.lastMessageAt) %></small><% if (t.unreadUser) { %><span class="sn-badge">new</span><% } %></span>

@@ -1,6 +1,6 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead"><h1><%= t('Saved searches') %></h1><p>We email you once a day when new places match. You can save up to <%= max %> searches.</p></div>
+  <div class="sx-pagehead" data-tone="lake"><div><h1><%= t('Saved searches') %></h1><p>We email you once a day when new places match. You can save up to <%= max %> searches.</p></div><%- include('../includes/house', { key: 'lake' }) %></div>
   <% if (!rows.length) { %>
     <div class="sx-empty"><i class="fa-regular fa-bookmark"></i><strong>No saved searches</strong><span>Search for stays, then press "Save this search".</span><a class="sx-btn" href="/listings">Explore stays</a></div>
   <% } %>

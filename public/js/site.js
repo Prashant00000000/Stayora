@@ -47,10 +47,15 @@
       var r = (cur.closest(".sn-search") || cur).getBoundingClientRect(), w = Math.min(Math.max(r.width, 300), window.innerWidth - 16);   // under the whole search pill
       var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
       box.style.left = (left + window.pageXOffset) + "px";
-      box.style.top = (r.bottom + window.pageYOffset + 8) + "px";
       box.style.width = w + "px";
+      // below the search field; above it when there is not enough room below (big search on the home page, phone keyboards)
+      box.style.maxHeight = "";
+      var vv = window.visualViewport, top = vv ? vv.offsetTop : 0, below = top + (vv ? vv.height : window.innerHeight) - r.bottom - 16, above = r.top - top - 16;
+      var up = box.offsetHeight > below && above > below, room = Math.max(160, up ? above : below);
+      if (box.offsetHeight > room) box.style.maxHeight = room + "px";
+      box.style.top = ((up ? r.top - box.offsetHeight - 8 : r.bottom + 8) + window.pageYOffset) + "px";
     };
-    var show = function () { place(); box.hidden = false; if (cur) { cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-controls", box.id); } };
+    var show = function () { box.hidden = false; place(); if (cur) { cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-controls", box.id); } };
     var hide = function () { box.hidden = true; active = -1; if (cur) { cur.setAttribute("aria-expanded", "false"); cur.removeAttribute("aria-activedescendant"); } };
     var setActive = function (n) {
       var els = box.querySelectorAll(".sg-item");
@@ -326,23 +331,84 @@
     document.querySelectorAll("[data-theme-toggle]").forEach(function (b) {
       var label = dark ? (isHi ? "लाइट मोड" : "Light mode") : (isHi ? "डार्क मोड" : "Dark mode");
       b.setAttribute("aria-pressed", dark ? "true" : "false");
+      if (b.hasAttribute("data-keep-label")) return;   // has its own words (home page: "See it at night")
       if (b.hasAttribute("data-tip")) b.setAttribute("data-tip", label); else b.setAttribute("title", label);
       b.setAttribute("aria-label", label);
       var i = b.querySelector("i"); if (i) i.className = dark ? "fa-regular fa-sun" : "fa-regular fa-moon";
       var s = b.querySelector("[data-theme-label]"); if (s) s.textContent = label;
     });
-    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute("content", dark ? "#121215" : "#ff385c");
+    // On phones the browser's own bar takes the colour of the sky at the top of this page (look.css, --sky-1)
+    var meta = document.querySelector('meta[name="theme-color"]'), head = document.querySelector(".sx-pagehead, .ix-head, .sy-head, .sa-wrap"), sky = dark ? "#0f0c22" : "#ffffff";
+    if (document.querySelector(".hm-hero")) sky = "#130c31";
+    else if (head) { var dot = head.appendChild(document.createElement("i")); dot.style.color = "var(--sky-1)"; sky = getComputedStyle(dot).color || sky; dot.remove(); }
+    if (meta) meta.setAttribute("content", sky);
   };
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("[data-theme-toggle]") : null;
     if (!b) return;
     var dark = root.getAttribute("data-theme") !== "dark";
-    if (dark) { root.setAttribute("data-theme", "dark"); root.setAttribute("data-bs-theme", "dark"); }
-    else { root.removeAttribute("data-theme"); root.removeAttribute("data-bs-theme"); }
+    var turn = function () {
+      if (dark) { root.setAttribute("data-theme", "dark"); root.setAttribute("data-bs-theme", "dark"); }
+      else { root.removeAttribute("data-theme"); root.removeAttribute("data-bs-theme"); }
+      paintTheme();
+    };
+    // Evening falls softly where the browser can fade the whole page; everywhere else it switches at once
+    if (document.startViewTransition && document.visibilityState === "visible") {
+      root.classList.add("is-dusk");
+      var vt = document.startViewTransition(turn), done = function () { root.classList.remove("is-dusk"); };
+      vt.finished.then(done, done);
+    } else turn();
     try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (err) { /* private mode */ }
     paintTheme();
   });
   paintTheme();
+
+  // ---------- Home page: greeting by the visitor's own clock; the big photos take turns (a button stops them) ----------
+  (function () {
+    var hero = document.querySelector("[data-hero]");
+    if (!hero) return;
+    var line = hero.querySelector("[data-hello-lines]"), h = new Date().getHours();
+    if (line) { try { line.textContent = JSON.parse(line.getAttribute("data-hello-lines"))[h < 5 || h > 22 ? 0 : h < 12 ? 1 : h < 17 ? 2 : 3]; } catch (e) { /* the server's greeting stays */ } }
+
+    var shots = hero.querySelectorAll(".hh-shot"), places = hero.querySelectorAll(".hh-place"), dots = hero.querySelectorAll(".hh-dots i"), btn = hero.querySelector("[data-hero-pause]");
+    var saveData = navigator.connection && navigator.connection.saveData, cur = 0, paused = false, seen = true;
+    if (shots.length < 2 || !btn || saveData) return;
+    var show = function (i) {
+      cur = i;
+      shots.forEach(function (s, k) { s.classList.toggle("on", k === i); });
+      places.forEach(function (p, k) { p.hidden = k !== i; });
+      dots.forEach(function (d, k) { d.classList.toggle("on", k === i); });
+    };
+    // A photo is only fetched when its turn comes, and only shown once it is complete
+    var next = function () {
+      if (paused || !seen || document.hidden) return;
+      for (var k = 1; k < shots.length; k++) {
+        var i = (cur + k) % shots.length, im = shots[i].querySelector("img");
+        if (!im) continue;                                      // this photo could not be loaded: the one after it
+        shots[i].querySelectorAll("[data-srcset]").forEach(function (e) { e.srcset = e.getAttribute("data-srcset"); e.removeAttribute("data-srcset"); });
+        if (im.hasAttribute("data-src")) { im.src = im.getAttribute("data-src"); im.removeAttribute("data-src"); }
+        if (im.complete && im.naturalWidth) show(i); else im.addEventListener("load", show.bind(null, i), { once: true });
+        return;
+      }
+    };
+    setInterval(next, 7000);
+    btn.hidden = false;
+    btn.addEventListener("click", function () {
+      paused = !paused;
+      btn.classList.toggle("is-paused", paused);
+      btn.setAttribute("aria-label", btn.getAttribute(paused ? "data-play" : "data-pause"));
+    });
+    if (window.IntersectionObserver) new IntersectionObserver(function (es) { seen = es[es.length - 1].isIntersecting; }).observe(hero);
+  })();
+
+  // ---------- Listing page on phones: price + "Select dates" stay on screen until the booking box is reached ----------
+  var reach = $("bwReach"), bookBox = $("booking");
+  if (reach && bookBox && window.IntersectionObserver) {
+    new IntersectionObserver(function (es) {
+      var e = es[es.length - 1];
+      reach.hidden = e.isIntersecting || e.boundingClientRect.top < 0;
+    }, { rootMargin: "0px 0px -90px" }).observe(bookBox);
+  }
 
   // ---------- Category bars: arrows + edge fades when the row scrolls ----------
   document.querySelectorAll("[data-cat-scroll]").forEach(function (wrap) {

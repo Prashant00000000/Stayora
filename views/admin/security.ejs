@@ -1,8 +1,9 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead ad-head">
+  <div class="sx-pagehead ad-head" data-tone="city">
     <div><h1>Security log</h1><p>Logins, failed attempts, lockouts and account changes from the last 180 days. Passwords, codes and tokens are never saved here.</p></div>
     <a class="sx-btn sx-btn-ghost" href="/admin"><i class="fa-solid fa-arrow-left"></i> Admin dashboard</a>
+  <%- include('../includes/house', { key: 'city' }) %>
   </div>
 
   <div class="hd-stats">
