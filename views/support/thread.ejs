@@ -2,10 +2,10 @@
 <% const closed = tk.status === 'closed', solved = tk.status === 'resolved'; %>
 <div class="ap ap-narrow">
   <p><a href="/support" class="sx-back"><i class="fa-solid fa-arrow-left"></i> All requests</a></p>
-  <div class="sx-pagehead">
+  <div class="sx-pagehead" data-tone="camping"><div>
     <h1><%= tk.subject %></h1>
     <p><%= tk.ref %> · <%= CATEGORIES[tk.category] %><%= tk.bookingCode ? ' · booking ' + tk.bookingCode : '' %> · <span class="chip <%= TONE[tk.status] || 'warn' %>" id="spStatus"><%= STATUSES[tk.status] %></span></p>
-  </div>
+  </div><%- include('../includes/house', { key: 'camping' }) %></div>
   <% if (booking) { %>
     <section class="ap-card sp-ctx">
       <div><b><%= booking.snapshot && booking.snapshot.title %></b><small>Booking <%= booking.code %> · <%= fmtDate(booking.checkIn) %> to <%= fmtDate(booking.checkOut) %> · <%= booking.status === 'pending_payment' ? 'not paid' : booking.status %></small></div>

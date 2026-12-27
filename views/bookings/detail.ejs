@@ -15,17 +15,18 @@
 <div class="ap">
   <a class="ap-back" href="<%= isGuest ? '/trips' : '/host' %>"><i class="fa-solid fa-chevron-left"></i> <%= isGuest ? 'My trips' : 'Host dashboard' %></a>
 
-  <% if (justPaid) { %>
-    <div class="bd-success"><span class="bd-tick"><i class="fa-solid fa-check"></i></span><div><strong>Booking confirmed!</strong><p>Your e-ticket is ready below. We also emailed it to you.</p></div></div>
-  <% } %>
-
-  <div class="bd-head">
+  <div class="sx-pagehead" data-tone="mountain">
     <div>
-      <p class="ap-mute">Booking code</p>
+      <p>Booking code</p>
       <h1 class="bd-code"><%= b.code %></h1>
     </div>
     <span class="chip lg <%= st.cls %>"><%= st.label %></span>
+    <%- include('../includes/house', { key: 'mountain' }) %>
   </div>
+
+  <% if (justPaid) { %>
+    <div class="bd-success is-night"><span class="bd-tick"><i class="fa-solid fa-check"></i></span><div><strong>Booking confirmed!</strong><p>Your e-ticket is ready below. We also emailed it to you.</p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
+  <% } %>
 
   <div class="bd-grid">
     <div class="bd-main">

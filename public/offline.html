@@ -3,17 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#ff385c">
+  <meta name="theme-color" content="#0f0c22">
   <title>You're offline | Stayora</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <style>
-    body { margin:0; min-height:100vh; display:grid; place-items:center; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:#f7f7f7; color:#222; padding:24px; box-sizing:border-box; }
-    .card { max-width:420px; text-align:center; background:#fff; border:1px solid #ebebeb; border-radius:20px; padding:36px 28px; }
-    img { width:72px; height:72px; border-radius:18px; }
-    h1 { font-size:1.4rem; margin:18px 0 8px; }
-    p { color:#6a6a6a; line-height:1.55; margin:0 0 22px; }
-    button { background:#ff385c; color:#fff; border:0; border-radius:12px; padding:12px 24px; font-weight:700; font-size:1rem; cursor:pointer; }
-    @media (prefers-color-scheme: dark) { body { background:#18181b; color:#f4f4f5; } .card { background:#232326; border-color:#333; } p { color:#a1a1aa; } }
+    /* Works on its own: the service worker keeps this file, the street picture and the heading font (public/sw.js, CORE) */
+    @font-face { font-family:"Anek"; font-weight:600 800; font-display:swap; src:url("/vendor/anek-1.003/anek-latin.woff2") format("woff2"); }
+    body { margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:32px 24px 220px; box-sizing:border-box; text-align:center; color:#fff;
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif; line-height:1.6;
+      background:url("/icons/skyline.svg") repeat-x 50% 100% / auto 176px,
+        radial-gradient(circle at 82% 14%, #fdf3d6 0 26px, rgba(253,243,214,.14) 27px 48px, transparent 49px),
+        radial-gradient(1.6px 1.6px at 12% 34px, #fff, transparent), radial-gradient(1.2px 1.2px at 31% 18px, #fff, transparent), radial-gradient(1.6px 1.6px at 46% 50px, #ffe9c2, transparent), radial-gradient(1.2px 1.2px at 63% 26px, #fff, transparent), radial-gradient(1.5px 1.5px at 94% 40px, #fff, transparent),
+        radial-gradient(1.3px 1.3px at calc(50% - 330px) 38%, #fff, transparent), radial-gradient(1.6px 1.6px at calc(50% - 450px) 22%, #fff, transparent), radial-gradient(1.2px 1.2px at calc(50% - 540px) 52%, #fff, transparent), radial-gradient(1.5px 1.5px at calc(50% + 350px) 46%, #fff, transparent), radial-gradient(1.2px 1.2px at calc(50% + 480px) 34%, #ffe9c2, transparent), radial-gradient(1.4px 1.4px at calc(50% + 590px) 56%, #fff, transparent),
+        linear-gradient(180deg, #0f0929 0, #2a1b63 46%, #6a2c8e 76%, #c94a7c 92%, #ff9a63 100%) no-repeat; }
+    .card { max-width:560px; }
+    img { width:76px; height:76px; border-radius:22px; box-shadow:0 18px 40px -14px rgba(255,56,92,.8); }
+    h1 { margin:26px 0 14px; font-family:"Anek",-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-weight:750; font-size:clamp(2.3rem,8vw,4rem); line-height:1.02; letter-spacing:-.03em; }
+    p { margin:0 auto 30px; max-width:42ch; font-size:1.1rem; color:rgba(255,255,255,.9); }
+    button { min-height:56px; padding:0 34px; border:0; border-radius:17px; background:#fff; color:#1d1637; font:inherit; font-weight:700; font-size:1.06rem; cursor:pointer; box-shadow:0 18px 36px -16px rgba(10,5,30,.9); }
+    button:hover { background:#fff4e0; }
+    button:focus-visible { outline:3px solid #ffd27a; outline-offset:3px; }
   </style>
 </head>
 <body>

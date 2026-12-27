@@ -3,7 +3,7 @@
      (views call icon("heart"), see utils/icons.js). Color follows the text (currentColor). -->
 <defs><style>symbol{overflow:visible}</style></defs>
 <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.75" cy="10.75" r="6.75"/><path d="M15.8 15.8 20.5 20.5"/></symbol>
-<symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.3s-7.4-4.5-9.1-9.3C1.8 7.8 4 4.6 7.3 4.6c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.3 0 5.5 3.2 4.4 6.4-1.7 4.8-9.1 9.3-9.1 9.3z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.3s-7.4-4.5-9.1-9.3C1.8 7.8 4 4.6 7.3 4.6c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.3 0 5.5 3.2 4.4 6.4-1.7 4.8-9.1 9.3-9.1 9.3z"/></symbol>
 <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.75a2.25 2.25 0 0 1-2.25 2.25H9l-4.5 3.5V6.25A2.25 2.25 0 0 1 6.75 4h11.5a2.25 2.25 0 0 1 2.25 2.25z"/><path d="M8.5 9h7M8.5 12.5h4.5"/></symbol>
 <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.6 1.8H4.4z"/><path d="M10 20.6a2.1 2.1 0 0 0 4 0"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.25" r="3.9"/><path d="M4.6 20.5c.9-3.7 3.8-6 7.4-6s6.5 2.3 7.4 6"/></symbol>

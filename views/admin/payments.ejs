@@ -11,9 +11,10 @@
   };
 %>
 <div class="ap">
-  <div class="sx-pagehead ad-head">
+  <div class="sx-pagehead ad-head" data-tone="city">
     <div><h1>Payments</h1><p>Every payment attempt, what the gateway confirmed, and refunds.</p></div>
     <a class="sx-btn sx-btn-ghost" href="/admin/support?category=refund"><i class="fa-solid fa-headset"></i> Refund complaints</a>
+  <%- include('../includes/house', { key: 'city' }) %>
   </div>
 
   <div class="ap-card pa-mode">

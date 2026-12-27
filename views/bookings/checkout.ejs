@@ -6,7 +6,7 @@
 %>
 <div class="ap">
   <a class="ap-back" href="/listings/<%= b.listing %>"><i class="fa-solid fa-chevron-left"></i> Back to listing</a>
-  <div class="sx-pagehead"><h1>Confirm and pay</h1><p>Your dates are held for a few minutes while you pay.</p></div>
+  <div class="sx-pagehead" data-tone="mountain"><div><h1>Confirm and pay</h1><p>Your dates are held for a few minutes while you pay.</p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
 
   <div class="ck-hold" id="ckHold" data-ms="<%= msLeft %>" data-back="/listings/<%= b.listing %>">
     <i class="fa-regular fa-clock"></i>

@@ -2,9 +2,10 @@
 <% const qs = (o) => new URLSearchParams(Object.assign({}, q, o)).toString(); %>
 <% const hrs = (h) => h == null ? '—' : h < 1 ? Math.round(h * 60) + ' min' : h + ' h'; %>
 <div class="ap">
-  <div class="sx-pagehead ad-head">
+  <div class="sx-pagehead ad-head" data-tone="city">
     <div><h1>Support requests</h1><p>Urgent first (money stuck, check-in, safety), then oldest first.</p></div>
     <a class="sx-btn sx-btn-ghost" href="/admin#announcements"><i class="fa-solid fa-bullhorn"></i> Message everyone (banner)</a>
+  <%- include('../includes/house', { key: 'city' }) %>
   </div>
 
   <div class="ap-card sp-alerts">

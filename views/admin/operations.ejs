@@ -5,13 +5,14 @@
   const qs = (o) => new URLSearchParams(Object.assign({}, { area: f.area, level: f.level }, o)).toString();
 %>
 <div class="ap">
-  <div class="sx-pagehead ad-head">
+  <div class="sx-pagehead ad-head" data-tone="city">
     <div><h1>Operations</h1><p>Errors, scheduled jobs, and payments or refunds that need a person. Nothing on this page moves money by itself.</p></div>
     <% if (can('reconcile.run')) { %>
       <form method="POST" action="/admin/operations/reconcile" data-busy="Checking…">
         <button class="sx-btn" type="submit"><i class="fa-solid fa-rotate"></i> Run reconciliation now</button>
       </form>
     <% } %>
+  <%- include('../includes/house', { key: 'city' }) %>
   </div>
 
   <div class="hd-stats">

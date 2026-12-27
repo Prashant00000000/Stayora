@@ -4,44 +4,105 @@
   const _latest = (typeof latest !== 'undefined' && Array.isArray(latest)) ? latest : [];
   const _places = (typeof places !== 'undefined' && Array.isArray(places)) ? places : [];
   const _total = (typeof totalListings !== 'undefined') ? Number(totalListings) || 0 : 0;
+
+  // Big photos behind the search: all of them come from the sample stays (Unsplash licence). One day in six pictures,
+  // sunrise to night; the page opens with the one that fits the hour in India, the others fade in one after another.
+  // [photo id, place, search word, focus x, focus y]
+  const _shots = [
+    ['photo-1493246507139-91e8fad9978e', 'Banff, Canada', 'Banff', 0.5, 0.42],
+    ['photo-1601581875309-fafbf2d3ed3a', 'Mykonos, Greece', 'Mykonos', 0.62, 0.62],
+    ['photo-1573843981267-be1999ff37cd', 'Maldives', 'Maldives', 0.42, 0.52],
+    ['photo-1512470876302-972faa2aa9a4', 'Amsterdam, Netherlands', 'Amsterdam', 0.42, 0.56],
+    ['photo-1510798831971-661eb04b3739', 'Banff, Canada', 'Banff', 0.48, 0.5],
+    ['photo-1568605114967-8130f3a36994', 'Aspen, United States', 'Aspen', 0.52, 0.5]
+  ];
+  const _hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()));
+  const _start = _hour >= 5 && _hour < 10 ? 0 : _hour >= 10 && _hour < 14 ? 1 : _hour >= 14 && _hour < 17 ? 2 : _hour >= 17 && _hour < 19 ? 3 : _hour >= 19 && _hour < 23 ? 4 : 5;
+  const _order = _shots.map((s, i) => _shots[(_start + i) % _shots.length]);
+  const _shot = (s, w, h) => 'https://images.unsplash.com/' + s[0] + '?auto=format&fit=crop&crop=focalpoint&fp-x=' + s[3] + '&fp-y=' + s[4] + '&w=' + w + '&h=' + h + '&q=70';
+  const _wide = (s) => [[960, 600], [1440, 860], [2000, 1160], [2600, 1480]].map(x => _shot(s, x[0], x[1]) + ' ' + x[0] + 'w').join(', ');
+  const _tall = (s) => [[480, 720], [800, 1200], [1100, 1650]].map(x => _shot(s, x[0], x[1]) + ' ' + x[0] + 'w').join(', ');
+
+  // Greeting by the hour (site.js corrects it to the visitor's own clock)
+  const _hello = [t('Still awake? The lights are on.'), t('Good morning. The windows are open.'), t('Good afternoon. The door is open.'), t('Good evening. The lights are on.')];
+  const _hi = _hour < 5 ? 0 : _hour < 12 ? 1 : _hour < 17 ? 2 : _hour < 23 ? 3 : 0;
+
+  // Destination pictures: a photo from outside says more about a place than a sofa
+  const _outside = ['exterior', 'view', 'beach', 'sunset', 'area', 'pool', 'outdoor'];
+  const _placeImg = (pl) => {
+    const ph = photosOf({ image: pl.image, images: pl.images });
+    const best = _outside.map(k => ph.find(p => p.category === k)).find(Boolean) || ph[0];
+    return best ? best.url : '';
+  };
+  const _houseW = { beach: 150, mountain: 160, city: 142, countryside: 160, villa: 172, lake: 160, camping: 160, farm: 166, luxury: 186, budget: 146 };
 %>
 <div class="hm">
 
   <!-- HERO -->
-  <section class="hm-hero">
+  <section class="hm-hero" data-hero>
+    <div class="hh-shots" aria-hidden="true">
+      <% _order.forEach((s, i) => { %>
+        <picture class="hh-shot<%= i ? '' : ' on' %>">
+          <source media="(max-width: 760px)" <%= i ? 'data-srcset' : 'srcset' %>="<%= _tall(s) %>" sizes="100vw">
+          <img <%= i ? 'data-src' : 'src' %>="<%= _shot(s, 1440, 860) %>" <%= i ? 'data-srcset' : 'srcset' %>="<%= _wide(s) %>" sizes="100vw" alt="" decoding="async" <%- i ? '' : 'fetchpriority="high"' %> data-img-fallback="remove">
+        </picture>
+      <% }) %>
+    </div>
     <div class="hm-hero-in">
+      <p class="hh-hello" data-hello-lines="<%= JSON.stringify(_hello) %>"><%= _hello[_hi] %></p>
+      <h1><%= t('Find your place.') %><br><span><%= t('Make memories.') %></span></h1>
+      <p class="hh-sub"><%= t('Discover homes, villas and quiet corners to stay, or share your own space and start hosting.') %></p>
       <form class="sn-search hm-bigsearch" action="/listings" method="GET" role="search">
         <%- icon('search', 'sn-search-ic') %>
         <input type="search" name="q" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
         <button type="submit"><%- icon('search') %><span><%= t('Search') %></span></button>
       </form>
-      <span class="hm-pill"><%- icon('star') %> <%= t('Honest reviews from real guests') %></span>
-      <h1><%= t('Find your place.') %><br><span><%= t('Make memories.') %></span></h1>
-      <p><%= t('Discover homes, villas and quiet corners to stay, or share your own space and start hosting.') %></p>
+      <div class="hh-foot">
+        <span class="hm-pill"><%- icon('star') %> <%= t('Honest reviews from real guests') %></span>
+        <div class="hh-now">
+          <% _order.forEach((s, i) => { %><a class="hh-place<%= i ? '' : ' on' %>" href="/listings?q=<%= encodeURIComponent(s[2]) %>" <%- i ? 'hidden' : '' %>><%- icon('pin') %> <%= s[1] %></a><% }) %>
+          <span class="hh-dots" aria-hidden="true"><% _order.forEach((s, i) => { %><i<%- i ? '' : ' class="on"' %>></i><% }) %></span>
+          <button type="button" class="hh-pause" data-hero-pause data-play="<%= t('Play photos') %>" data-pause="<%= t('Pause photos') %>" aria-label="<%= t('Pause photos') %>" hidden><i aria-hidden="true"></i></button>
+        </div>
+      </div>
     </div>
   </section>
 
-  <!-- CATEGORIES -->
-  <div class="cat-scroll" data-cat-scroll>
-    <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
-    <nav class="hm-cats" aria-label="Browse by type">
-      <% CATEGORIES.forEach(c => { %>
-        <a href="/listings?category=<%= c.key %>" data-cat="<%= c.key %>"><span class="cat-ico"><%- categoryIcon(c) %></span><span class="cat-name"><%= c.label %></span></a>
-      <% }) %>
-    </nav>
-    <button type="button" class="cat-arrow cat-next" data-cat-dir="1" aria-label="<%= t('More categories') %>" hidden><%- icon('chevron-right') %></button>
-  </div>
+  <!-- THE STREET: one house for every type of stay. In dark mode it is night and the windows are lit. -->
+  <section class="hm-street" aria-labelledby="hmStreet">
+    <div class="st-sky" aria-hidden="true">
+      <span class="st-sun"></span>
+      <svg class="st-stars" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMin slice" focusable="false"><g fill="#fff"><circle cx="60" cy="48" r="1.500"/><circle cx="140" cy="110" r="1"/><circle cx="212" cy="36" r="1.200"/><circle cx="300" cy="84" r="1.700"/><circle cx="378" cy="28" r="1"/><circle cx="452" cy="126" r="1.200"/><circle cx="530" cy="58" r="1.500"/><circle cx="604" cy="22" r="1"/><circle cx="668" cy="96" r="1.300"/><circle cx="742" cy="44" r="1.700"/><circle cx="820" cy="118" r="1"/><circle cx="886" cy="30" r="1.300"/><circle cx="952" cy="82" r="1"/><circle cx="1036" cy="140" r="1.400"/><circle cx="1104" cy="56" r="1.200"/><circle cx="1164" cy="104" r="1.600"/><circle cx="96" cy="172" r="1"/><circle cx="346" cy="164" r="1.100"/><circle cx="706" cy="170" r="1"/><circle cx="1140" cy="186" r="1"/></g></svg>
+      <svg class="st-cloud st-cloud-a" viewBox="0 0 120 40" focusable="false"><path d="M20 38a14 14 0 0 1 2-28 20 20 0 0 1 37-3 16 16 0 0 1 25 8 12 12 0 0 1 14 23z"/></svg>
+      <svg class="st-cloud st-cloud-b" viewBox="0 0 120 40" focusable="false"><path d="M20 38a14 14 0 0 1 2-28 20 20 0 0 1 37-3 16 16 0 0 1 25 8 12 12 0 0 1 14 23z"/></svg>
+      <svg class="st-hills" viewBox="0 0 1440 150" preserveAspectRatio="none" focusable="false"><path class="h1" d="M0 96c120-52 230-60 350-22s210 16 320-22 230-46 370 4 260 22 400-20v114H0z"/><path class="h2" d="M0 126c150-40 270-34 400-8s260 14 390-14 250-20 370 6 190 8 280-10v50H0z"/></svg>
+    </div>
+    <div class="st-head">
+      <div>
+        <h2 id="hmStreet"><%= t('Walk down our street') %></h2>
+        <p><%= t('Every house is a different kind of stay. Pick one and step in.') %></p>
+      </div>
+      <button type="button" class="st-switch" data-theme-toggle data-keep-label><%- icon('moon', 'ic-moon') %><%- icon('sun', 'ic-sun') %><span class="on-day"><%= t('See it at night') %></span><span class="on-night"><%= t('See it by day') %></span></button>
+    </div>
+    <div class="cat-scroll" data-cat-scroll>
+      <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
+      <nav class="hm-cats" aria-label="Browse by type">
+        <% CATEGORIES.forEach((c, i) => { %>
+          <a href="/listings?category=<%= c.key %>" data-cat="<%= c.key %>" style="--vw:<%= _houseW[c.key] || 150 %>;--i:<%= i %>"><%- include('includes/house', { key: c.key }) %><span class="cat-name"><%= t(c.label) %></span></a>
+        <% }) %>
+      </nav>
+      <button type="button" class="cat-arrow cat-next" data-cat-dir="1" aria-label="<%= t('More categories') %>" hidden><%- icon('chevron-right') %></button>
+    </div>
+  </section>
 
   <% if (_places.length) { %>
-  <!-- POPULAR PLACES -->
+  <!-- POPULAR PLACES: every picture is a doorway -->
   <section class="hm-sec">
     <div class="hm-head"><h2><%= t('Popular destinations') %></h2></div>
     <div class="hm-places">
-      <% _places.forEach(pl => {
-           const pimg = (typeof imgOf === 'function') ? imgOf({ image: pl.image, images: pl.images }) : '';
-      %>
+      <% _places.forEach(pl => { const pimg = _placeImg(pl), pset = pimg ? srcsetOf(pimg, [330, 500, 960]) : ''; %>
         <a class="hm-place" href="/listings?q=<%= encodeURIComponent(pl.name) %>">
-          <% if (pimg) { %><img src="<%= pimg %>" alt="" loading="lazy" data-img-fallback="remove"><% } %>
+          <span class="hm-place-ph"><% if (pimg) { %><img src="<%= sized(pimg, 500) %>"<% if (pset) { %> srcset="<%= pset %>" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 30vw, 210px"<% } %> alt="" loading="lazy" decoding="async" data-img-fallback="remove"><% } %></span>
           <span class="hm-place-txt"><strong><%= pl.name %></strong><small><%= pl.count %> stay<%= pl.count > 1 ? 's' : '' %></small></span>
         </a>
       <% }) %>
@@ -57,7 +118,7 @@
     </div>
     <% if (_latest.length) { %>
       <div class="lc-grid">
-        <% _latest.forEach((l, _n) => { %><%- include('includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath: '/', eager: _n === 0 }) %><% }) %>
+        <% _latest.forEach((l) => { %><%- include('includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath: '/' }) %><% }) %>
       </div>
     <% } else { %>
       <div class="sx-empty">
@@ -73,18 +134,19 @@
   <section class="hm-sec">
     <div class="hm-head"><h2><%= t('Why Stayora') %></h2></div>
     <div class="hm-why">
-      <div><span><%- icon('star') %></span><strong><%= t('Honest reviews') %></strong><p><%= t('One review per guest per stay, so ratings stay fair and trustworthy.') %></p></div>
-      <div><span><%- icon('shield') %></span><strong><%= t('Safe by design') %></strong><p><%= t('Protected accounts, hashed passwords and careful handling of your data.') %></p></div>
-      <div><span><%- icon('bolt') %></span><strong><%= t('Host in minutes') %></strong><p><%= t('Add photos, price and amenities, and your place is live straight away.') %></p></div>
+      <div class="why-a"><span><%- icon('star') %></span><strong><%= t('Honest reviews') %></strong><p><%= t('One review per guest per stay, so ratings stay fair and trustworthy.') %></p><%- icon('star', 'why-big') %></div>
+      <div class="why-b"><span><%- icon('shield') %></span><strong><%= t('Safe by design') %></strong><p><%= t('Protected accounts, hashed passwords and careful handling of your data.') %></p><%- icon('shield', 'why-big') %></div>
+      <div class="why-c"><span><%- icon('bolt') %></span><strong><%= t('Host in minutes') %></strong><p><%= t('Add photos, price and amenities, and your place is live straight away.') %></p><%- icon('bolt', 'why-big') %></div>
     </div>
   </section>
 
   <!-- HOST CTA -->
   <section class="hm-cta">
-    <div>
+    <div class="hm-cta-txt">
       <h2><%= t('Have a place to share?') %></h2>
       <p><%= t('List your property for free and welcome guests from everywhere.') %></p>
+      <a class="sx-btn sx-btn-light" href="/listings/new"><%= t('Start hosting') %> <%- icon('arrow-right') %></a>
     </div>
-    <a class="sx-btn sx-btn-light" href="/listings/new"><%= t('Start hosting') %></a>
+    <%- include('includes/door') %>
   </section>
 </div>

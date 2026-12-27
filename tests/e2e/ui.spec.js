@@ -87,3 +87,37 @@ test("a new account is greeted by name, and the greeting can be closed", async (
     await expect(page.locator("[data-hello]")).toHaveCount(0);
     expect(errors).toEqual([]);
 });
+
+test("home page: a house for every kind of stay, night and day, and a house opens its stays", async ({ page }) => {
+    await offline(page);
+    const errors = watchErrors(page);
+    await page.goto("/");
+    const doors = page.locator(".hm-street a[data-cat]");
+    await expect(doors).toHaveCount(10);
+    await expect(doors.locator("svg.ho")).toHaveCount(10);
+    const lamp = page.locator(".hm-street [data-theme-toggle]"), html = page.locator("html");
+    await expect(lamp).toHaveText(/See it at night/);
+    await lamp.click();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+    await expect(lamp.locator(".on-night")).toBeVisible();
+    await lamp.click();
+    await expect(html).not.toHaveAttribute("data-theme", "dark");
+    await Promise.all([page.waitForURL(/\/listings\?category=lake/), page.locator(".hm-street a[data-cat=lake]").click()]);
+    await expect(page.locator("h1")).toBeVisible();
+    expect(errors).toEqual([]);
+});
+
+test("phone: price and Select dates stay in reach until the booking box is on screen", async ({ page }) => {
+    await offline(page);
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/listings?q=Udaipur");
+    await Promise.all([page.waitForURL(/\/listings\/[a-f0-9]{24}/), page.getByText("Playwright Lake House").first().click()]);
+    const bar = page.locator("#bwReach");
+    await expect(bar).toBeVisible();
+    await expect(bar).toContainText("2,500");
+    await bar.getByRole("link", { name: "Select dates" }).click();
+    await expect(bar).toBeHidden();
+    await expect(page.locator("#bwDates")).toBeInViewport();
+    expect(errors).toEqual([]);
+});

@@ -3,7 +3,7 @@
     <div class="sf-top">
       <div class="sf-brand">
         <a class="sf-logo" href="/" aria-label="Stayora home">
-          <svg class="sn-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="sfMarkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff385c"/><stop offset="1" stop-color="#ff7a45"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#sfMarkG)"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg class="sn-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="sfMarkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff385c"/><stop offset="1" stop-color="#ff7a45"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#sfMarkG)"/><path d="M32 15 14 29.8V48a2 2 0 0 0 2 2h11V38.5h10V50h11a2 2 0 0 0 2-2V29.8z" fill="#fff"/><path d="M10.5 30.5 32 12.5l21.5 18" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path class="sn-door" d="M27 38.500h10V50H27z"/></svg>
           <span class="sn-word">Stayora</span>
         </a>
         <p class="sf-tag"><%= t('Find your place. Make memories.') %></p>
@@ -19,7 +19,7 @@
         <ul>
           <li><a href="/listings"><%= t('All stays') %></a></li>
           <li><a href="/listings?view=map"><%= t('Map view') %></a></li>
-          <% (Array.isArray(STAY_CATEGORIES) ? STAY_CATEGORIES : []).slice(0, 4).forEach(c => { %><li><a href="/listings?category=<%= c.key %>"><%= c.label %></a></li><% }) %>
+          <% (Array.isArray(STAY_CATEGORIES) ? STAY_CATEGORIES : []).slice(0, 4).forEach(c => { %><li><a href="/listings?category=<%= c.key %>"><%= t(c.label) %></a></li><% }) %>
         </ul>
       </nav>
 

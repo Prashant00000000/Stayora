@@ -11,13 +11,13 @@
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === _l.category) : null;
   const _bits = [];
   if (_l.guests) _bits.push(_l.guests + ' ' + (typeof t === 'function' ? t(_l.guests > 1 ? 'guests' : 'guest') : (_l.guests > 1 ? 'guests' : 'guest')));
-  if (_l.bedrooms) _bits.push(_l.bedrooms + (_l.bedrooms > 1 ? ' bedrooms' : ' bedroom'));
+  if (_l.bedrooms) _bits.push(_l.bedrooms + ' ' + t(_l.bedrooms > 1 ? 'bedrooms' : 'bedroom'));
   const _cnt = Number(_l.ratingCount) || 0;
   const _avg = Number(_l.ratingAvg) || 0;
   const _on = !!wished;
 %>
 <article class="lc">
-  <div class="lc-media<%= _ph.length > 1 ? ' lc-multi' : '' %>">
+  <div class="lc-media<%= _ph.length > 1 ? ' lc-multi' : '' %>" data-tone="<%= _l.category || '' %>">
     <a class="lc-track" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true" draggable="false">
       <% if (!_ph.length) { %><span class="lc-slide lc-none"><%- icon('home') %></span><% } %>
       <% _ph.forEach((p, i) => { const _set = _ss(p.url); %>
@@ -30,7 +30,7 @@
       <div class="lc-dots" aria-hidden="true"><% _ph.forEach((p, i) => { %><i<%- i === 0 ? ' class="on"' : '' %>></i><% }) %></div>
       <span class="lc-count" aria-hidden="true"><b>1</b> / <%= _ph.length %></span>
     <% } %>
-    <% if (_cat) { %><span class="lc-tag"><%- categoryIcon(_cat) %> <%= _cat.label %></span><% } %>
+    <% if (_cat) { %><span class="lc-tag"><%- categoryIcon(_cat) %> <%= t(_cat.label) %></span><% } %>
   </div>
   <form class="lc-wish" method="POST" action="/wishlist/<%= _l._id %>">
     <input type="hidden" name="next" value="<%= (typeof nextPath !== 'undefined' && nextPath) ? nextPath : '/listings' %>">

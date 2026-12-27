@@ -1,9 +1,9 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap ap-narrow">
-  <div class="sx-pagehead">
+  <div class="sx-pagehead" data-tone="farm"><div>
     <h1>Your refunds</h1>
     <p>Every cancelled booking you paid for, with the latest status from our payment provider.</p>
-  </div>
+  </div><%- include('../includes/house', { key: 'farm' }) %></div>
   <% if (!items.length) { %>
     <section class="ap-card rf-empty">
       <i class="fa-solid fa-receipt" aria-hidden="true"></i>

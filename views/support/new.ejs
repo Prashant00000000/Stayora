@@ -1,6 +1,6 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap ap-narrow">
-  <div class="sx-pagehead"><h1>Contact Stayora support</h1><p>Tell us what went wrong. Money, check-in and safety problems are answered first.</p></div>
+  <div class="sx-pagehead" data-tone="camping"><div><h1>Contact Stayora support</h1><p>Tell us what went wrong. Money, check-in and safety problems are answered first.</p></div><%- include('../includes/house', { key: 'camping' }) %></div>
   <% if (booking && ctx) { const c = booking.cancel || {}; %>
     <section class="ap-card sp-bk">
       <h3>About this booking</h3>
