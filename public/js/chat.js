@@ -57,10 +57,10 @@
     })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (!j.ok) { alert(j.message || "Couldn't send the message."); return; }
+        if (!j.ok) { window.stayoraTell(j.message || "Couldn't send the message."); return; }
         input.value = ""; add(j.message); scroll();
       })
-      .catch(function () { alert("Network problem. Please try again."); })
+      .catch(function () { window.stayoraTell("Network problem. Please try again."); })
       .then(function () { send.disabled = false; input.focus(); });
   });
 })();

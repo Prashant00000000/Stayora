@@ -342,7 +342,7 @@
 <% if (_canManage) { %>
 <dialog class="sy-dialog" id="syDialog">
   <h4>Delete this listing?</h4>
-  <p>"<%= listing.title %>" permanently delete ho jayegi. Ye undo nahi hoga.</p>
+  <p>"<%= listing.title %>" will be removed for good. This can't be undone.</p>
   <form method="POST" action="/listings/<%= listing._id %>?_method=DELETE" class="sy-row">
     <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syDelCancel">Cancel</button>
     <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f">Yes, delete</button>

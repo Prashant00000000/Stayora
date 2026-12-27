@@ -1,9 +1,6 @@
-// Refunds, payments and admin payments: ask before risky buttons, and show that a button is working
+// Refunds, payments and admin payments: show that a button is working ("are you sure?" is in ask.js)
 // (and stop double clicks) while the request runs
 (function () {
-    document.querySelectorAll("button[data-confirm]").forEach(function (b) {
-        b.addEventListener("click", function (e) { if (!window.confirm(b.getAttribute("data-confirm"))) e.preventDefault(); });
-    });
     document.querySelectorAll("form[data-busy]").forEach(function (f) {
         f.addEventListener("submit", function () {
             var b = f.querySelector("button[type=submit]");

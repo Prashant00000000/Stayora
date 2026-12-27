@@ -7,10 +7,6 @@
   document.querySelectorAll("[data-pk-only]").forEach(function (el) { el.hidden = !supported; });
   document.querySelectorAll("[data-pk-none]").forEach(function (el) { el.hidden = supported; });
 
-  // "Are you sure?" for the remove buttons
-  document.querySelectorAll("form[data-confirm]").forEach(function (f) {
-    f.addEventListener("submit", function (e) { if (!window.confirm(f.getAttribute("data-confirm"))) e.preventDefault(); });
-  });
   if (!supported) return;
 
   // base64url <-> ArrayBuffer

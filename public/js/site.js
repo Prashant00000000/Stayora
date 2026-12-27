@@ -148,7 +148,7 @@
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
       .then(function (x) {
         if (x.status === 401 && x.j && x.j.login) { location.href = x.j.login + "?next=" + encodeURIComponent(location.pathname + location.search); return; }
-        if (!x.ok) { alert((x.j && x.j.message) || "Could not update wishlist"); return; }
+        if (!x.ok) { window.stayoraTell((x.j && x.j.message) || "Could not update wishlist"); return; }
         var on = !!x.j.wished;
         btn.classList.toggle("on", on);
         btn.setAttribute("aria-pressed", on ? "true" : "false");

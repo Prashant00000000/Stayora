@@ -15,7 +15,7 @@
     <script nonce="<%= cspNonce %>">
       document.getElementById("tfCopy").addEventListener("click", function () {
         var t = Array.prototype.map.call(document.querySelectorAll("#tfCodes code"), function (c) { return c.textContent; }).join("\n");
-        (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { this.textContent = "Copied"; }.bind(this), function () { alert(t); });
+        (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { this.textContent = "Copied"; }.bind(this), function () { window.stayoraTell("Copy these codes by hand.\n" + t); });
       });
     </script>
   <% } else { %>
