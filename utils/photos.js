@@ -61,4 +61,17 @@ function srcsetOf(url, widths = [480, 800, 1200]) {
     return widths.map(w => `${sized(url, w)} ${w}w`).join(", ");
 }
 
-module.exports = { photosOf, coverOf, labelOf, sized, srcsetOf, normalizeImages, toPhoto, okUrl };
+// The photo of a link preview: 1200 x 630 JPEG where the photo host can cut it, otherwise the normal photo ("" if there is none)
+function shareImage(url) {
+    if (!okUrl(url)) return "";
+    if (/^https:\/\/(images|plus)\.unsplash\.com\//.test(url)) {
+        const u = new URL(sized(url, 1200));
+        u.searchParams.delete("auto");
+        for (const [k, v] of [["h", "630"], ["fit", "crop"], ["fm", "jpg"]]) u.searchParams.set(k, v);
+        return u.toString();
+    }
+    const m = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(v\d+\/.+)$/.exec(url);
+    return m ? `${m[1]}c_fill,w_1200,h_630,f_jpg,q_auto/${m[2]}` : sized(url, 1200);
+}
+
+module.exports = { shareImage, photosOf, coverOf, labelOf, sized, srcsetOf, normalizeImages, toPhoto, okUrl };

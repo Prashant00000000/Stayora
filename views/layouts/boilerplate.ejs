@@ -39,9 +39,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-    <title><%= (typeof pageTitle !== 'undefined' && pageTitle) ? pageTitle + ' | Stayora' : 'Stayora | Find your place, make memories' %></title>
-    <meta name="description" content="Stayora: find your place, make memories. Discover and list stays.">
-
+    <%- include("../includes/share-tags.ejs") %>
     <!-- Listing photos come from these hosts: open the connection early -->
     <link rel="preconnect" href="https://images.unsplash.com">
     <link rel="preconnect" href="https://res.cloudinary.com">
