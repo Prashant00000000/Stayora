@@ -607,6 +607,13 @@ body :is(.ap, .lf, .sy-dialog, .bw-guests, .pg-field) select { background-image:
   .tr-tabs { width: auto; } .tr-tabs button { flex: 1 1 auto; padding: 0 11px; } .tr-tabs em { min-width: 22px; height: 22px; margin-left: 4px; }
   .ap-card, .lf-card { padding: 20px; border-radius: 22px; } .ap h3 { font-size: 1.2rem; } .lf-actions .sx-btn { flex: 1; } .lf-actions #lfSubmit { min-width: 0; } .sy-dialog { padding: 26px 22px; } }
 
+/* ---------- delete account ---------- */
+.da { max-width: 940px; margin-inline: auto; } .da-two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-block: 20px; } .da-two .ap-card { margin: 0; }
+.da-list { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; } .da-list li { position: relative; padding-left: 30px; } .da-list li::before { content: "\f00c"; position: absolute; left: 0; font: 900 .95rem/1.7 "Font Awesome 6 Free"; color: var(--ok); } .da-gone li::before { content: "\f00d"; color: var(--danger); } .da-list + p { margin: 16px 0 0; }
+.da-stop { border: 1.5px solid color-mix(in srgb, var(--lamp) 60%, transparent); background: var(--lamp-tint); } .da-stop ul { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; } .da-stop li { display: flex; align-items: center; justify-content: space-between; gap: 14px; } .da-stop .sx-btn { flex: none; }
+.da-do .sp-actions { margin-top: 8px; } .da-yes { background: #c0152f; } .da-yes:hover { background: #a81128; }
+@media (max-width: 760px) { .da-two { grid-template-columns: 1fr; } } @media (max-width: 520px) { .da-stop li { display: grid; } .da-do .sp-actions .sx-btn { flex: 1 1 100%; justify-content: center; } }
+
 /* "Are you sure?" in the middle of the screen (ask.js) */
 html[data-theme="dark"] .ask { border: 1px solid var(--line-strong); }
 .ask { --tone: var(--brand-ink); --tint: var(--brand-tint); width: min(430px, calc(100% - 32px)); max-width: none; margin: auto; padding: 34px 30px 28px; text-align: center; overflow-wrap: anywhere; } .ask-red { --tone: var(--danger); --tint: var(--danger-tint); }

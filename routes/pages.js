@@ -82,6 +82,7 @@ const PAGES = {
         // ---- Account
         { c: "Account", q: "How do I create an account?", a: "Click Sign up in the top bar. Choose a username (3 to 30 letters, numbers or underscores), add your email, and set a password with at least 8 characters including a letter and a number." },
         { c: "Account", q: "I cannot access my account.", a: "On the login page press Forgot password. You can reset it by email, log in with a passkey, or use one of your recovery codes. If none of these work, contact us and choose Account or login." },
+        { c: "Account", q: "How do I delete my account?", a: "Open your profile and press Delete my account at the bottom. Upcoming trips, booked guests and unfinished refunds have to be closed first. The page shows what is deleted and what stays." },
         { c: "Account", q: "Is my password safe?", a: "Yes. Passwords are never saved as plain text. Each one is salted and hashed, so even we cannot read it." },
         { c: "Account", q: "Why do I need to verify my email?", a: "You need a verified email before you book or list a place, so we can send your tickets and receipts. We email you a link when you sign up. If you lost it, open your profile and press Send the email again." },
         // ---- Technical
@@ -262,7 +263,7 @@ const PAGES = {
   privacy: {
     title: "Privacy Policy", icon: "fa-user-shield", eyebrow: "Legal", toc: true,
     sub: "What we collect, why we collect it, and how we look after it.",
-    updated: UPDATED,
+    updated: "28 December 2026",
     blocks: [
       { type: "section", h: "What we collect", list: [
         "Account details: your username, email address, optional display name and a hashed password.",
@@ -289,7 +290,7 @@ const PAGES = {
         "To place listings on the map, the listing location is looked up with OpenStreetMap."
       ]},
       { type: "section", h: "Cookies", p: ["We use one essential cookie to keep you signed in. It is HTTP-only and expires after 14 days. We do not use advertising cookies."] },
-      { type: "section", h: "Your choices", p: ["You can delete your own reviews and listings at any time. To close your account or ask what we hold about you, contact us and we will help."] },
+      { type: "section", h: "Your choices", p: ["You can delete your own reviews and listings at any time.", "You can delete your account from your profile. Your personal details, listings, messages and support requests are removed. Booking and payment records stay, without your email address; if real money was paid, the invoice keeps your name. Reviews you wrote are shown as \"Deleted user\". Security log entries are deleted after 180 days, and backup copies after about a week.", "To ask what we hold about you, contact us and we will help."] },
       { type: "section", h: "Changes", p: ["If this policy changes, we will update the date at the top of this page."] }
     ]
   },

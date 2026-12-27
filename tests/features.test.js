@@ -1857,3 +1857,101 @@ describe("Link previews, sitemap and robots.txt", () => {
     assert.ok(seo.short("word ".repeat(100)).length <= 190);
   });
 });
+
+describe("Delete my account", () => {
+  const Payment = require("../Models/payment.js"), Passkey = require("../Models/passkey.js"), LoginSession = require("../Models/loginSession.js");
+  const Ticket = require("../Models/supportTicket.js"), Notification = require("../Models/notification.js");
+  const PW = "Blue-Train-7pm!";
+  const place = (owner, title) => Listing.create({ title, description: "A place for the account tests.", price: 1500, location: "Goa", country: "India", category: "beach", guests: 2, owner, approval: "approved" });
+  const past = (g, h, l, x = {}) => Booking.create({ code: "STY-" + Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, "X"), listing: l._id, guest: g._id, host: h._id, checkIn: pricing.addDays(pricing.todayIST(), -9), checkOut: pricing.addDays(pricing.todayIST(), -7), nights: 2, guests: 1,
+    pricePerNight: 1500, subtotal: 3000, serviceFee: 240, taxRate: 0.05, tax: 150, total: 3390, status: "confirmed", paymentStatus: "paid", guestName: g.name || g.username, guestEmail: g.email, note: "Late arrival", snapshot: { title: l.title }, ...x });
+  const go = (c, form) => c.post("/account/delete", form);
+
+  it("needs the username, the password and a recent login", async () => {
+    const c = client(), u = await signup(c, "delwrong");
+    assert.equal(loc(await anon.get("/account/delete")), "/login");
+    assert.equal((await c.get("/account/delete")).status, 200);
+    assert.equal(loc(await go(c, { username: "someoneelse", password: PW })), "/account/delete");
+    assert.equal(loc(await go(c, { username: "delwrong", password: "nope" })), "/account/delete");
+    assert.equal(loc(await go(c, { username: "delwrong" })), "/account/delete");
+    assert.equal((await c.post("/account/delete", { username: "delwrong", password: PW }, { origin: "https://evil.example" })).status, 403, "another site can't do it");
+    assert.ok(await User.exists({ _id: u._id, disabled: { $ne: true } }), "still there and not paused");
+  });
+
+  it("an upcoming trip, a booked guest, an open refund, a running payment or an admin role stops it, and nothing changes", async () => {
+    const gc = client(), hc = client(), g = await signup(gc, "delguest1"), h = await signup(hc, "delhost1"), l = await place(h._id, "Busy Beach Hut");
+    const from = nextFriday(40);
+    const r = await gc.post(`/listings/${l._id}/book`, { checkIn: day(from), checkOut: day(from + 2), guests: "1" });
+    const id = loc(r).match(/bookings\/([a-f0-9]{24})/)[1];
+    assert.match(await (await gc.get("/account/delete")).text(), /waiting for your payment/);
+    assert.match(await (await hc.get("/account/delete")).text(), /paying for your place right now/);
+    await payBooking(gc, id);
+    assert.equal((await Booking.findById(id)).status, "confirmed");
+    for (const [c, name, words] of [[gc, "delguest1", /upcoming trip/], [hc, "delhost1", /Guests have booked your place/]]) {
+      assert.match(await (await c.get("/account/delete")).text(), words);
+      assert.equal(loc(await go(c, { username: name, password: PW })), "/account/delete");
+    }
+    assert.ok(await Listing.exists({ _id: l._id, ownerSuspended: false }), "the listing is still open");
+    assert.equal(await User.countDocuments({ _id: { $in: [g._id, h._id] }, disabled: false }), 2);
+    await gc.post(`/bookings/${id}/cancel`, {});
+    assert.doesNotMatch(await (await gc.get("/account/delete")).text(), /Finish this first/, "cancelled with the test refund done: free to go");
+    await Booking.updateOne({ _id: id }, { "cancel.refundStatus": "initiated" });
+    assert.match(await (await gc.get("/account/delete")).text(), /refund to you is not finished/);
+    await Booking.updateOne({ _id: id }, { "cancel.refundStatus": "processed" });
+    const p = await Payment.create({ booking: id, user: g._id, provider: "razorpay", providerOrderId: "order_del1", amount: 10, status: "created" });
+    assert.match(await (await gc.get("/account/delete")).text(), /still checking a recent online payment/);
+    await Payment.deleteOne({ _id: p._id });
+    await User.updateOne({ _id: g._id }, { role: "admin" });
+    assert.match(await (await gc.get("/account/delete")).text(), /admin account/);
+    assert.equal(loc(await go(gc, { username: "delguest1", password: PW })), "/account/delete");
+    assert.ok(await User.exists({ _id: g._id }));
+  });
+
+  it("removes the person and keeps the records: listings, messages and logins go, bookings and reviews lose the name", async () => {
+    const c = client(), c2 = client(), other = client(), u = await signup(c, "delme"), o = await signup(other, "delother");
+    await c2.post("/login", { username: "delme", password: PW });
+    const mineL = await place(u._id, "Goodbye Cottage"), theirs = await place(o._id, "Staying Cottage");
+    const rv = await Review.create({ rating: 5, comment: "Lovely quiet place to stay.", name: "delme", author: u._id, listing: theirs._id });
+    await Listing.updateOne({ _id: theirs._id }, { $push: { reviews: rv._id } });
+    await User.updateOne({ _id: o._id }, { $push: { wishlist: mineL._id } });
+    const test = await past(u, o, theirs), real = await past(u, o, theirs), hosted = await past(o, u, mineL);
+    await Payment.create({ booking: real._id, user: u._id, provider: "razorpay", test: false, amount: 3390, status: "paid", createdAt: new Date(Date.now() - 9 * 864e5) });
+    await Message.create({ booking: test._id, from: u._id, to: o._id, body: "My number is 98" });
+    await SavedSearch.create({ user: u._id, name: "Goa", params: {} }).catch(() => { });
+    await Ticket.create({ user: u._id, userName: "delme", userEmail: u.email, category: "other", subject: "A question", messages: [{ from: "user", author: u._id, body: "Hello there" }] });
+
+    const page = await (await c.get("/account/delete")).text();
+    assert.match(page, /1 listing/); assert.match(page, /3 bookings/); assert.match(page, /1 review/);
+    const twice = await Promise.all([go(c, { username: "delme", password: PW }), go(c2, { username: "@DelMe", password: PW })]);
+    assert.equal(twice.filter(r => loc(r) === "/").length, 1, "two devices at once: deleted once");
+
+    assert.equal(await User.exists({ _id: u._id }), null);
+    for (const [M, q] of [[Listing, { owner: u._id }], [Message, { from: u._id }], [Ticket, { user: u._id }], [Notification, { user: u._id }], [SavedSearch, { user: u._id }], [Passkey, { user: u._id }], [LoginSession, { user: u._id }]]) assert.equal(await M.countDocuments(q), 0, M.modelName);
+    assert.equal((await User.findById(o._id)).wishlist.length, 0);
+    const [t2, r2, h2, rv2] = [await Booking.findById(test._id), await Booking.findById(real._id), await Booking.findById(hosted._id), await Review.findById(rv._id)];
+    assert.equal(t2.guestName, "Deleted user"); assert.equal(t2.guestEmail, undefined); assert.equal(t2.note, undefined); assert.equal(t2.total, 3390);
+    assert.equal(r2.guestName, "delme", "real money: the invoice keeps the name"); assert.equal(r2.guestEmail, undefined);
+    assert.equal(h2.guestName, "delother", "the other person's booking is untouched"); assert.equal(h2.guestEmail, o.email);
+    assert.equal(rv2.name, "Deleted user"); assert.equal(rv2.author, undefined);
+
+    for (const x of [c, c2]) assert.equal(loc(await x.get("/profile")), "/login", "logged out everywhere");
+    assert.notEqual(loc(await client().post("/login", { username: "delme", password: PW })), "/");
+    assert.equal(mailsTo("delme@example.com", /deleted/).length, 1);
+    // pages of the people who stay still work
+    for (const p of [`/bookings/${test._id}`, `/bookings/${hosted._id}`, `/bookings/${real._id}/invoice.pdf`, `/bookings/${hosted._id}/slip.pdf`, "/host", "/trips", "/inbox", `/listings/${theirs._id}`]) assert.equal((await other.get(p)).status, 200, p);
+    assert.match(await (await other.get("/listings/" + theirs._id)).text(), /Deleted user/);
+    const boss = client(), bossU = await signup(boss, "delboss");
+    await User.updateOne({ _id: bossU._id }, { role: "admin" });
+    for (const p of ["/admin", "/admin/payments", "/admin/security", "/admin/support"]) assert.equal((await boss.get(p)).status, 200, p);
+    const again = await signup(client(), "delme");
+    assert.ok(again && String(again._id) !== String(u._id), "the same name and email can sign up again, as a new account");
+    assert.equal(await Booking.countDocuments({ guest: again._id }), 0);
+  });
+
+  it("an old login has to log in again first", async () => {
+    const c = client(), u = await signup(c, "delold");
+    const realNow = Date.now;
+    try { Date.now = () => realNow() + 40 * 60 * 1000; assert.equal(loc(await go(c, { username: "delold", password: PW })), "/login"); } finally { Date.now = realNow; }
+    assert.ok(await User.exists({ _id: u._id }));
+  });
+});

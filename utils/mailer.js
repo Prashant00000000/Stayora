@@ -108,6 +108,15 @@ const templates = {
                 { url: link, label: "Check my account" })
         };
     },
+    accountDeleted(user) {
+        const kept = "Booking and payment records stay with us, without your email address. Reviews you wrote are shown as \"Deleted user\".";
+        return {
+            subject: "Your Stayora account was deleted",
+            text: `Hi ${user.username}, your Stayora account was deleted, as you asked.\n${kept}\nIf this wasn't you, reply to this email or use the contact form on our site.`,
+            html: layout("Your account was deleted", p(`Hi ${esc(user.username)}, your Stayora account was deleted, as you asked.`) + p(esc(kept)) +
+                p("If this wasn't you, reply to this email or use the contact form on our site."))
+        };
+    },
     verifyEmail(user, link) {
         return {
             subject: "Verify your email for Stayora",
