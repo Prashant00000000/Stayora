@@ -96,6 +96,7 @@ const ticketSchema = new Schema({
     unreadAdmin: { type: Boolean, default: true },    // user ka naya message admin ne abhi nahi dekha
     lastMessageAt: { type: Date, default: Date.now },
     resolvedAt: { type: Date },
+    hiddenByUser: { type: Boolean, default: false },  // the user removed this finished request from their own list
     createdAt: { type: Date, default: Date.now, immutable: true }
 });
 

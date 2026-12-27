@@ -40,6 +40,7 @@ async function sweep(now = new Date()) {
     const t = await targets();
     const f = overdueFilter(t, now);
     f.status = { $in: OUR_TURN.filter(s => s !== "escalated") };
+    f.category = { $ne: "callback" };   // calls have their own line with a promised time (call hours only), so no "sorry, escalated" at night
     const late = await SupportTicket.find(f).limit(200).select("_id user ref subject userEmail category").lean();
     let n = 0;
     for (const tk of late) {
