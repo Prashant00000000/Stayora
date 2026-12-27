@@ -8,10 +8,29 @@
   </div><%- include('../includes/house', { key: 'city' }) %></div>
   <div class="bd-grid">
     <div>
+      <% if (tk.category === "callback") { %>
+        <section class="ap-card cb-admin">
+          <h3><i class="fa-solid fa-phone"></i> Call this user</h3>
+          <% if (callPhone) { %>
+            <p><a class="sx-btn" href="tel:<%= callPhone %>"><i class="fa-solid fa-phone"></i> <%= callPhone %></a></p>
+          <% } else { %><p class="ap-mute">Number not available.</p><% } %>
+          <p>Language: <b><%= CALL_LANGS[tk.callbackLang] || "English" %></b></p>
+          <% if (active) { %>
+            <form method="POST" action="/admin/support/<%= tk._id %>/called" class="cb-called">
+              <input type="text" name="note" maxlength="500" placeholder="Short note (optional, the user sees it)" aria-label="Note">
+              <div class="cb-actions">
+                <button class="sx-btn" name="outcome" value="reached" type="submit"><i class="fa-solid fa-check"></i> I called, it is done</button>
+                <button class="sx-btn sx-btn-ghost" name="outcome" value="no_answer" type="submit">No answer</button>
+              </div>
+              <p class="ap-mute">"Done" finishes the request. "No answer" tells the user, who can ask for the call again. Then the next person in line opens.</p>
+            </form>
+          <% } %>
+        </section>
+      <% } %>
       <section class="ap-card">
         <%- include('../includes/support-messages.ejs', { tk, admin: true }) %>
         <% if (tk.status === 'closed') { %>
-          <p class="ap-mute">This request is closed.</p>
+          <p class="ap-mute">This request is closed. Reopen it to reply.</p>
         <% } else { %>
         <form method="POST" action="/admin/support/<%= tk._id %>/reply" class="ap-form sp-reply">
           <div class="sp-canned">
@@ -31,18 +50,26 @@
         <% } %>
       </section>
 
-      <% if (active) { %>
       <section class="ap-card" id="resolve">
-        <h3>Resolve</h3>
-        <p class="ap-mute">Write what was done. The user gets it as the answer and can reopen the request if the problem isn't fixed.</p>
+      <% if (active) { %>
+        <h3>Finish this request</h3>
         <form method="POST" action="/admin/support/<%= tk._id %>/resolve" class="ap-form">
-          <label>Resolution<textarea name="resolution" rows="3" minlength="10" maxlength="1000" required placeholder="e.g. Refund of ₹4,200 re-sent to the original card on 12 Dec (ref rfnd_...)"></textarea></label>
-          <button class="sx-btn" type="submit"><i class="fa-solid fa-check"></i> Mark resolved</button>
+          <label>Solved: what was done?<textarea name="resolution" rows="3" minlength="10" maxlength="1000" required placeholder="e.g. Refund of ₹4,200 re-sent to the original card on 12 Dec (ref rfnd_...)"></textarea></label>
+          <p class="ap-mute">The user gets this as the answer and can reopen the request if the problem isn't fixed.</p>
+          <button class="sx-btn" type="submit"><i class="fa-solid fa-check"></i> Mark solved</button>
         </form>
-      </section>
-      <% } else if (tk.resolution) { %>
-      <section class="ap-card"><h3>Resolution</h3><p><%= tk.resolution %></p><small class="ap-mute"><%= fmtDateTime(tk.resolvedAt) %></small></section>
+        <div class="sp-or"><div><b>No answer needed?</b><span>For spam, mistakes or something already handled. The user sees that it was closed.</span></div>
+          <form method="POST" action="/admin/support/<%= tk._id %>/close"><button class="sx-btn sx-btn-ghost" type="submit" data-confirm="Close <%= tk.ref %> without a reply? The user will see that it was closed."><i class="fa-solid fa-xmark"></i> Close without a reply</button></form></div>
+        <p class="ap-mute">To delete a request, finish it first.</p>
+      <% } else { %>
+        <h3><%= tk.status === 'resolved' ? 'Solved' : 'Closed' %></h3>
+        <% if (tk.resolution) { %><p><%= tk.resolution %></p><% } %><p><small class="ap-mute"><%= tk.resolvedAt ? fmtDateTime(tk.resolvedAt) : '' %></small></p>
+        <div class="sp-actions">
+          <form method="POST" action="/admin/support/<%= tk._id %>/update"><input type="hidden" name="status" value="open"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-rotate-left"></i> Reopen</button></form>
+          <form method="POST" action="/admin/support/<%= tk._id %>/delete"><button class="sx-btn sx-btn-ghost sp-danger" type="submit" data-confirm="Delete <%= tk.ref %> forever? The whole conversation is removed, for the user too. This can't be undone."><i class="fa-regular fa-trash-can"></i> Delete forever</button></form>
+        </div>
       <% } %>
+      </section>
 
       <section class="ap-card" id="notes">
         <h3><i class="fa-solid fa-lock"></i> Internal notes</h3>
@@ -58,7 +85,7 @@
     </div>
     <aside class="bd-side">
       <section class="ap-card">
-        <h3>Handle this request</h3>
+        <h3>Status and who handles it</h3>
         <form method="POST" action="/admin/support/<%= tk._id %>/update" class="ap-form sp-update">
           <label>Status<select name="status">
             <option value="">Keep: <%= STATUSES[tk.status] %></option>
@@ -80,25 +107,6 @@
           <form method="POST" action="/admin/support/<%= tk._id %>/update"><input type="hidden" name="status" value="escalated"><button class="sx-btn sx-btn-ghost sy-rejectbtn" type="submit"><i class="fa-solid fa-arrow-up"></i> Escalate</button></form>
         <% } %>
       </section>
-      <% if (tk.category === "callback") { %>
-        <section class="ap-card cb-admin">
-          <h3><i class="fa-solid fa-phone"></i> Call this user</h3>
-          <% if (callPhone) { %>
-            <p><a class="sx-btn" href="tel:<%= callPhone %>"><i class="fa-solid fa-phone"></i> <%= callPhone %></a></p>
-          <% } else { %><p class="ap-mute">Number not available.</p><% } %>
-          <p>Language: <b><%= CALL_LANGS[tk.callbackLang] || "English" %></b></p>
-          <% if (active) { %>
-            <form method="POST" action="/admin/support/<%= tk._id %>/called" class="cb-called">
-              <input type="text" name="note" maxlength="500" placeholder="Short note (optional, the user sees it)" aria-label="Note">
-              <div class="cb-actions">
-                <button class="sx-btn" name="outcome" value="reached" type="submit"><i class="fa-solid fa-check"></i> Called ✓</button>
-                <button class="sx-btn sx-btn-ghost" name="outcome" value="no_answer" type="submit">Couldn't reach</button>
-              </div>
-              <p class="ap-mute">Opens the next person in line after you save.</p>
-            </form>
-          <% } %>
-        </section>
-      <% } %>
       <section class="ap-card">
         <h3>User</h3>
         <% if (user) { %>

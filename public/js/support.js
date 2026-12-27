@@ -4,7 +4,8 @@
         btn.addEventListener("click", function () {
             var box = btn.closest("form").querySelector("textarea[name=body]");
             if (!box) return;
-            box.value = btn.getAttribute("data-canned");
+            var ready = btn.getAttribute("data-canned"), typed = box.value.trim();
+            box.value = typed && typed !== ready && !document.querySelector('[data-canned="' + (window.CSS && CSS.escape ? CSS.escape(typed) : "") + '"]') ? typed + "\n\n" + ready : ready;   // never throw away what was typed
             box.focus();
         });
     });
@@ -13,17 +14,27 @@
         document.querySelectorAll("#spBulk input[name=ids]").forEach(function (c) { c.checked = all.checked; });
     });
     var bulk = document.getElementById("spBulk");
-    if (bulk) bulk.addEventListener("submit", function (e) {
-        var scope = bulk.querySelector("[name=scope]").value;
-        var n = scope === "all" ? bulk.querySelector("[name=scope] option[value=all]").textContent.trim() : bulk.querySelectorAll("input[name=ids]:checked").length + " ticked request(s)";
-        if (!window.confirm("Send to " + n + "?")) e.preventDefault();
-    });
+    if (bulk) {
+        var action = bulk.querySelector("[name=action]"), send = bulk.querySelector(".sp-many button[type=submit]"), text = document.getElementById("spBody");
+        var paint = function () {
+            var v = action.value, quiet = v === "close" || v === "delete";
+            send.lastElementChild.textContent = v === "close" ? "Close" : v === "delete" ? "Delete" : "Send";
+            text.disabled = quiet; text.placeholder = quiet ? "No message is sent" : "Reply that everyone will get";
+        };
+        action.addEventListener("change", paint); window.addEventListener("pageshow", paint); paint();
+        bulk.addEventListener("submit", function (e) {
+            var all = bulk.querySelector("[name=scope]").value === "all", ticked = bulk.querySelectorAll("input[name=ids]:checked").length, v = action.value;
+            if (!all && !ticked) { e.preventDefault(); window.alert("Tick at least one request first."); return; }
+            var n = all ? bulk.querySelector("[name=scope] option[value=all]").textContent.trim() : ticked + (ticked === 1 ? " ticked request" : " ticked requests");
+            var ask = v === "delete" ? "Delete " + n + " forever? This can't be undone." : v === "close" ? "Close " + n + " without a reply?" : "Send to " + n + "?";
+            if (!window.confirm(ask)) e.preventDefault();
+        });
+    }
 })();
 
 // Confirm before important actions, and show that a form is sending (no double submit)
 (function () {
     document.querySelectorAll("button[data-confirm]").forEach(function (b) {
-        if (b.closest("#spBulk")) return;   // the bulk form asks above
         b.addEventListener("click", function (e) { if (!window.confirm(b.getAttribute("data-confirm"))) e.preventDefault(); });
     });
     document.querySelectorAll("form[data-busy]").forEach(function (f) {
@@ -38,7 +49,7 @@
 (function () {
     var box = document.getElementById("spLive");
     if (!box || !window.fetch) return;
-    var url = box.getAttribute("data-url"), count = Number(box.getAttribute("data-count")) || 0, busy = false;
+    var url = box.getAttribute("data-url"), lastAt = box.getAttribute("data-last") || "", done = !!box.getAttribute("data-done"), busy = false;
     var thread = document.getElementById("spThread");
     function fmt(iso) {
         try { return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); } catch (e) { return ""; }
@@ -71,12 +82,10 @@
                     pr.className = "sp-presence " + (j.online ? "on" : "off");
                     pr.lastElementChild.textContent = j.online ? "Our support team is online. New replies appear here automatically." : "Our support team is currently unavailable. Leave us a message and we will get back to you.";
                 }
-                if (j.count > count) {
-                    var fresh = j.messages.slice(Math.max(0, j.messages.length - (j.count - count)));
-                    fresh.forEach(add);
-                    count = j.count;
-                    if (/resolved|closed/.test(j.status)) location.reload();   // show the reopen form
-                }
+                // By time, not by number: a long conversation keeps only its newest 60 messages
+                j.messages.filter(function (m) { return m.at > lastAt; }).forEach(function (m) { add(m); lastAt = m.at; });
+                var draft = document.querySelector(".sp-reply textarea");
+                if (!!j.done !== done && !(draft && draft.value.trim())) location.reload();   // finished or reopened: show the right buttons (not while typing)
                 var seen = document.getElementById("spSeen"), last = j.messages[j.messages.length - 1];
                 if (seen && last && last.from === "user") seen.textContent = j.seenByStayora && j.seenByStayora >= last.at ? "Seen by Stayora" : "Sent";
             })

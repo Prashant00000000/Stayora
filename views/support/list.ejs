@@ -31,6 +31,18 @@
         <span>Try <a href="#assistant">Smart Help</a> first: most refund and payment questions are answered instantly. You can still join the call queue below.</span></div>
       </div>
     <% } %>
+    <% if (myCall) { %>
+      <div class="so-box cb-queue" role="status"><i class="fa-solid fa-phone" aria-hidden="true"></i>
+        <div><b><%= myCall.pos ? "Your call request is in: you are #" + myCall.pos + " in line." : "We tried to call you but couldn't reach you." %></b>
+        <span><% if (myCall.pos) { %>We expect to call the number ending <%= myCall.last4 %> in <%= myCall.lang %>, <%= myCall.when %>. Call hours: <%= callInfo.hours %>.<% } else { %>Ask for the call again, or cancel it if you don't need it any more.<% } %></span></div>
+      </div>
+      <div class="sp-actions">
+        <% if (!myCall.pos) { %><form method="POST" action="/support/<%= myCall.id %>/reopen"><button class="sx-btn" type="submit"><i class="fa-solid fa-phone"></i> Call me again</button></form><% } %>
+        <a class="sx-btn sx-btn-ghost" href="/support/<%= myCall.id %>">Open request</a>
+        <form method="POST" action="/support/<%= myCall.id %>/cancel"><button class="sx-btn sx-btn-ghost sp-danger" type="submit" data-confirm="Cancel this call request? We will not call you."><i class="fa-solid fa-xmark"></i> Cancel call request</button></form>
+      </div>
+      <details class="sp-more"><summary>Change the number or language</summary>
+    <% } %>
     <p class="ap-mute">Still stuck? Leave a call request and our team will call you back. Call hours: <%= callInfo.hours %>.<% if (callInfo.waiting) { %> <%= callInfo.waiting %> <%= callInfo.waiting === 1 ? "person is" : "people are" %> in line; if you join now we expect to call you <%= callInfo.when %>.<% } %></p>
     <form method="POST" action="/support/callback" class="ap-form cb-form">
       <fieldset class="cb-lang"><legend>Which language would you like on the call?</legend>
@@ -41,27 +53,43 @@
       </label>
       <label>What is it about? <small>(optional)</small><input type="text" name="note" maxlength="300" placeholder="e.g. refund for booking STY-AB12CD"></label>
       <div class="cb-actions">
-        <button class="sx-btn" type="submit"><i class="fa-solid fa-phone"></i> Request a call</button>
+        <button class="sx-btn" type="submit"><i class="fa-solid fa-phone"></i> <%= myCall ? "Update my call request" : "Request a call" %></button>
         <% if (SUPPORT_WHATSAPP) { %><a class="sx-btn sx-btn-ghost" href="https://wa.me/<%= SUPPORT_WHATSAPP %>?text=<%= encodeURIComponent("Hi Stayora, I need help. My username: " + currentUser.username) %>" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> WhatsApp us</a><% } %>
       </div>
       <p class="ap-mute"><i class="fa-solid fa-lock"></i> Only the Stayora team sees your number. We never ask for OTP, card or password on a call.</p>
     </form>
+    <% if (myCall) { %></details><% } %>
   </section>
 
-  <section class="ap-card">
+  <section class="ap-card" id="requests">
     <h3>Your requests</h3>
-    <% if (!tickets.length) { %><p class="ap-mute">You have not contacted support yet. Most answers are also in the <a href="/help">Help Center</a>.</p><% } %>
-    <div class="ib-list">
-      <% tickets.forEach(t => { const st = t.status; %>
-        <a class="ib-row<%= t.unreadUser ? ' unread' : '' %>" href="/support/<%= t._id %>">
-          <span class="ib-ph"><i class="fa-regular fa-life-ring"></i></span>
+    <% if (!tickets.length) { %><p class="ap-mute">You have no support requests. Most answers are also in the <a href="/help">Help Center</a>.</p><% } %>
+    <% const row = (t) => { const done = doneTickets.includes(t), call = t.category === 'callback'; %>
+      <div class="sp-item">
+        <a class="ib-row<%= t.unreadUser ? ' unread' : '' %><%= done ? ' sp-done' : '' %>" href="/support/<%= t._id %>">
+          <span class="ib-ph"><i class="<%= call ? 'fa-solid fa-phone' : 'fa-regular fa-life-ring' %>"></i></span>
           <span class="ib-main">
             <b><%= t.subject %></b><small><%= t.ref %> · <%= CATEGORIES[t.category] %><%= t.bookingCode ? ' · ' + t.bookingCode : '' %></small>
-            <span class="ib-last"><span class="chip <%= TONE[st] || 'warn' %>"><%= STATUSES[st] %></span></span>
+            <span class="ib-last"><span class="chip <%= TONE[t.status] || 'warn' %>"><%= STATUSES[t.status] %></span></span>
           </span>
           <span class="ib-meta"><small><%= fmtDateTime(t.lastMessageAt) %></small><% if (t.unreadUser) { %><span class="sn-badge">new</span><% } %></span>
         </a>
-      <% }) %>
-    </div>
+        <% if (done) { %>
+          <form method="POST" action="/support/<%= t._id %>/remove"><button class="sp-x" type="submit" aria-label="Remove <%= t.ref %> from my list"><i class="fa-regular fa-trash-can"></i> <span>Remove</span></button></form>
+        <% } else { %>
+          <form method="POST" action="/support/<%= t._id %>/cancel"><button class="sp-x" type="submit" aria-label="Cancel <%= t.ref %>" data-confirm="<%= call ? 'Cancel this call request? We will not call you.' : 'Cancel this request? Use this if you don\'t need help with it any more.' %>"><i class="fa-solid fa-xmark"></i> <span>Cancel</span></button></form>
+        <% } %>
+      </div>
+    <% } %>
+    <% if (openTickets.length) { %>
+      <h4 class="sp-h">Open <span class="chip warn"><%= openTickets.length %></span></h4>
+      <div class="ib-list"><% openTickets.forEach(row) %></div>
+    <% } %>
+    <% if (doneTickets.length) { %>
+      <div class="sp-hrow"><h4 class="sp-h">Finished <span class="chip done"><%= doneTickets.length %></span></h4>
+        <form method="POST" action="/support/remove-finished"><button class="sx-link-btn" type="submit" data-confirm="Remove all finished requests from your list?">Remove all finished</button></form></div>
+      <div class="ib-list"><% doneTickets.forEach(row) %></div>
+    <% } %>
   </section>
 </div>
+<script src="<%= asset('/js/support.js') %>" defer></script>

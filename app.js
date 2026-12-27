@@ -339,7 +339,7 @@ app.use((req, res, next) => {
     Promise.all([
         Message.countDocuments({ to: req.user._id, readAt: null }),
         SupportTicket.countDocuments({ user: req.user._id, unreadUser: true }),
-        req.user.role === "admin" ? SupportTicket.countDocuments({ status: { $in: ["open", "escalated"] } }) : 0,
+        req.user.role === "admin" ? SupportTicket.countDocuments({ $or: [{ status: { $in: ["open", "escalated"] } }, { status: { $in: SupportTicket.ACTIVE }, unreadAdmin: true }] }) : 0,
         // New listings waiting for approval (admins), and whether this user hosts anything (shows "Host dashboard")
         req.user.role === "admin" ? Listing.countDocuments({ approval: "pending" }) : 0,
         req.user.role === "admin" ? true : Listing.exists({ owner: req.user._id }),

@@ -782,6 +782,111 @@ describe("call alerts, queue, busy mode, call outcomes", () => {
   });
 });
 
+describe("finishing support requests: cancel, remove, close, delete", () => {
+  const SupportTicket = require("../Models/supportTicket.js");
+  const Notification = require("../Models/notification.js");
+  const callQueue = require("../services/callQueue.js");
+  const sla = require("../services/supportSla.js");
+  const ask = async (c, u, subject, category = "technical") => { await c.post("/support", { category, subject, body: "Something is wrong here" }); return SupportTicket.findOne({ user: u._id, subject }); };
+  // straight into the database: the form takes at most 5 call requests an hour from one address
+  const call = (u) => SupportTicket.create({ user: u._id, userName: u.username, userEmail: u.email, category: "callback", priority: "urgent", urgent: true, callbackLast4: "0011", callbackLang: "hi", subject: "Please call me (Hindi)", messages: [{ from: "user", body: "Please call me" }] });
+  before(async () => { await SupportTicket.deleteMany({}); });
+
+  it("a user cancels a call request: it leaves the queue and the admin can't call it any more", async () => {
+    const t = await call(guestU);
+    assert.equal(await callQueue.waiting(), 1);
+    assert.match(await (await guest.get("/support")).text(), /you are #1 in line[\s\S]*Cancel call request/);
+    assert.equal((await guest2.post(`/support/${t._id}/cancel`)).status, 404, "only your own request");
+    assert.equal((await SupportTicket.findById(t._id)).status, "open");
+    await guest.post(`/support/${t._id}/cancel`);
+    assert.equal((await SupportTicket.findById(t._id)).status, "closed");
+    assert.equal(await callQueue.waiting(), 0);
+    await admin.post(`/admin/support/${t._id}/called`, { outcome: "reached" });
+    assert.equal((await SupportTicket.findById(t._id)).status, "closed", "a cancelled call stays cancelled");
+    assert.ok((await (await guest.get("/support")).text()).includes("Request a call"), "a new call can be requested");
+  });
+
+  it("a call someone took or that waited long stays in line, and isn't escalated at night", async () => {
+    const t = await call(guest2U);
+    await admin.post(`/admin/support/${t._id}/update`, { assign: "me" });
+    assert.equal((await SupportTicket.findById(t._id)).status, "assigned");
+    assert.equal(await callQueue.waiting(), 1);
+    assert.match(await (await guest2.get(`/support/${t._id}`)).text(), /You are #1 in the call queue/);
+    await SupportTicket.collection.updateOne({ _id: t._id }, { $set: { lastMessageAt: new Date(Date.now() - 9 * 3600000) } });
+    await sla.sweep();
+    assert.equal((await SupportTicket.findById(t._id)).status, "assigned");
+    // no answer: the user is told and gets back in line with one click, without typing the number again
+    const bells = await Notification.countDocuments({ user: guest2U._id, title: "We tried to call you" });
+    await admin.post(`/admin/support/${t._id}/called`, { outcome: "no_answer" });
+    assert.equal(await Notification.countDocuments({ user: guest2U._id, title: "We tried to call you" }), bells + 1);
+    assert.ok((await (await guest2.get(`/support/${t._id}`)).text()).includes("Call me again"));
+    await guest2.post(`/support/${t._id}/reopen`);
+    assert.equal(await callQueue.waiting(), 1);
+    await admin.post(`/admin/support/${t._id}/called`, { outcome: "reached" });
+  });
+
+  it("a user removes a finished request from the list, not an open one; a new reply brings it back", async () => {
+    const t = await ask(guest, guestU, "Map does not load");
+    await guest.post(`/support/${t._id}/remove`);
+    assert.ok((await (await guest.get("/support")).text()).includes("Map does not load"), "still open: stays");
+    await guest.post(`/support/${t._id}/resolve`);
+    assert.equal((await guest2.post(`/support/${t._id}/remove`)).status, 404);
+    await guest.post(`/support/${t._id}/remove`);
+    assert.ok(!(await (await guest.get("/support")).text()).includes("Map does not load"));
+    assert.ok(await SupportTicket.exists({ _id: t._id }), "Stayora still has it");
+    await admin.post(`/admin/support/${t._id}/reply`, { body: "We also fixed the zoom." });
+    assert.ok((await (await guest.get("/support")).text()).includes("Map does not load"));
+    await guest.post(`/support/${t._id}/resolve`);
+    await guest.post("/support/remove-finished");
+    assert.ok(!(await (await guest.get("/support")).text()).includes("Map does not load"));
+  });
+
+  it("an admin closes without a reply, reopens, and deletes only finished requests", async () => {
+    const t = await ask(guest2, guest2U, "Sent by mistake");
+    await admin.post(`/admin/support/${t._id}/delete`);
+    assert.ok(await SupportTicket.exists({ _id: t._id }), "an open request can't be deleted");
+    for (const p of ["close", "delete"]) assert.equal((await guest2.post(`/admin/support/${t._id}/${p}`)).status, 403, p);
+    let r = await admin.post(`/admin/support/${t._id}/close`, { next: "/admin/support?status=" });
+    assert.equal(loc(r), "/admin/support?status=");
+    assert.equal(loc(await admin.post(`/admin/support/${t._id}/close`, { next: "https://evil.example" })), `/admin/support/${t._id}`);
+    assert.equal((await SupportTicket.findById(t._id)).status, "closed");
+    assert.match(await (await guest2.get(`/support/${t._id}`)).text(), /This request was closed/);
+    await admin.post(`/admin/support/${t._id}/reply`, { body: "Too late to answer" });
+    assert.equal((await SupportTicket.findById(t._id)).status, "closed", "a reply doesn't silently reopen it");
+    await admin.post(`/admin/support/${t._id}/update`, { status: "open" });
+    const again = await SupportTicket.findById(t._id);
+    assert.equal(again.status, "open"); assert.ok(!again.resolvedAt && !again.resolution);
+    await admin.post(`/admin/support/${t._id}/update`, { status: "closed", priority: "low" });
+    const c = await SupportTicket.findById(t._id);
+    assert.equal(c.status, "closed"); assert.equal(c.priority, "low", "other changes in the same form are kept");
+    r = await admin.post(`/admin/support/${t._id}/delete`);
+    assert.equal(await SupportTicket.exists({ _id: t._id }), null);
+    assert.equal(await Notification.countDocuments({ link: `/support/${t._id}` }), 0, "no notification to a missing page");
+    assert.equal((await guest2.get(`/support/${t._id}`)).status, 404);
+  });
+
+  it("many at once: close, delete ticked finished ones, and 'handled by' limits who gets a reply", async () => {
+    await SupportTicket.deleteMany({});
+    const mk = (n, x = {}) => SupportTicket.create({ user: guestU._id, userName: "fguest", category: "technical", subject: "Many " + n, messages: [{ from: "user", body: "Hi" }], ...x });
+    const [a, b, d] = [await mk(1, { assignedTo: adminU._id, assignedName: "me" }), await mk(2), await mk(3, { status: "closed" })];
+    await admin.post("/admin/support/bulk", { scope: "all", assigned: "me", action: "reply", body: "Only for my requests" });
+    const st = async (x) => (await SupportTicket.findById(x._id)).status;
+    assert.equal(await st(a), "answered"); assert.ok((await SupportTicket.findById(a._id)).firstResponseAt);
+    assert.equal(await st(b), "open", "someone else's request gets no reply");
+    await admin.post("/admin/support/bulk", { scope: "all", status: "all", action: "reply", body: "To everyone with an open one" });
+    assert.equal(await st(d), "closed", "closed ones stay closed");
+    await admin.post("/admin/support/bulk", { scope: "all", status: "all", action: "delete" });
+    assert.equal(await SupportTicket.countDocuments(), 3, "delete needs ticked requests");
+    const ids = new URLSearchParams([["scope", "selected"], ["action", "delete"], ["ids", String(a._id)], ["ids", String(d._id)]]);
+    await admin.post("/admin/support/bulk", ids);
+    assert.equal(await SupportTicket.exists({ _id: d._id }), null); assert.ok(await SupportTicket.exists({ _id: a._id }), "open ones are kept");
+    await admin.post("/admin/support/bulk", { scope: "all", action: "close" });
+    assert.equal(await SupportTicket.countDocuments({ status: "closed" }), 2);
+    const page = await (await admin.get("/admin/support?status=done")).text();
+    assert.ok(page.includes("Many 1") && page.includes("Delete"));
+  });
+});
+
 describe("continue with Google (OAuth with state + PKCE)", () => {
   const oauth = require("../services/oauth.js");
   const realFinish = oauth.finish;

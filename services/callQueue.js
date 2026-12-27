@@ -47,11 +47,15 @@ function isOpenNow(now = new Date()) {
     return h >= open && h < close;
 }
 
-const waiting = () => SupportTicket.countDocuments({ category: "callback", status: "open" });
+// Still to be called. A request someone took ("assigned") or that waited too long ("escalated") is still in line.
+const IN_LINE = ["open", "assigned", "in_progress", "escalated"];
+const inLine = { category: "callback", status: { $in: IN_LINE } };
+const waiting = () => SupportTicket.countDocuments(inLine);
+const nextInLine = () => SupportTicket.findOne(inLine).sort({ _id: 1 }).select("_id").lean();
 
 async function positionOf(t) {
-    if (t.category !== "callback" || t.status !== "open") return null;
-    return 1 + await SupportTicket.countDocuments({ category: "callback", status: "open", _id: { $lt: t._id } });
+    if (t.category !== "callback" || !IN_LINE.includes(t.status)) return null;
+    return 1 + await SupportTicket.countDocuments({ ...inLine, _id: { $lt: t._id } });
 }
 
-module.exports = { estimate, whenText, waiting, positionOf, hoursText, isOpenNow, BUSY_AT };
+module.exports = { IN_LINE, nextInLine, estimate, whenText, waiting, positionOf, hoursText, isOpenNow, BUSY_AT };
