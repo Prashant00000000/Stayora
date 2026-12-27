@@ -191,12 +191,13 @@ const recentAuth = (req, ms = REAUTH_MS) => !!(req.session && req.session.authAt
 
 // For actions that could lock the owner out or give someone lasting access (add a passkey, connect Google...).
 // An old or stolen session must log in again first.
-function requireRecentAuth({ setFlash, wantsJson }) {
+// back: the page to open after that login (normally the page asked for, or the profile).
+function requireRecentAuth({ setFlash, wantsJson, back: page = "" }) {
     return (req, res, next) => {
         if (recentAuth(req)) return next();
         const msg = "For your safety, please log in again to do that.";
         if (wantsJson(req)) return res.status(403).json({ ok: false, message: msg, reauth: true });
-        const back = req.method === "GET" ? req.originalUrl : "/profile";
+        const back = page || (req.method === "GET" ? req.originalUrl : "/profile");
         req.logout(() => {
             req.session.returnTo = back;
             setFlash(req, "error", msg);

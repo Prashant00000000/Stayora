@@ -38,6 +38,15 @@
   <% if (!blockers.length) { %>
   <section class="ap-card da-do">
     <h3>Delete my account</h3>
+    <% if (!loggedInLately) { %>
+    <p>You logged in a while ago. For your safety, log in again to continue.</p>
+    <form method="POST" action="/account/delete/login">
+      <div class="sp-actions">
+        <a class="sx-btn sx-btn-ghost" href="/profile">Keep my account</a>
+        <button class="sx-btn" type="submit"><i class="fa-solid fa-lock" aria-hidden="true"></i> Log in again</button>
+      </div>
+    </form>
+    <% } else { %>
     <form method="POST" action="/account/delete" class="ap-form">
       <label>Type your username (<%= currentUser.username %>) to confirm<input type="text" name="username" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
       <% if (needPassword) { %><label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
@@ -46,6 +55,7 @@
         <button class="sx-btn da-yes" type="submit"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Delete my account</button>
       </div>
     </form>
+    <% } %>
   </section>
   <% } %>
 </div>

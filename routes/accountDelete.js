@@ -9,14 +9,17 @@ const PASSKEY_MS = 10 * 60 * 1000;     // just logged in with a passkey: no pass
 
 module.exports = function ({ wrapAsync, isLoggedIn, setFlash, authLimiter }) {
     const router = express.Router();
-    // An old or stolen session must log in again first
-    const recent = security.requireRecentAuth({ setFlash, wantsJson: () => false });
+    // Reading the page is fine with any login. To delete, an old or stolen session must log in again first.
+    const recent = security.requireRecentAuth({ setFlash, wantsJson: () => false, back: "/account/delete" });
     const needPassword = (req) => authService.hasPassword(req.user) && !(req.session.strongAuthAt && Date.now() - req.session.strongAuthAt < PASSKEY_MS);
 
-    router.get("/account/delete", isLoggedIn, recent, wrapAsync(async (req, res) => {
+    router.get("/account/delete", isLoggedIn, wrapAsync(async (req, res) => {
         const [blockers, has] = await Promise.all([accounts.blockers(req.user), accounts.summary(req.user)]);
-        res.render("users/delete-account.ejs", { pageTitle: "Delete your account", blockers, has, needPassword: needPassword(req) });
+        res.render("users/delete-account.ejs", { pageTitle: "Delete your account", blockers, has, needPassword: needPassword(req), loggedInLately: security.recentAuth(req) });
     }));
+
+    // "Log in again" button on that page
+    router.post("/account/delete/login", isLoggedIn, recent, (req, res) => res.redirect("/account/delete"));
 
     router.post("/account/delete", isLoggedIn, authLimiter, recent, wrapAsync(async (req, res, next) => {
         const no = (msg) => { setFlash(req, "error", msg); res.redirect("/account/delete"); };
