@@ -155,7 +155,7 @@ html[data-theme="dark"] .pg-lost .sx-pagehead { background: radial-gradient(1.5p
 .pg-lost .sx-pagehead > div:first-child { flex: 1 1 420px; padding-bottom: 56px; }
 .pg-code { margin: 0 0 14px -.03em; font: 800 clamp(6.4rem, 19vw, 13rem)/.8 var(--font-display); letter-spacing: -.055em; color: transparent; background: linear-gradient(180deg, #6d5bf0 8%, #ff4f72 58%, #ffb545); -webkit-background-clip: text; background-clip: text; }
 .pg-lost h1 { font-size: clamp(1.9rem, 4.4vw, 3.1rem) !important; }
-.pg-lost .pg-sub { font-size: 1.14rem; max-width: 46ch; }
+.pg-lost .pg-sub { font-size: 1.14rem; max-width: 46ch; } .pg-lost .pg-sub.small { margin-top: 20px; font-size: .95rem; }
 .pg-lost .ho { height: clamp(150px, 25vw, 290px) !important; }
 .pg-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
 
