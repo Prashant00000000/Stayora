@@ -1,0 +1,51 @@
+<% layout('layouts/boilerplate') %>
+<% const n = (x, one, more) => x === 1 ? '1 ' + one : x + ' ' + more; %>
+<div class="ap da">
+  <a class="ap-back" href="/profile"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Your profile</a>
+  <div class="sx-pagehead" data-tone="mountain"><div><h1>Delete your account</h1><p>This is permanent. We can't bring the account back.</p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
+
+  <% if (blockers.length) { %>
+  <section class="ap-card da-stop">
+    <h3>Finish this first</h3>
+    <p>You can delete your account when nothing below is open.</p>
+    <ul>
+      <% blockers.forEach(b => { %><li><span><%= b.text %></span><a class="sx-btn sx-btn-ghost" href="<%= b.link %>"><%= b.label %></a></li><% }) %>
+    </ul>
+  </section>
+  <% } %>
+
+  <div class="da-two">
+    <section class="ap-card">
+      <h3>What is deleted</h3>
+      <ul class="da-list da-gone">
+        <li>Your name, email, phone number, password and passkeys</li>
+        <% if (has.listings) { %><li><b><%= n(has.listings, 'listing', 'listings') %></b>, with photos and reviews</li><% } %>
+        <li>Your messages with hosts and guests</li>
+        <li>Support requests, wishlist, saved searches and notifications</li>
+      </ul>
+    </section>
+    <section class="ap-card">
+      <h3>What stays</h3>
+      <ul class="da-list">
+        <li>Booking and payment records<% if (has.bookings) { %> (<%= n(has.bookings, 'booking', 'bookings') %>)<% } %>, without your email. If real money was paid, the invoice keeps your name</li>
+        <li><% if (has.reviews) { %><b><%= n(has.reviews, 'review', 'reviews') %></b> you wrote, shown<% } else { %>Reviews you wrote, shown<% } %> as "Deleted user". Want them gone? Delete them on the listing page first</li>
+        <li>Security log entries, without your name, for up to 180 days</li>
+      </ul>
+      <p class="ap-mute">Need a ticket or an invoice later? Download it from <a href="/trips">My trips</a> now.</p>
+    </section>
+  </div>
+
+  <% if (!blockers.length) { %>
+  <section class="ap-card da-do">
+    <h3>Delete my account</h3>
+    <form method="POST" action="/account/delete" class="ap-form">
+      <label>Type your username (<%= currentUser.username %>) to confirm<input type="text" name="username" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <% if (needPassword) { %><label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
+      <div class="sp-actions">
+        <a class="sx-btn sx-btn-ghost" href="/profile">Keep my account</a>
+        <button class="sx-btn da-yes" type="submit"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Delete my account</button>
+      </div>
+    </form>
+  </section>
+  <% } %>
+</div>

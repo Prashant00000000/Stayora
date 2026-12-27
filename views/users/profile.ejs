@@ -202,7 +202,7 @@
       <section class="ap-card" id="activity">
         <h3>Recent security activity</h3>
         <% const ev = (typeof events !== 'undefined' && events) || []; %>
-        <% const EV = { login: 'Logged in', login_failed: 'Wrong password', login_locked: 'Login blocked (too many tries)', account_locked: 'Password login paused', '2fa_failed': 'Wrong 2-step code', '2fa_backup_used': '2-step backup code used', '2fa_enabled': '2-step verification turned on', '2fa_disabled': '2-step verification turned off', '2fa_disable_failed': 'Failed try to turn off 2-step', passkey_added: 'Passkey added', passkey_removed: 'Passkey removed', password_changed: 'Password changed', password_reset: 'Password reset', reset_requested: 'Password reset email asked for', recovery_codes_made: 'Recovery codes made', recovery_code_used: 'Recovery code used', recovery_code_failed: 'Wrong recovery code', oauth_connected: 'Account connected', oauth_removed: 'Account removed', session_ended: 'A device was logged out', sessions_ended: 'Other devices logged out', logout: 'Logged out', login_suspended: 'Login refused (suspended)', oauth_failed: 'Google/GitHub sign-in failed', admin_action: 'Admin action' }; %>
+        <% const EV = { login: 'Logged in', login_failed: 'Wrong password', login_locked: 'Login blocked (too many tries)', account_locked: 'Password login paused', '2fa_failed': 'Wrong 2-step code', account_delete_failed: 'Wrong password when deleting the account', '2fa_backup_used': '2-step backup code used', '2fa_enabled': '2-step verification turned on', '2fa_disabled': '2-step verification turned off', '2fa_disable_failed': 'Failed try to turn off 2-step', passkey_added: 'Passkey added', passkey_removed: 'Passkey removed', password_changed: 'Password changed', password_reset: 'Password reset', reset_requested: 'Password reset email asked for', recovery_codes_made: 'Recovery codes made', recovery_code_used: 'Recovery code used', recovery_code_failed: 'Wrong recovery code', oauth_connected: 'Account connected', oauth_removed: 'Account removed', session_ended: 'A device was logged out', sessions_ended: 'Other devices logged out', logout: 'Logged out', login_suspended: 'Login refused (suspended)', oauth_failed: 'Google/GitHub sign-in failed', admin_action: 'Admin action' }; %>
         <% if (!ev.length) { %><p class="ap-mute">Nothing yet.</p><% } else { %>
           <ul class="sec-list sec-events">
             <% ev.forEach(e => { %>
@@ -234,6 +234,13 @@
         <p class="ap-mute">Please follow the <a href="/terms">terms</a>. Repeated problems can lead to suspension.</p>
       </section>
       <% } %>
+
+      <!-- Delete account -->
+      <section class="ap-card" id="delete">
+        <h3>Delete account</h3>
+        <p>Close your account and remove your personal details. You see exactly what goes before you confirm.</p>
+        <a class="sx-btn sx-btn-ghost sp-danger" href="/account/delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Delete my account</a>
+      </section>
 
     </div>
   </div>

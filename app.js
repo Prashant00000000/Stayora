@@ -30,6 +30,7 @@ const BookingNight = require("./Models/bookingNight.js");
 const Payment = require("./Models/payment.js");
 const ContactMessage = require("./Models/contact.js");
 const bookingService = require("./services/bookingService.js");
+const { deleteListing } = require("./services/listingDelete.js");
 const alerts = require("./services/alerts.js");
 const pricing = require("./utils/pricing.js");
 const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
@@ -1184,19 +1185,9 @@ app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(
     const upcoming = await Booking.exists({ listing: id, status: "confirmed", checkOut: { $gt: pricing.todayIST() } });
     if (upcoming) throw new Expresserror("This listing has upcoming bookings. Cancel them first, then delete the listing.", 409);
 
-    const deletedListing = await Listing.findByIdAndDelete(id);
-
-    if (!deletedListing) {
-        throw new Expresserror("Listing Not Found", 404);
-    }
-
-    await Review.deleteMany({ _id: { $in: deletedListing.reviews } });
-    await User.updateMany({ wishlist: deletedListing._id }, { $pull: { wishlist: deletedListing._id } });   // kisi ki wishlist mein bhi na rahe
-    removeStored(photoUtil.photosOf(deletedListing).map(p => p.url)).catch(() => { });   // sirf apni uploads; bahar ke links ko kuch nahi hota
-    await BookingNight.deleteMany({ listing: deletedListing._id });                                    // calendar saaf
-    await Booking.updateMany({ listing: deletedListing._id, status: "pending_payment" }, { status: "cancelled" });
-
-    await bookingService.coupons.releaseFor({ listing: deletedListing._id });
+    const photos = await deleteListing(id);   // reviews, wishlists, calendar aur unpaid holds bhi (services/listingDelete.js)
+    if (!photos) throw new Expresserror("Listing Not Found", 404);
+    removeStored(photos).catch(() => { });   // sirf apni uploads; bahar ke links ko kuch nahi hota
     clearCache();
     setFlash(req, "success", "Listing deleted");
     res.redirect("/listings");
@@ -1298,6 +1289,8 @@ app.delete("/listings/:id/reviews/:reviewId", isLoggedIn, reviewDeleteLimiter, w
 // 404 ERROR HANDLING MIDDLEWARE
 // Account (verify email, reset password, profile, OTP)
 app.use(accountRouter);
+// "Delete my account"
+app.use(require("./routes/accountDelete.js")({ wrapAsync, isLoggedIn, setFlash, authLimiter }));
 // Passkeys and recovery codes (other ways in when the password is forgotten)
 app.use(require("./routes/recovery.js")({ User, wrapAsync, Expresserror, isLoggedIn, setFlash, authLimiter, makeLimiter, safePath }));
 // Sessions list ("log out other devices") and the admin security log
