@@ -1951,7 +1951,20 @@ describe("Delete my account", () => {
   it("an old login has to log in again first", async () => {
     const c = client(), u = await signup(c, "delold");
     const realNow = Date.now;
-    try { Date.now = () => realNow() + 40 * 60 * 1000; assert.equal(loc(await go(c, { username: "delold", password: PW })), "/login"); } finally { Date.now = realNow; }
-    assert.ok(await User.exists({ _id: u._id }));
+    const later = async (f) => { try { Date.now = () => realNow() + 40 * 60 * 1000; return await f(); } finally { Date.now = realNow; } };
+    // looking is fine: the page opens, nobody is logged out, and it offers a new login instead of the delete form
+    const r = await later(() => c.get("/account/delete")), page = await r.text();
+    assert.equal(r.status, 200);
+    assert.match(page, /action="\/account\/delete\/login"/);
+    assert.doesNotMatch(page, /action="\/account\/delete"/);
+    assert.equal((await c.get("/profile")).status, 200, "still logged in");
+    assert.equal(loc(await later(() => go(c, { username: "delold", password: PW }))), "/login", "deleting is not");
+    assert.ok(await User.exists({ _id: u._id, disabled: { $ne: true } }));
+    assert.equal(loc(await c.post("/login", { username: "delold", password: PW })), "/account/delete", "the new login leads back");
+    assert.match(await (await c.get("/account/delete")).text(), /action="\/account\/delete"/);
+    assert.equal(loc(await later(() => c.post("/account/delete/login", {}))), "/login", "the button logs in again");
+    assert.equal(loc(await c.post("/login", { username: "delold", password: PW })), "/account/delete");
+    assert.equal(loc(await c.post("/account/delete/login", {})), "/account/delete", "nothing to do with a new login");
+    assert.match(await (await c.get("/profile")).text(), /class="pf-del" href="\/account\/delete"/, "the profile links to it");
   });
 });
