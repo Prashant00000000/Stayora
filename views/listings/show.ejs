@@ -171,7 +171,7 @@
 
           <div class="sy-rev-list" id="syRevList">
             <% reviews.forEach(r => { %>
-              <article class="sy-rev">
+              <article class="sy-rev" id="rev-<%= r._id %>">
                 <div class="sy-rev-top">
                   <span class="sy-avatar" aria-hidden="true"><%= nameOf(r).charAt(0).toUpperCase() %><%- avatarImg(r.author && _reviewers[String(r.author)], 48) %></span>
                   <div class="sy-rev-who">
@@ -187,6 +187,19 @@
                 <%- stars(Number(r.rating) || 0) %>
                 <p class="sy-rev-text clamp"><%= r.comment || r.review || '' %></p>
                 <button type="button" class="sy-rev-more" hidden>Show more <i class="fa-solid fa-chevron-right"></i></button>
+                <% const _rp = r.reply && r.reply.text ? r.reply : null, _rh = !!(_uid && _host && String(listing.owner._id) === _uid), _rn = '/listings/' + listing._id + (reviews.length > 6 ? '?rl=' + reviews.length : '') + '#rev-' + r._id; %>
+                <% if (_rp) { %>
+                  <div class="rr">
+                    <div class="rr-top"><span class="rr-av" aria-hidden="true"><%= (_host || 'H').charAt(0).toUpperCase() %><%- avatarImg(listing.owner, 34) %></span><span><b>Reply from <%= _host || 'the host' %></b><small>Host · <%= fmtDate(_rp.at) %><%= _rp.editedAt ? ' · edited' : '' %></small></span></div>
+                    <p class="rr-text"><%= _rp.text %></p>
+                  </div>
+                <% } %>
+                <% if (_rh || (_rp && _user && _user.role === 'admin')) { %>
+                  <div class="rr-act">
+                    <% if (_rh) { %><%- include('../includes/review-reply-form', { r, listingId: listing._id, next: _rn }) %><% } %>
+                    <% if (_rp) { %><form method="POST" action="/listings/<%= listing._id %>/reviews/<%= r._id %>/reply/remove" data-confirm="Remove this reply? The review itself stays."><input type="hidden" name="next" value="<%= _rn %>"><button class="rr-x" type="submit"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Remove reply</button></form><% } %>
+                  </div>
+                <% } %>
               </article>
             <% }) %>
           </div>
@@ -216,7 +229,7 @@
           </div>
         <% } else if (typeof reviewGate !== 'undefined' && reviewGate) { %>
           <div class="sy-login-card">
-            <i class="fa-regular fa-<%= reviewGate === 'owner' ? 'house' : 'calendar-check' %>"></i>
+            <i class="<%= reviewGate === 'owner' ? 'fa-solid fa-house' : 'fa-regular fa-calendar-check' %>"></i>
             <h4><%= reviewGate === 'owner' ? "This is your listing" : "Reviews come from real guests" %></h4>
             <p><%= reviewGate === 'owner' ? "Hosts can't review their own place." : "You can write a review after you have stayed here. Book your dates above, and once you have checked in the review form opens up." %></p>
           </div>
