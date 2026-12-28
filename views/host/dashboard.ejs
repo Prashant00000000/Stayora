@@ -30,6 +30,19 @@
     <% }) %>
   </section>
 
+  <section class="ap-card" id="reviews">
+    <h3>Guest reviews<% if (toAnswerCount) { %> <span class="chip warn"><%= toAnswerCount %> without a reply</span><% } %></h3>
+    <% if (!toAnswer.length) { %><p class="ap-mute"><%= hasReviews ? 'You have replied to every review.' : 'No reviews yet. When a guest writes one, you can reply here.' %></p><% } %>
+    <% toAnswer.forEach(r => { %>
+      <div class="hd-rev">
+        <p class="hd-rev-top"><b><%= r.name || 'Guest' %></b> <span class="hd-stars" role="img" aria-label="<%= r.rating %> out of 5"><i class="fa-solid fa-star" aria-hidden="true"></i> <%= r.rating %></span> <a href="/listings/<%= r.on._id %>#reviews"><%= r.on.title %></a> <small><%= fmtDate(r.createdAt) %></small></p>
+        <p class="hd-rev-text"><%= r.comment %></p>
+        <%- include('../includes/review-reply-form', { r, listingId: r.on._id, next: '/host#reviews' }) %>
+      </div>
+    <% }) %>
+    <% if (toAnswerCount > toAnswer.length) { %><p class="ap-mute">Showing the newest <%= toAnswer.length %>. The next ones appear as you reply.</p><% } %>
+  </section>
+
   <section class="ap-card" id="listings">
     <h3>Your listings</h3>
     <% if (!listings.length) { %><p class="ap-mute">You haven't listed a property yet.</p><% } %>

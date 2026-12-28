@@ -16,6 +16,7 @@ const security = require("./services/security.js");
 
 const Listing = require('./Models/listing.js');
 const Review = require("./Models/reviews.js");
+const { notify } = require("./services/notify.js");
 const User = require("./Models/user.js");
 const wrapAsync = require("./utils/wrapAsync.js");
 const Expresserror = require("./utils/ExpressError.js");
@@ -1206,7 +1207,7 @@ app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(
 app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, validateReview, wrapAsync(async (req, res) => {
     let { id } = req.params;
 
-    const listing = await Listing.findById(id).select("reviews owner");
+    const listing = await Listing.findById(id).select("reviews owner title");
 
     if (!listing) {
         throw new Expresserror("Listing Not Found", 404);
@@ -1251,6 +1252,9 @@ app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, validateReview,
         await Review.findByIdAndDelete(review._id);
         throw new Expresserror("Unable to add review to this listing right now.", 409);
     }
+
+    // Tell the host, so they can reply (Host dashboard > Guest reviews)
+    if (listing.owner) await notify(listing.owner, "review:" + review._id, { kind: "listing", title: `New review: ${review.rating} out of 5`, body: `${listing.title}: ${review.comment}`, link: "/host#reviews" }).catch(e => console.error("[review notice]", e.message));
 
     // ?reviewed=1 se "thank you" toast, #reviews se seedha reviews section par
     res.redirect(`/listings/${id}?reviewed=1#reviews`);
@@ -1305,8 +1309,11 @@ app.use(require("./routes/security.js")({ User, wrapAsync, Expresserror, isLogge
 // Bookings, payments, e-ticket, trips
 app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Payment, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter }));
 
+// Host's reply to a review
+app.use(require("./routes/reviewReply.js")({ User, Listing, Review, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, safePath }));
+
 // Host dashboard + Admin panel
-app.use(require("./routes/host.js")({ Listing, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
+app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
 app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
 
 // Guest <-> host messages + inbox

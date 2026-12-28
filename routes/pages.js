@@ -92,6 +92,7 @@ const PAGES = {
         // ---- Hosting
         { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List your property. Add a title, description, photos, nightly price, location and country. The Stayora team checks every new listing; it goes live after an admin approves it, and you see its status on your Host dashboard." },
         { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings, occupancy, and lets you block dates or check guests in with their booking code." },
+        { c: "Hosting", q: "How do I reply to a review?", a: "Open your Host dashboard and go to Guest reviews, or open the review on your listing page, then press Reply. Everyone can read your reply, and the guest is told about it. You can change or remove it later." },
         { c: "Hosting", q: "Who can edit or delete my listing?", a: "Only you, as its owner. A listing with upcoming bookings cannot be deleted until those bookings are cancelled." },
         // ---- Reviews
         { c: "Reviews", q: "How do I leave a review?", a: REVIEWS_OPEN
@@ -270,7 +271,7 @@ const PAGES = {
         "Account details: your username, email address, optional display name, optional profile photo and a hashed password. Your photo is shown on your reviews and on places you host.",
         "Your mobile number, if you add one. It is stored encrypted and only the last 4 digits are shown.",
         "Bookings: dates, guests, price and the booking code. For payments we keep the method, card brand and last 4 digits, never the full card number or CVV.",
-        "Content you post: listings, photos and reviews.",
+        "Content you post: listings, photos, reviews and replies to reviews.",
         "A session cookie that keeps you logged in.",
         "Messages you send through the Contact page."
       ]},

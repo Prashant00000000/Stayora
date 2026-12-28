@@ -1,0 +1,9 @@
+<%# Reply box under a review, for the host. Needs: r (review), listingId, next (page to come back to) %>
+<details class="rr-box">
+  <summary><i class="fa-solid fa-<%= r.reply && r.reply.text ? 'pen' : 'reply' %>" aria-hidden="true"></i> <%= r.reply && r.reply.text ? 'Edit reply' : 'Reply' %></summary>
+  <form method="POST" action="/listings/<%= listingId %>/reviews/<%= r._id %>/reply">
+    <input type="hidden" name="next" value="<%= next %>">
+    <textarea name="reply" rows="3" minlength="2" maxlength="500" required aria-label="Your reply" placeholder="Thank the guest or answer what they wrote"><%= r.reply && r.reply.text || '' %></textarea>
+    <div class="rr-row"><small>Everyone can read this. Up to 500 characters.</small><button class="sx-btn" type="submit"><%= r.reply && r.reply.text ? 'Save reply' : 'Post reply' %></button></div>
+  </form>
+</details>

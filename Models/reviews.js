@@ -37,6 +37,15 @@ const reviewSchema = new Schema({
         type: Schema.Types.ObjectId,
         ref: "Listing"
     },
+    // The host's public answer (routes/reviewReply.js)
+    reply: {
+        type: new Schema({
+            text: { type: String, trim: true, required: true, maxlength: [500, "Reply can be at most 500 characters"] },
+            at: { type: Date, default: Date.now },
+            editedAt: { type: Date }
+        }, { _id: false }),
+        default: undefined
+    },
     createdAt: {
         type: Date,
         default: Date.now,

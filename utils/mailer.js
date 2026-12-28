@@ -195,6 +195,14 @@ const templates = {
             html: layout("How was your stay?", p(`Thanks for staying at <strong>${esc(t)}</strong>. A short review helps other travellers and your host.`), { url: link, label: "Write a review" })
         };
     },
+    // The host answered a guest's review
+    reviewReply(listing, reply, link) {
+        return {
+            subject: `The host replied to your review of ${listing.title}`,
+            text: `The host of ${listing.title} replied to your review:\n\n${reply}\n\n${link}`,
+            html: layout("The host replied to your review", p(`About your stay at <strong>${esc(listing.title)}</strong>:`) + p(esc(reply).replace(/\n/g, "<br>")), { url: link, label: "See the reply" })
+        };
+    },
     // Booking par naya message
     newMessage(b, fromName, body, link) {
         const short = String(body || "").slice(0, 300);

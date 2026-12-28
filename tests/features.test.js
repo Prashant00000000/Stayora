@@ -2018,3 +2018,60 @@ describe("Profile photo", () => {
     assert.equal(await User.exists({ _id: u._id }), null); assert.ok(!there(url));
   });
 });
+
+describe("Host replies to reviews", () => {
+  let host, hostU, guest, guestU, l, rv;
+  const url = (x = "") => `/listings/${l._id}/reviews/${rv._id}/reply${x}`;
+  const fresh = () => Review.findById(rv._id).lean();
+  before(async () => {
+    host = client(); hostU = await signup(host, "rrhost"); guest = client(); guestU = await signup(guest, "rrguest");
+    l = await Listing.create({ title: "Reply Garden House", description: "A green house with a kind host", price: 1800, location: "Ooty", country: "India", owner: hostU._id });
+    rv = await Review.create({ rating: 4, comment: "Lovely garden, cold water in the morning", name: "rrguest", author: guestU._id, listing: l._id });
+    await Listing.updateOne({ _id: l._id }, { reviews: [rv._id] });
+  });
+
+  it("the host replies from the dashboard; the guest is told once; everyone can read it", async () => {
+    const dash = await (await host.get("/host")).text();
+    assert.match(dash, /1 without a reply/); assert.ok(dash.includes(`action="${url()}"`));
+    assert.equal(loc(await host.post(url(), { reply: "  Thank you! <b>The heater</b> is fixed now.  ", next: "/host#reviews" })), "/host#reviews");
+    const r = await fresh();
+    assert.equal(r.reply.text, "Thank you! <b>The heater</b> is fixed now."); assert.equal(r.reply.editedAt, undefined); assert.equal(r.comment, "Lovely garden, cold water in the morning");
+    const page = await (await client().get("/listings/" + l._id)).text();
+    assert.match(page, /Reply from rrhost/); assert.match(page, /&lt;b&gt;The heater/); assert.doesNotMatch(page, /rr-box|rr-x/, "visitors get no buttons");
+    assert.match(await (await host.get("/host")).text(), /You have replied to every review/);
+
+    const first = r.reply.at;
+    assert.equal(loc(await host.post(url(), { reply: "The heater is fixed." })), `/listings/${l._id}#rev-${rv._id}`);
+    const e = await fresh();
+    assert.equal(e.reply.text, "The heater is fixed."); assert.ok(e.reply.editedAt); assert.equal(+e.reply.at, +first);
+    await host.post(url("/remove"), {}); assert.equal((await fresh()).reply, undefined);
+    await host.post(url(), { reply: "Written again" });
+    assert.equal(await require("../Models/notification.js").countDocuments({ user: guestU._id, key: "review-reply:" + rv._id }), 1);
+    assert.equal(mailsTo("rrguest@example.com", /replied to your review/).length, 1, "one email, not one for every change");
+  });
+
+  it("nobody else can write, change or remove it", async () => {
+    const other = client(); await signup(other, "rrother");
+    for (const c of [guest, other]) for (const u of [url(), url("/remove")]) assert.equal((await c.post(u, { reply: "Not my place" })).status, 403);
+    assert.equal(loc(await client().post(url(), { reply: "No login" })), "/login");
+    const mine = await Listing.create({ title: "Other Small House", description: "Somebody else's small house", price: 900, location: "Ooty", country: "India", owner: (await User.findOne({ username: "rrother" }))._id });
+    assert.equal((await other.post(`/listings/${mine._id}/reviews/${rv._id}/reply`, { reply: "Through my own listing" })).status, 404, "a review of another place");
+    assert.equal((await host.post(`/listings/${l._id}/reviews/nope/reply`, { reply: "Hello there" })).status, 404);
+    for (const bad of ["", "   ", "x".repeat(501)]) await host.post(url(), { reply: bad });
+    await host.post(url(), { "reply[$ne]": "x" });
+    assert.equal(loc(await host.post(url(), { reply: "Written again", next: "https://evil.example/" })), "/listings");
+    assert.equal((await fresh()).reply.text, "Written again");
+    const boss = client(), b = await signup(boss, "rrboss"); await User.updateOne({ _id: b._id }, { role: "admin" });
+    assert.equal((await boss.post(url(), { reply: "Admin can't write it" })).status, 403);
+    assert.match(await (await boss.get("/listings/" + l._id)).text(), /Remove reply/);
+    await boss.post(url("/remove"), {}); assert.equal((await fresh()).reply, undefined);
+  });
+
+  it("a new review tells the host", async () => {
+    const c = client(), u = await signup(c, "rrnew"), day = 864e5;
+    await Booking.create({ code: "STY-RRNEW1", listing: l._id, host: hostU._id, guest: u._id, guestName: "rrnew", guestEmail: u.email, checkIn: new Date(Date.now() - 6 * day), checkOut: new Date(Date.now() - 4 * day), nights: 2, guests: 1, status: "confirmed", paymentStatus: "paid", pricePerNight: 1800, subtotal: 3600, serviceFee: 180, taxRate: 5, tax: 120, total: 3900, snapshot: { title: l.title } }).catch(e => assert.fail(e.message));
+    await c.post(`/listings/${l._id}/reviews`, { "review[rating]": "5", "review[comment]": "Warm water and a warm welcome" });
+    const n = await require("../Models/notification.js").findOne({ user: hostU._id, kind: "listing", title: /New review/ }).lean();
+    assert.ok(n); assert.equal(n.title, "New review: 5 out of 5"); assert.equal(n.link, "/host#reviews");
+  });
+});
