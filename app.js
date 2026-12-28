@@ -883,7 +883,7 @@ app.post("/logout", wrapAsync(async (req, res, next) => {
 
 // HOME ROUTE
 app.get('/', wrapAsync(async (req, res) => {
-    const [latest, places, total] = await Promise.all([
+    const [latest, places, total, types] = await Promise.all([
         fetchCards({}, { _id: -1 }, 0, 8),
         cached("homePlaces", 60000, () => Listing.aggregate([
             { $match: { location: { $type: "string" }, ...VISIBLE } },
@@ -891,9 +891,10 @@ app.get('/', wrapAsync(async (req, res) => {
             { $sort: { count: -1, _id: 1 } },
             { $limit: 6 }
         ])),
-        cached("homeTotal", 60000, () => Listing.countDocuments(VISIBLE))
+        cached("homeTotal", 60000, () => Listing.countDocuments(VISIBLE)),
+        cached("homeTypes", 60000, () => Listing.aggregate([{ $match: { ...VISIBLE } }, { $group: { _id: "$category", count: { $sum: 1 } } }]))
     ]);
-    res.render('home.ejs', { share: { path: "/" }, latest, places, totalListings: total, wishIds: wishIdsOf(req) });
+    res.render('home.ejs', { share: { path: "/" }, latest, places, types, totalListings: total, wishIds: wishIdsOf(req) });
 }));
 
 
