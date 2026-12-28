@@ -96,13 +96,13 @@
   </section>
 
   <% if (_places.length) { %>
-  <!-- POPULAR PLACES: every picture is a doorway -->
+  <!-- POPULAR PLACES -->
   <section class="hm-sec">
     <div class="hm-head"><h2><%= t('Popular destinations') %></h2></div>
     <div class="hm-places">
       <% _places.forEach(pl => { const pimg = _placeImg(pl), pset = pimg ? srcsetOf(pimg, [330, 500, 960]) : ''; %>
         <a class="hm-place" href="/listings?q=<%= encodeURIComponent(pl.name) %>">
-          <span class="hm-place-ph"><% if (pimg) { %><img src="<%= sized(pimg, 500) %>"<% if (pset) { %> srcset="<%= pset %>" sizes="(max-width: 760px) 46vw, (max-width: 1100px) 30vw, 210px"<% } %> alt="" loading="lazy" decoding="async" data-img-fallback="remove"><% } %></span>
+          <span class="hm-place-ph"><% if (pimg) { %><img src="<%= sized(pimg, 500) %>"<% if (pset) { %> srcset="<%= pset %>" sizes="(max-width: 760px) 66vw, (max-width: 1020px) 46vw, 370px"<% } %> alt="" loading="lazy" decoding="async" data-img-fallback="remove"><% } %></span>
           <span class="hm-place-txt"><strong><%= pl.name %></strong><small><%= pl.count %> stay<%= pl.count > 1 ? 's' : '' %></small></span>
         </a>
       <% }) %>
