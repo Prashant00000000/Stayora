@@ -7,6 +7,7 @@ const INTENTS = {
     refund: "Refund status",
     payment: "Money taken, no booking",
     booking: "Booking not working",
+    dates: "Change my dates",
     cancel: "Cancel a booking",
     ticket: "My e-ticket / check-in",
     host: "Talk to my host",
@@ -20,6 +21,7 @@ const WORDS = [
     ["safety", ["unsafe", "danger", "emergency", "harass", "police", "fire", "theft", "chori", "khatra", "suraksha", "असुरक्षित", "खतरा", "पुलिस", "सुरक्षा"]],
     ["refund", ["refund", "money back", "paisa wapas", "paise wapas", "paisa nahi aaya", "paise nahi aaye", "rifund", "रिफंड", "पैसा वापस", "पैसे वापस"]],
     ["payment", ["payment", "paid", "deduct", "debited", "kat gaya", "kat gaye", "cut", "charged", "upi", "card", "transaction", "भुगतान", "पेमेंट", "कट गया", "कट गए"]],
+    ["dates", ["change date", "change my date", "change the date", "change booking date", "reschedule", "other dates", "new dates", "date badal", "dates badal", "date badl", "date change", "dates change", "तारीख बदल", "तारीखें बदल"]],
     ["cancel", ["cancel", "radd", "रद्द", "कैंसल"]],
     ["ticket", ["ticket", "e-ticket", "qr", "check in", "check-in", "checkin", "booking code", "slip", "invoice", "टिकट", "चेक इन"]],
     ["host", ["host", "owner", "contact", "message", "call host", "malik", "होस्ट", "मालिक"]],
@@ -97,6 +99,15 @@ function answer(intent, { user, bookings = [], now = new Date() } = {}) {
             lines.push("• After you press Reserve you have 15 minutes to pay; after that the dates are released.");
             if (user && user.emailVerified === false) actions.push(link("Verify email", "/profile#verify"));
             actions.push(link("Browse stays", "/listings"));
+            break;
+        }
+        case "dates": {
+            if (!user) return need("Log in and I will check whether your dates can be changed.");
+            const up = mine.filter(b => b.stage === "confirmed").sort((a, b) => +new Date(a.checkIn) - +new Date(b.checkIn));
+            if (!up.length) { lines.push("You have no upcoming confirmed booking to move."); break; }
+            lines.push("You can move a booking to other free dates yourself, up to " + pricing.RULES.FULL_REFUND_HOURS / 24 + " days before check-in, when the new dates cost the same.");
+            lines.push("Open the booking and press Change dates.");
+            up.slice(0, 3).forEach(b => actions.push(link(`${b.code}, ${day(b.checkIn)}`, `/bookings/${b._id}`)));
             break;
         }
         case "cancel": {

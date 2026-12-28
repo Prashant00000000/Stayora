@@ -153,6 +153,23 @@ const templates = {
             html: layout("You have a new booking", p(`<strong>${esc(b.guestName)}</strong> booked <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`${dateStr(b.checkIn)} to ${dateStr(b.checkOut)} · ${esc(b.guests)} guest(s)<br>Booking code: ${esc(b.code)}<br>Your earnings: ${rupee(b.subtotal)}`), { url: link, label: "Open dashboard" })
         };
     },
+    datesChanged(b, m, link) {
+        const rows = [["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["New check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["New check-out", dateStr(b.checkOut)],
+            ["Old dates", dateStr(m.fromCheckIn) + " to " + dateStr(m.fromCheckOut)], ["Extra to pay", "Nothing"]];
+        return {
+            subject: `Your dates are changed: ${b.code}`,
+            text: `Your booking has new dates.\n\n${rowsText(rows)}\n\nYour new e-ticket is attached. The old one shows the old dates.\n\nDetails: ${link}`,
+            html: layout("Your booking has new dates", rowsTable(rows) + p("Your new e-ticket is attached. The old one shows the old dates."), { url: link, label: "View booking" })
+        };
+    },
+    datesChangedHost(b, m, link) {
+        const old = `${dateStr(m.fromCheckIn)} to ${dateStr(m.fromCheckOut)}`, now = `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`;
+        return {
+            subject: `Dates changed: ${b.snapshot && b.snapshot.title} (${b.code})`,
+            text: `${b.guestName} moved booking ${b.code}.\nOld dates: ${old}\nNew dates: ${now}\nThe old nights are open again for other guests. Your earnings stay the same.\n${link}`,
+            html: layout("A guest changed their dates", p(`<strong>${esc(b.guestName)}</strong> moved booking ${esc(b.code)} at <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`Old dates: ${old}<br>New dates: <strong>${now}</strong>`) + p("The old nights are open again for other guests. Your earnings stay the same."), { url: link, label: "View booking" })
+        };
+    },
     bookingCancelled(b, who, link) {
         // Never "refund done" here: what the payment provider said comes in its own email (refundUpdate)
         const c = b.cancel || {};

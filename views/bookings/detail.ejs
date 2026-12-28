@@ -47,6 +47,13 @@
           <div><dt>Guests</dt><dd><%= b.guests %><small><%= b.nights %> night<%= b.nights > 1 ? 's' : '' %></small></dd></div>
           <% if (!isGuest && guest) { %><div><dt>Guest</dt><dd><%= b.guestName %><small><%= guest.email %><% if (guest.phoneVerified) { %> · ••••<%= guest.phoneLast4 %><% } %></small></dd></div><% } %>
         </dl>
+        <% if (changeable) { %>
+          <div class="cd-row">
+            <% if (changeable.no) { %><p class="ap-mute"><i class="fa-regular fa-calendar"></i> <%= changeable.no %></p>
+            <% } else { %><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/change-dates"><i class="fa-regular fa-calendar"></i> Change dates</a><% } %>
+          </div>
+        <% } %>
+        <% if (b.dateChanges && b.dateChanges.length) { const m = b.dateChanges[b.dateChanges.length - 1]; %><p class="bd-note"><i class="fa-solid fa-clock-rotate-left"></i> Dates changed on <%= fmtDateTime(m.at) %>. Before: <%= fmtDate(m.fromCheckIn) %> to <%= fmtDate(m.fromCheckOut) %>.</p><% } %>
         <% if (b.note) { %><p class="bd-note"><i class="fa-regular fa-message"></i> <%= b.note %></p><% } %>
       </section>
 

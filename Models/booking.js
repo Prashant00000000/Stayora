@@ -42,6 +42,9 @@ const bookingSchema = new Schema({
     holdExpiresAt: { type: Date },                                            // payment ke liye dates kab tak rukti hain
     payment: { type: Schema.Types.ObjectId, ref: "Payment" },
 
+    // Every time the guest moved the booking to other dates (services/dateChange.js)
+    dateChanges: { type: [{ _id: false, at: Date, fromCheckIn: Date, fromCheckOut: Date, toCheckIn: Date, toCheckOut: Date }], default: undefined },
+
     checkedInAt: { type: Date },
     checkedInBy: { type: Schema.Types.ObjectId, ref: "User" },
 

@@ -14,6 +14,7 @@ A full-stack stay-booking web app. Guests search for a place, book it and pay. H
 - Search with suggestions, filters, ten stay types and a map view
 - See the full price before paying: weekend rates, weekly discount, coupon, service fee and GST
 - Pay by Razorpay or the test checkout, then get a PDF e-ticket with a QR code and a tax invoice
+- Move a booking to other free dates at the same price
 - Cancel with the refund amount shown first, and follow the refund
 - Message the host, review a stay, keep a wishlist, save searches and get price alerts
 
@@ -42,6 +43,7 @@ The site has light and dark mode, works on phones, can be installed as an app, a
 |---|---|---|
 | Two people book the same night at the same moment | One document per night with a unique index on listing + night, so the database lets only one booking win | [bookingService.js](services/bookingService.js), [booking-race.test.js](tests/booking-race.test.js) |
 | Dates blocked by people who never pay | Dates are held for 15 minutes, then released | [bookingService.js](services/bookingService.js) |
+| A guest moves a booking while someone else books those nights | The new nights are locked first, then the booking moves, then the old nights open. If the server stops half-way, no night is sold twice | [dateChange.js](services/dateChange.js) |
 | The browser closes after paying, or a webhook gets lost | The browser and the webhook share one settlement path that confirms only once. A scheduled job compares open payments with Razorpay | [settlement.js](services/settlement.js), [reconcile.js](services/reconcile.js) |
 | A refund is sent twice after a timeout | A retry first asks Razorpay whether the refund already exists | [refunds.js](services/refunds.js) |
 | One stolen admin login sends large refunds | Big refunds need a second admin, and money actions need a recent login | [refundGuard.js](services/refundGuard.js) |

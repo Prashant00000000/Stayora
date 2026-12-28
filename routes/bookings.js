@@ -7,6 +7,7 @@ const pricing = require("../utils/pricing.js");
 const payments = require("../services/payments.js");
 const svc = require("../services/bookingService.js");
 const refunds = require("../services/refunds.js");
+const dateChange = require("../services/dateChange.js");
 const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
 const { codeSig, safeEqual } = require("../utils/crypto.js");
 const { canChat } = require("./messages.js");
@@ -22,6 +23,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
     const readLimiter = makeLimiter(120, 60 * 1000);
     const bookLimiter = makeLimiter(12, 10 * 60 * 1000);
     const payLimiter = makeLimiter(20, 10 * 60 * 1000);
+    const changeLimiter = makeLimiter(20, 10 * 60 * 1000);
     const cancelLimiter = makeLimiter(20, 10 * 60 * 1000);
 
     const parse = (schema, src) => schema.validate(src, { abortEarly: true, stripUnknown: true });
@@ -283,11 +285,56 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         res.render("bookings/detail.ejs", {
             pageTitle: "Booking " + b.code, booking: b.toObject(), stage, refundInfo: b.cancel && b.cancel.at ? refunds.explain(b) : null, pay, guest, host, role, qr,
             cancellable, refundNow: cancellable ? pricing.refundFor(b, role === "guest" ? "guest" : role) : null,
+            changeable: role === "guest" && stage === "confirmed" ? { no: dateChange.blockedReason(b) } : null,
             canCheckIn, justPaid: req.query.paid === "1",
             // Chat: guest/host likh sakte hain, admin sirf padh sakta hai
             chat: { show: canChat(b, new Date(0)) || b.status === "confirmed", open: (ctx.isGuest || ctx.isHost) && canChat(b) },
             canInvoice: b.paymentStatus !== "unpaid" && ["confirmed", "cancelled"].includes(b.status)
         });
+    }));
+
+    // ---------- Change dates (guest; rules in services/dateChange.js) ----------
+    router.get("/bookings/:id/change-dates", isLoggedIn, wrapAsync(async (req, res) => {
+        const { b } = await loadBooking(req, { guestOnly: true });
+        const { no, listing } = await dateChange.open(b);
+        if (no) { setFlash(req, "error", no); return res.redirect(`/bookings/${b._id}`); }
+        const today = pricing.todayIST(), maxDate = pricing.addDays(today, pricing.RULES.MAX_ADVANCE_DAYS);
+        const taken = await dateChange.takenNights(b, today, pricing.addDays(maxDate, pricing.RULES.MAX_NIGHTS + 1));
+        res.set("Cache-Control", "no-store");
+        res.render("bookings/change-dates.ejs", {
+            pageTitle: "Change dates", booking: b.toObject(), taken, today: pricing.toISO(today), maxDate: pricing.toISO(maxDate), curIn: pricing.toISO(b.checkIn), curOut: pricing.toISO(b.checkOut),
+            fits: dateChange.suggest(b, listing, taken).map(s => ({ in: pricing.toISO(s.checkIn), out: pricing.toISO(s.checkOut) })),
+            left: dateChange.MAX_CHANGES - (b.dateChanges || []).length
+        });
+    }));
+
+    router.get("/bookings/:id/change-dates/quote", isLoggedIn, readLimiter, wrapAsync(async (req, res) => {
+        res.set("Cache-Control", "no-store");
+        const { b } = await loadBooking(req, { guestOnly: true });
+        const { error, value } = parse(V.changeDates, req.query);
+        if (error) return res.json({ ok: false, message: "Please choose your new check-in and checkout dates." });
+        const { no, listing } = await dateChange.open(b);
+        if (no) return res.json({ ok: false, message: no });
+        const c = await dateChange.check(b, listing, value.checkIn, value.checkOut);
+        if (!c.ok) return res.json({ ok: false, message: c.message });
+        const r = pricing.refundFor({ paymentStatus: "paid", total: b.total, subtotal: b.subtotal, tax: b.tax, checkIn: c.stay.checkIn }, "guest");
+        const warn = r.percent < 100;   // the new check-in is close, so the free cancellation period would be over
+        res.json({ ok: true, warn, message: "These dates are free, at the same price." + (warn ? ` But check-in is close: if you cancel after this change, you get ${r.amount ? "back only ₹" + r.amount.toLocaleString("en-IN") : "no refund"}.` : "") });
+    }));
+
+    router.post("/bookings/:id/change-dates", isLoggedIn, changeLimiter, wrapAsync(async (req, res) => {
+        const { b } = await loadBooking(req, { guestOnly: true });
+        const { error, value } = parse(V.changeDates, req.body);
+        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(`/bookings/${b._id}/change-dates`); }
+        try {
+            await dateChange.change({ bookingId: b._id, checkIn: value.checkIn, checkOut: value.checkOut });
+        } catch (e) {
+            if (!(e.statusCode && e.statusCode < 500)) throw e;
+            setFlash(req, "error", e.message);
+            return res.redirect(`/bookings/${b._id}/change-dates`);
+        }
+        setFlash(req, "success", "Your dates are changed. The new e-ticket is on this page and on its way to your email.");
+        res.redirect(`/bookings/${b._id}`);
     }));
 
     router.post("/bookings/:id/cancel", isLoggedIn, cancelLimiter, wrapAsync(async (req, res) => {

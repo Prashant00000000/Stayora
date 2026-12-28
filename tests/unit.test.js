@@ -359,6 +359,7 @@ describe("smart help bot", () => {
     assert.equal(bot.detectIntent("payment kat gaya par booking nahi hui"), "payment");
     assert.equal(bot.detectIntent("booking nahi ho rahi"), "booking");
     assert.equal(bot.detectIntent("I want to cancel my booking"), "cancel");
+    for (const q of ["Can I change my dates?", "I want to reschedule", "meri booking ki date badalni hai", "मुझे तारीख बदलनी है"]) assert.equal(bot.detectIntent(q), "dates", q);
     assert.equal(bot.detectIntent("मेरा रिफंड नहीं आया"), "refund");
     assert.equal(bot.detectIntent("forgot password"), "account");
     assert.equal(bot.detectIntent("there is a fire, I feel unsafe"), "safety");
@@ -376,6 +377,12 @@ describe("smart help bot", () => {
     assert.ok(failed.actions.some(x => x.href.startsWith("/support/new?category=refund")));
     const late = bot.answer("refund", { user: { _id: "u" }, bookings: [b], now: new Date("2027-01-10") });
     assert.match(late.lines.join(" "), /more than 7 working days/);
+  });
+  it("change my dates: links to the upcoming bookings, the soonest first", () => {
+    const b = (id, a, z) => ({ _id: id, code: "STY-" + id, status: "confirmed", paymentStatus: "paid", checkIn: new Date(a), checkOut: new Date(z) });
+    const a = bot.answer("dates", { user: { _id: "u" }, bookings: [b("LATER1", "2027-02-10", "2027-02-12"), b("SOONER", "2027-01-10", "2027-01-12"), b("PAST01", "2026-11-01", "2026-11-03")], now });
+    assert.deepEqual(a.actions.map(x => x.href), ["/bookings/SOONER", "/bookings/LATER1"]);
+    assert.match(a.lines.join(" "), /up to 7 days before check-in/);
   });
   it("asks to log in when it needs bookings; every link stays on the site", () => {
     assert.ok(bot.answer("refund", { user: null }).actions[0].href.startsWith("/login"));

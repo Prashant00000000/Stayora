@@ -5,6 +5,7 @@ const express = require("express");
 const Joi = require("joi");
 const ContactMessage = require("../Models/contact.js");
 const pricing = require("../utils/pricing.js");
+const { MAX_CHANGES } = require("../services/dateChange.js");
 const { HOST_DUTIES } = require("../utils/duties.js");
 
 // FAQ / Terms mein booking ke niyam code (utils/pricing.js) se aate hain, taaki page kabhi purana na ho
@@ -52,6 +53,7 @@ const PAGES = {
         // ---- Bookings
         { c: "Bookings", q: "How do I book a stay?", a: `Open a listing, pick your check-in and checkout dates and the number of guests. You see the full price before you pay: room charges, service fee and GST. Press Reserve and the dates are held for you for ${R.HOLD_MINUTES} minutes while you pay.` },
         { c: "Bookings", q: "Where is my ticket?", a: "Open My trips and choose your booking. Download the PDF e-ticket, or show the QR code or booking code to your host at check-in. The ticket is also attached to your confirmation email." },
+        { c: "Bookings", q: "Can I change my dates?", a: `Yes, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in, when the new dates are free and cost the same. Open My trips, choose the booking and press Change dates. You keep your booking code and get a new e-ticket. You can do this up to ${MAX_CHANGES} times for one booking. If the dates you want have another price, cancel for a full refund and book again.` },
         { c: "Bookings", q: "What does the price include?", a: `The nightly price times the number of nights, a ${pc(R.SERVICE_FEE_RATE)} service fee, and GST. ${GST_TEXT}` },
         { c: "Bookings", q: "My booking is not working. What should I do?", a: "If the dates were just taken by someone else, the listing page shows similar places that are free on your dates. If the page shows an error, try again in a minute. If it still fails, open the booking (My trips) and press Get help with this booking, so our team sees all its details." },
         // ---- Cancellations

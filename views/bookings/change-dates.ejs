@@ -1,0 +1,54 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const b = booking, snap = b.snapshot || {}, n = (k) => k + ' night' + (k > 1 ? 's' : '');
+  // "6 to 9 Jan", "30 Jan to 2 Feb"; the year only when it isn't the year of the booking
+  const part = (d, o) => new Date(d).toLocaleDateString('en-IN', { ...o, timeZone: 'UTC' });
+  const short = (a, z) => {
+    const m = [a, z].map(d => part(d, { month: 'short' })), y = part(z, { year: 'numeric' });
+    return part(a, { day: 'numeric' }) + (m[0] === m[1] ? '' : ' ' + m[0]) + ' to ' + part(z, { day: 'numeric' }) + ' ' + m[1] + (y === part(b.checkIn, { year: 'numeric' }) ? '' : ' ' + y);
+  };
+%>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
+<div class="ap">
+  <a class="ap-back" href="/bookings/<%= b._id %>"><i class="fa-solid fa-chevron-left"></i> Back to booking</a>
+  <div class="sx-pagehead" data-tone="mountain"><div><h1>Change dates</h1><p><%= snap.title %></p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
+
+  <div class="cd-grid" id="cd" data-url="/bookings/<%= b._id %>/change-dates/quote" data-taken="<%= JSON.stringify(taken) %>" data-today="<%= today %>" data-max="<%= maxDate %>" data-in="<%= curIn %>" data-out="<%= curOut %>">
+    <section class="ap-card">
+      <h3>Pick your new dates</h3>
+      <p class="ap-mute">They have to cost the same as your booking, so you don't pay anything extra.</p>
+      <% if (fits.length) { %>
+        <p class="cd-label" id="cdFits">Free at the same price</p>
+        <div class="cd-fits" role="group" aria-labelledby="cdFits">
+          <% fits.forEach(f => { %><button type="button" class="cd-fit" aria-pressed="false" data-in="<%= f.in %>" data-out="<%= f.out %>"><%= short(f.in, f.out) %></button><% }) %>
+        </div>
+        <p class="cd-label">Or choose in the calendar</p>
+      <% } else { %>
+        <div class="ap-note ap-note-warn"><i class="fa-solid fa-circle-info"></i><div>We found no other free <%= n(b.nights) %> at the same price. You can still try other dates below, or cancel for a full refund and book again.</div></div>
+      <% } %>
+      <div class="cd-cal" id="cdCal"><input type="text" id="cdRange" class="bw-hidden-input" readonly tabindex="-1" aria-hidden="true"></div>
+      <p class="cd-key"><span class="now">Your dates now</span><span class="off">Booked</span></p>
+    </section>
+
+    <aside class="ap-card cd-side">
+      <div class="cd-sum">
+        <h3>Your change</h3>
+        <dl>
+          <div><dt>Now</dt><dd><%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %><small><%= n(b.nights) %></small></dd></div>
+          <div class="new"><dt>New</dt><dd id="cdNew">Pick dates<small id="cdNights"></small></dd></div>
+          <div><dt>To pay</dt><dd><%= inr(0) %><small>You already paid <%= inr(b.total) %></small></dd></div>
+        </dl>
+        <p class="ap-mute">Your booking stays as it is until you press the button. You can change the dates <%= left === 1 ? 'one more time' : left + ' more times' %>.</p>
+      </div>
+      <div class="cd-act">
+        <p class="cd-msg" id="cdMsg" role="status" aria-live="polite" hidden></p>
+        <form method="POST" action="/bookings/<%= b._id %>/change-dates" id="cdForm">
+          <input type="hidden" name="checkIn" id="cdIn"><input type="hidden" name="checkOut" id="cdOut">
+          <button class="sx-btn" type="submit" id="cdGo" disabled><i class="fa-regular fa-calendar-check"></i> <span id="cdGoTxt">Pick new dates</span></button>
+        </form>
+      </div>
+    </aside>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
+<script src="<%= asset('/js/change-dates.js') %>" defer></script>
