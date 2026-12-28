@@ -88,21 +88,14 @@ test("a new account is greeted by name, and the greeting can be closed", async (
     expect(errors).toEqual([]);
 });
 
-test("home page: a house for every kind of stay, night and day, and a house opens its stays", async ({ page }) => {
+test("home page: a photo box for every kind of stay, and a box opens its stays", async ({ page }) => {
     await offline(page);
     const errors = watchErrors(page);
     await page.goto("/");
-    const doors = page.locator(".hm-street a[data-cat]");
-    await expect(doors).toHaveCount(10);
-    await expect(doors.locator("svg.ho")).toHaveCount(10);
-    const lamp = page.locator(".hm-street [data-theme-toggle]"), html = page.locator("html");
-    await expect(lamp).toHaveText(/See it at night/);
-    await lamp.click();
-    await expect(html).toHaveAttribute("data-theme", "dark");
-    await expect(lamp.locator(".on-night")).toBeVisible();
-    await lamp.click();
-    await expect(html).not.toHaveAttribute("data-theme", "dark");
-    await Promise.all([page.waitForURL(/\/listings\?category=lake/), page.locator(".hm-street a[data-cat=lake]").click()]);
+    const boxes = page.locator(".hm-types a[data-cat]");
+    await expect(boxes).toHaveCount(10);
+    await expect(boxes.locator("strong")).toHaveText(["Beach", "City", "Countryside", "Mountains", "Lakeside", "Luxury", "Villas", "Camping", "Farm stays", "Budget"]);
+    await Promise.all([page.waitForURL(/\/listings\?category=lake/), page.locator(".hm-types a[data-cat=lake]").click()]);
     await expect(page.locator("h1")).toBeVisible();
     expect(errors).toEqual([]);
 });

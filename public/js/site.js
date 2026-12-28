@@ -412,7 +412,7 @@
 
   // ---------- Category bars: arrows + edge fades when the row scrolls ----------
   document.querySelectorAll("[data-cat-scroll]").forEach(function (wrap) {
-    var row = wrap.querySelector(".cat-bar, .hm-cats"), prev = wrap.querySelector(".cat-prev"), next = wrap.querySelector(".cat-next");
+    var row = wrap.querySelector(".cat-bar"), prev = wrap.querySelector(".cat-prev"), next = wrap.querySelector(".cat-next");
     if (!row) return;
     var upd = function () {
       var max = row.scrollWidth - row.clientWidth - 2, x = row.scrollLeft;

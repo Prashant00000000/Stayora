@@ -23,6 +23,21 @@
   const _wide = (s) => [[960, 600], [1440, 860], [2000, 1160], [2600, 1480]].map(x => _shot(s, x[0], x[1]) + ' ' + x[0] + 'w').join(', ');
   const _tall = (s) => [[480, 720], [800, 1200], [1100, 1650]].map(x => _shot(s, x[0], x[1]) + ' ' + x[0] + 'w').join(', ');
 
+  // Stay types: one photo each, from the sample stays (Unsplash licence). [category, photo id, focus x, focus y, zoom], in the order of the boxes.
+  const _types = [
+    ['beach', 'photo-1590523741831-ab7e8b8f9c7f', 0.5, 0.5],
+    ['city', 'photo-1542051841857-5f90071e7989', 0.5, 0.5],
+    ['countryside', 'photo-1464146072230-91cabc968266', 0.5, 0.5],
+    ['mountain', 'photo-1587381420270-3e1a5b9e6904', 0.45, 0.55],
+    ['lake', 'photo-1510798831971-661eb04b3739', 0.5, 0.45],
+    ['luxury', 'photo-1573843981267-be1999ff37cd', 0.5, 0.5],
+    ['villa', 'photo-1564013799919-ab600027ffc6', 0.5, 0.5],
+    ['camping', 'photo-1533575770077-052fa2c609fc', 0.52, 0.52, 1.7],
+    ['farm', 'photo-1555400038-63f5ba517a47', 0.5, 0.5],
+    ['budget', 'photo-1572120360610-d971b9d7767c', 0.5, 0.5]
+  ].map(x => ({ c: CATEGORIES.find(c => c.key === x[0]), src: (w) => 'https://images.unsplash.com/' + x[1] + '?auto=format&fit=crop&crop=focalpoint&fp-x=' + x[2] + '&fp-y=' + x[3] + (x[4] ? '&fp-z=' + x[4] : '') + '&w=' + w + '&h=' + (['lake', 'luxury'].includes(x[0]) ? Math.round(w / 2) : w) + '&q=70' })).filter(x => x.c);
+  const _typeN = Object.fromEntries((typeof types !== 'undefined' && Array.isArray(types) ? types : []).map(x => [x._id, x.count]));
+
   // Greeting by the hour (site.js corrects it to the visitor's own clock)
   const _hello = [t('Still awake? The lights are on.'), t('Good morning. The windows are open.'), t('Good afternoon. The door is open.'), t('Good evening. The lights are on.')];
   const _hi = _hour < 5 ? 0 : _hour < 12 ? 1 : _hour < 17 ? 2 : _hour < 23 ? 3 : 0;
@@ -34,7 +49,6 @@
     const best = _outside.map(k => ph.find(p => p.category === k)).find(Boolean) || ph[0];
     return best ? best.url : '';
   };
-  const _houseW = { beach: 150, mountain: 160, city: 142, countryside: 160, villa: 172, lake: 160, camping: 160, farm: 166, luxury: 186, budget: 146 };
 %>
 <div class="hm">
 
@@ -68,30 +82,20 @@
     </div>
   </section>
 
-  <!-- THE STREET: one house for every type of stay. In dark mode it is night and the windows are lit. -->
-  <section class="hm-street" aria-labelledby="hmStreet">
-    <div class="st-sky" aria-hidden="true">
-      <span class="st-sun"></span>
-      <svg class="st-stars" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMin slice" focusable="false"><g fill="#fff"><circle cx="60" cy="48" r="1.500"/><circle cx="140" cy="110" r="1"/><circle cx="212" cy="36" r="1.200"/><circle cx="300" cy="84" r="1.700"/><circle cx="378" cy="28" r="1"/><circle cx="452" cy="126" r="1.200"/><circle cx="530" cy="58" r="1.500"/><circle cx="604" cy="22" r="1"/><circle cx="668" cy="96" r="1.300"/><circle cx="742" cy="44" r="1.700"/><circle cx="820" cy="118" r="1"/><circle cx="886" cy="30" r="1.300"/><circle cx="952" cy="82" r="1"/><circle cx="1036" cy="140" r="1.400"/><circle cx="1104" cy="56" r="1.200"/><circle cx="1164" cy="104" r="1.600"/><circle cx="96" cy="172" r="1"/><circle cx="346" cy="164" r="1.100"/><circle cx="706" cy="170" r="1"/><circle cx="1140" cy="186" r="1"/></g></svg>
-      <svg class="st-cloud st-cloud-a" viewBox="0 0 120 40" focusable="false"><path d="M20 38a14 14 0 0 1 2-28 20 20 0 0 1 37-3 16 16 0 0 1 25 8 12 12 0 0 1 14 23z"/></svg>
-      <svg class="st-cloud st-cloud-b" viewBox="0 0 120 40" focusable="false"><path d="M20 38a14 14 0 0 1 2-28 20 20 0 0 1 37-3 16 16 0 0 1 25 8 12 12 0 0 1 14 23z"/></svg>
-      <svg class="st-hills" viewBox="0 0 1440 150" preserveAspectRatio="none" focusable="false"><path class="h1" d="M0 96c120-52 230-60 350-22s210 16 320-22 230-46 370 4 260 22 400-20v114H0z"/><path class="h2" d="M0 126c150-40 270-34 400-8s260 14 390-14 250-20 370 6 190 8 280-10v50H0z"/></svg>
-    </div>
-    <div class="st-head">
-      <div>
-        <h2 id="hmStreet"><%= t('Walk down our street') %></h2>
-        <p><%= t('Every house is a different kind of stay. Pick one and step in.') %></p>
-      </div>
-      <button type="button" class="st-switch" data-theme-toggle data-keep-label><%- icon('moon', 'ic-moon') %><%- icon('sun', 'ic-sun') %><span class="on-day"><%= t('See it at night') %></span><span class="on-night"><%= t('See it by day') %></span></button>
-    </div>
-    <div class="cat-scroll" data-cat-scroll>
-      <button type="button" class="cat-arrow cat-prev" data-cat-dir="-1" aria-label="<%= t('Previous categories') %>" hidden><%- icon('chevron-left') %></button>
-      <nav class="hm-cats" aria-label="Browse by type">
-        <% CATEGORIES.forEach((c, i) => { %>
-          <a href="/listings?category=<%= c.key %>" data-cat="<%= c.key %>" style="--vw:<%= _houseW[c.key] || 150 %>;--i:<%= i %>"><%- include('includes/house', { key: c.key }) %><span class="cat-name"><%= t(c.label) %></span></a>
+  <!-- STAY TYPES: a photo box for every kind of stay -->
+  <section class="hm-types" aria-labelledby="hmTypes">
+    <div class="hm-types-in">
+      <h2 id="hmTypes"><%= t('Find your kind of stay') %></h2>
+      <p><%= t('From beach huts to city lights. Pick a style and see the stays.') %></p>
+      <nav class="ty-grid" aria-label="Browse by type">
+        <% _types.forEach(x => { const _n = _typeN[x.c.key] || 0, _big = ['beach', 'mountain', 'lake', 'luxury'].includes(x.c.key); %>
+          <a class="ty ty-<%= x.c.key %>" href="/listings?category=<%= x.c.key %>" data-cat="<%= x.c.key %>">
+            <img src="<%= x.src(480) %>" srcset="<%= [320, 480, 800, 1100].map(w => x.src(w) + ' ' + w + 'w').join(', ') %>" sizes="<%= _big ? '(max-width: 760px) 92vw, (max-width: 1020px) 48vw, 430px' : '(max-width: 760px) 46vw, (max-width: 1020px) 48vw, 210px' %>" alt="" loading="lazy" decoding="async" data-img-fallback="remove">
+            <span class="ty-ic" aria-hidden="true"><%- categoryIcon(x.c) %></span>
+            <span class="ty-txt"><strong><%= t(x.c.label) %></strong><% if (_n) { %><small><%= t(_n > 1 ? '{n} stays' : '{n} stay', { n: _n }) %></small><% } %></span>
+          </a>
         <% }) %>
       </nav>
-      <button type="button" class="cat-arrow cat-next" data-cat-dir="1" aria-label="<%= t('More categories') %>" hidden><%- icon('chevron-right') %></button>
     </div>
   </section>
 
