@@ -32,6 +32,8 @@ const userSchema = new Schema({
     },
     // Dikhane wala poora naam (optional, username alag rehta hai)
     name: { type: String, trim: true, maxlength: 60, default: "" },
+    // Profile photo (utils/storage.js): shown on the profile, in the header, on reviews and on the user's listings
+    avatar: { type: String, maxlength: 500 },
     createdAt: {
         type: Date,
         default: Date.now,

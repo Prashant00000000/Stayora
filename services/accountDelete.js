@@ -76,7 +76,7 @@ async function remove(user) {
     // between opening the page and pressing the button still stops the deletion. Two clicks: only one gets the lock.
     const u = await User.findOneAndUpdate({ _id: uid, disabled: { $ne: true } }, { $set: { disabled: true } }).lean();
     if (!u) return { ok: false, blockers: [] };
-    let files = [];
+    let files = u.avatar ? [u.avatar] : [];
     try {
         await Listing.updateMany({ owner: uid }, { $set: { ownerSuspended: true } });
         const stop = await blockers(u);

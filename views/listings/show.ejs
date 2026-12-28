@@ -32,6 +32,7 @@
     return '<span class="sy-rated' + (big ? ' lg' : '') + '" style="--p:' + (val / 5 * 100) + '%" role="img" aria-label="' + val.toFixed(1) + ' out of 5 stars">'
       + '<span class="sy-rated-base">' + starRow + '</span><span class="sy-rated-fill">' + starRow + '</span></span>';
   };
+  const _reviewers = (typeof reviewers !== 'undefined' && reviewers) || {};
   const nameOf = r => (r.author && r.author.username) || r.name || 'Guest';
   const dateOf = r => r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '';
   // Login / permission info (app.js se aata hai)
@@ -54,7 +55,7 @@
       <h1 class="sy-title"><%= listing.title %></h1>
       <div class="sy-meta">
         <span><i class="fa-solid fa-location-dot"></i><%= listing.location %>, <%= listing.country %></span>
-        <% if (_host) { %><span><i class="fa-regular fa-user"></i>Hosted by <strong><%= _host %></strong></span><% } %>
+        <% if (_host) { %><% const _hostPic = avatarImg(listing.owner, 26); %><span><% if (_hostPic) { %><span class="sy-hostpic" aria-hidden="true"><%- _hostPic %></span><% } else { %><i class="fa-regular fa-user"></i><% } %>Hosted by <strong><%= _host %></strong></span><% } %>
         <% if (total) { %>
           <span><i class="fa-solid fa-star" style="color:#f5a623"></i><strong><%= avg.toFixed(1) %></strong> · <%= total %> review<%= total > 1 ? 's' : '' %></span>
         <% } %>
@@ -172,7 +173,7 @@
             <% reviews.forEach(r => { %>
               <article class="sy-rev">
                 <div class="sy-rev-top">
-                  <span class="sy-avatar" aria-hidden="true"><%= nameOf(r).charAt(0).toUpperCase() %></span>
+                  <span class="sy-avatar" aria-hidden="true"><%= nameOf(r).charAt(0).toUpperCase() %><%- avatarImg(r.author && _reviewers[String(r.author)], 48) %></span>
                   <div class="sy-rev-who">
                     <div class="sy-rev-name"><%= nameOf(r) %><% if (isMine(r)) { %> <span class="sy-you">You</span><% } %></div>
                     <% if (dateOf(r)) { %><div class="sy-rev-date"><%= dateOf(r) %></div><% } %>

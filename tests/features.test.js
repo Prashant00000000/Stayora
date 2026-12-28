@@ -1968,3 +1968,53 @@ describe("Delete my account", () => {
     assert.match(await (await c.get("/profile")).text(), /class="pf-del" href="\/account\/delete"/, "the profile links to it");
   });
 });
+
+describe("Profile photo", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const form = (bytes = PNG, type = "image/png", name = "me.png") => { const f = new FormData(); if (bytes) f.append("photo", new Blob([bytes], { type }), name); return f; };
+  const disk = (url) => require("path").join(__dirname, "..", "public", url), there = (url) => require("fs").existsSync(disk(url));
+  const avatarOf = async (id) => (await User.findById(id).lean()).avatar;
+
+  it("add, show on review and listing, change, remove; old files go", async () => {
+    const c = client(), u = await signup(c, "picme"), other = client();
+    assert.match(await (await c.get("/profile")).text(), /Add photo/);
+    assert.equal(loc(await c.post("/profile/photo", form())), "/profile");
+    const first = await avatarOf(u._id);
+    assert.match(first, /^\/uploads\/[a-f0-9]{32}\.png$/); assert.ok(there(first));
+    const l = await Listing.create({ title: "Photo Host Cabin", description: "A calm cabin with a kind host", price: 1500, location: "Ooty", country: "India", owner: u._id });
+    const rv = await Review.create({ rating: 5, comment: "Lovely quiet place", name: "picme", author: u._id, listing: l._id });
+    await Listing.updateOne({ _id: l._id }, { reviews: [rv._id] });
+    const pics = async (x, p) => (await (await x.get(p)).text()).split(`class="av-img" src="${first}"`).length - 1;
+    assert.equal(await pics(c, "/help"), 2, "header button and menu");
+    assert.equal(await pics(c, "/profile"), 3);
+    assert.equal(await pics(other, "/listings/" + l._id), 2, "host and review, for everyone");
+    await User.updateOne({ _id: u._id }, { disabled: true });
+    assert.equal(await pics(other, "/listings/" + l._id), 0, "a paused account's photo is hidden");
+    await User.updateOne({ _id: u._id }, { disabled: false });
+
+    await c.post("/profile/photo", form());
+    const second = await avatarOf(u._id);
+    assert.notEqual(second, first); assert.ok(there(second)); assert.ok(!there(first), "the old file is deleted");
+    assert.equal(loc(await c.post("/profile/photo/remove", {})), "/profile");
+    assert.equal(await avatarOf(u._id), undefined); assert.ok(!there(second));
+    assert.equal(loc(await c.post("/profile/photo/remove", {})), "/profile", "nothing to remove is fine");
+  });
+
+  it("refuses anything that is not a photo, and visitors", async () => {
+    const c = client(), u = await signup(c, "picbad");
+    for (const [f, msg] of [[form(Buffer.from("<script>1</script>")), /not a valid image/], [form(Buffer.from("<svg/>"), "image/svg+xml", "a.svg"), /Only JPG, PNG or WEBP photos/], [form(Buffer.alloc(3.2 * 1024 * 1024), "image/png"), /3 MB or smaller/], [form(null), /Choose a photo first/]]) {
+      assert.equal(loc(await c.post("/profile/photo", f)), "/profile");
+      assert.match(await (await c.get("/profile")).text(), msg);
+    }
+    assert.equal(await avatarOf(u._id), undefined);
+    assert.equal(loc(await client().post("/profile/photo", form())), "/login");
+  });
+
+  it("goes away with the account", async () => {
+    const c = client(), u = await signup(c, "picdel");
+    await c.post("/profile/photo", form());
+    const url = await avatarOf(u._id); assert.ok(there(url));
+    await c.post("/account/delete", { username: "picdel", password: "Blue-Train-7pm!" });
+    assert.equal(await User.exists({ _id: u._id }), null); assert.ok(!there(url));
+  });
+});

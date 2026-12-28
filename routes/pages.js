@@ -82,6 +82,7 @@ const PAGES = {
         // ---- Account
         { c: "Account", q: "How do I create an account?", a: "Click Sign up in the top bar. Choose a username (3 to 30 letters, numbers or underscores), add your email, and set a password with at least 8 characters including a letter and a number." },
         { c: "Account", q: "I cannot access my account.", a: "On the login page press Forgot password. You can reset it by email, log in with a passkey, or use one of your recovery codes. If none of these work, contact us and choose Account or login." },
+        { c: "Account", q: "How do I add a profile photo?", a: "Open your profile and press Add photo. JPG, PNG and WEBP work. Your photo shows on your reviews and on places you host. You can change or remove it there at any time." },
         { c: "Account", q: "How do I delete my account?", a: "Open your profile and choose Delete account. Upcoming trips, booked guests and unfinished refunds have to be closed first. The page shows what is deleted and what stays." },
         { c: "Account", q: "Is my password safe?", a: "Yes. Passwords are never saved as plain text. Each one is salted and hashed, so even we cannot read it." },
         { c: "Account", q: "Why do I need to verify my email?", a: "You need a verified email before you book or list a place, so we can send your tickets and receipts. We email you a link when you sign up. If you lost it, open your profile and press Send the email again." },
@@ -266,7 +267,7 @@ const PAGES = {
     updated: "28 December 2026",
     blocks: [
       { type: "section", h: "What we collect", list: [
-        "Account details: your username, email address, optional display name and a hashed password.",
+        "Account details: your username, email address, optional display name, optional profile photo and a hashed password. Your photo is shown on your reviews and on places you host.",
         "Your mobile number, if you add one. It is stored encrypted and only the last 4 digits are shown.",
         "Bookings: dates, guests, price and the booking code. For payments we keep the method, card brand and last 4 digits, never the full card number or CVV.",
         "Content you post: listings, photos and reviews.",

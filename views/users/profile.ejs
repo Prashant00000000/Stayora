@@ -11,7 +11,20 @@
 
     <!-- Overview -->
     <aside class="ap-card pf-side">
-      <span class="pf-avatar"><%= String(shown).charAt(0).toUpperCase() %></span>
+      <form class="pf-photo" id="photo" method="POST" action="/profile/photo" enctype="multipart/form-data" data-avatar-form>
+        <label class="pf-pick" for="pfPhoto" title="<%= u.avatar ? 'Change photo' : 'Add photo' %>">
+          <span class="pf-avatar"><%= String(shown).charAt(0).toUpperCase() %><%- avatarImg(u, 96) %></span>
+          <span class="pf-cam"><i class="fa-solid fa-camera" aria-hidden="true"></i></span>
+        </label>
+        <input type="file" id="pfPhoto" name="photo" accept="image/jpeg,image/png,image/webp" required aria-label="<%= u.avatar ? 'Change profile photo' : 'Add profile photo' %>">
+        <div class="pf-photo-row">
+          <label class="pf-photo-btn" for="pfPhoto"><%= u.avatar ? 'Change photo' : 'Add photo' %></label>
+          <% if (u.avatar) { %><button class="pf-photo-btn pf-photo-x" type="submit" form="pfPhotoRemove">Remove</button><% } %>
+        </div>
+        <button class="sx-btn pf-photo-send" type="submit">Upload photo</button>
+        <p class="pf-photo-msg" role="status" data-avatar-msg></p>
+      </form>
+      <% if (u.avatar) { %><form id="pfPhotoRemove" method="POST" action="/profile/photo/remove" data-confirm="Remove your profile photo? The first letter of your name will show instead."></form><% } %>
       <h2><%= shown %></h2>
       <p class="ap-mute">@<%= u.username %><% if (since) { %> · Member since <%= since %><% } %></p>
       <div class="pf-badges">

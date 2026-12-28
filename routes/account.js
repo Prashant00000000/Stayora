@@ -12,6 +12,9 @@ const passwords = require("../utils/password.js");
 const authService = require("../services/auth.js");
 const security = require("../services/security.js");
 const LoginSession = require("../Models/loginSession.js");
+const { uploadAvatar } = require("../utils/upload.js");
+const { persistFiles, removeStored } = require("../utils/storage.js");
+const { afterResponse } = require("../utils/afterResponse.js");
 
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -21,6 +24,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
     const router = express.Router();
     const otpLimiter = makeLimiter(8, 15 * 60 * 1000);
     const mailLimiter = makeLimiter(6, 15 * 60 * 1000);
+    const photoLimiter = makeLimiter(20, 60 * 60 * 1000);
 
     // Signup ke baad (app.js se) aur "resend" par: verify link banao aur email bhejo
     // background: send the email after the response (signup). The link is saved first either way.
@@ -142,6 +146,26 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         if (error) { setFlash(req, "error", error.details[0].message); return res.redirect("/profile"); }
         await User.updateOne({ _id: req.user._id }, { $set: { name: value.name.replace(/[\u0000-\u001F\u007F]/g, "") } });
         setFlash(req, "success", "Profile updated.");
+        res.redirect("/profile");
+    }));
+
+    // Profile photo: the new one is saved first, then the old file goes
+    const dropPhoto = (url) => url ? afterResponse("old profile photo", () => removeStored([url])) : null;
+    router.post("/profile/photo", isLoggedIn, photoLimiter, uploadAvatar, wrapAsync(async (req, res) => {
+        const no = (msg) => { setFlash(req, "error", msg); res.redirect("/profile"); };
+        if (req.uploadError) return no(req.uploadError);
+        if (!req.file) return no("Choose a photo first.");
+        let url;
+        try { [url] = await persistFiles([req.file]); } catch (e) { return no(e.message); }
+        const before = await User.findOneAndUpdate({ _id: req.user._id }, { $set: { avatar: url } }).select("avatar").lean();
+        await dropPhoto(before ? before.avatar : url);
+        setFlash(req, "success", "Your profile photo is saved.");
+        res.redirect("/profile");
+    }));
+    router.post("/profile/photo/remove", isLoggedIn, photoLimiter, wrapAsync(async (req, res) => {
+        const before = await User.findOneAndUpdate({ _id: req.user._id }, { $unset: { avatar: 1 } }).select("avatar").lean();
+        await dropPhoto(before && before.avatar);
+        setFlash(req, "success", "Your profile photo is removed.");
         res.redirect("/profile");
     }));
 

@@ -190,6 +190,7 @@ app.locals.imgOf = photoUtil.coverOf;
 app.locals.photosOf = photoUtil.photosOf;
 app.locals.sized = photoUtil.sized;
 app.locals.srcsetOf = photoUtil.srcsetOf;
+app.locals.avatarImg = photoUtil.avatarImg;
 app.locals.photoLabel = photoUtil.labelOf;
 app.locals.inr = (n) => "\u20B9" + (Number(n) || 0).toLocaleString("en-IN");
 app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
@@ -968,7 +969,7 @@ app.get("/listings/new", isLoggedIn, requireVerified, wrapAsync(async (req, res)
 app.get("/listings/:id", wrapAsync(async (req, res) => {
     let { id } = req.params;
 
-    const listing = await Listing.findById(id).populate("owner", "username");
+    const listing = await Listing.findById(id).populate("owner", "username avatar disabled");
 
     if (!listing) {
         throw new Expresserror("Listing Not Found", 404);
@@ -1016,6 +1017,9 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
         uid ? hasCompletedStay(uid, listing._id) : Promise.resolve(false),
         altWork
     ]);
+    // Profile photos of the people who wrote these reviews
+    const authorIds = [...new Set(reviews.filter(r => r.author).map(r => String(r.author)))];
+    const reviewers = authorIds.length ? await User.find({ _id: { $in: authorIds }, avatar: { $exists: true } }).select("avatar disabled").lean() : [];
     const isOwner = !!(uid && listing.owner && String(listing.owner._id || listing.owner) === String(uid));
     // Review control: apni listing par review nahi, aur (REVIEW_POLICY=stay) sirf wahi jo wahan ruka ho
     const reviewGate = !uid ? null : isOwner ? "owner" : (REVIEW_POLICY === "open" || hasStay) ? null : "no_stay";
@@ -1034,6 +1038,7 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
         share: unapproved ? null : seo.listingShare(listing),
         listing,
         pageReviews: reviews,
+        reviewers: Object.fromEntries(reviewers.map(u => [String(u._id), u])),
         reviewStats: { count, avg: count ? sum / count : 0, dist },
         reviewsHasMore: reviews.length < count && limit < REVIEWS_MAX_VISIBLE,
         reviewsNextLimit: Math.min(limit + REVIEWS_PAGE_SIZE, REVIEWS_MAX_VISIBLE),

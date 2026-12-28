@@ -107,7 +107,7 @@
          const _first = _me ? (String(_me.name || '').trim().split(/\s+/)[0] || _me.username) : '';
          const _isNew = flash.type === 'welcome-new'; %>
         <section class="sx-hello" role="status" data-hello>
-            <span class="sx-hello-av" aria-hidden="true"><%= String(_first || 'S').charAt(0).toUpperCase() %></span>
+            <span class="sx-hello-av" aria-hidden="true"><%= String(_first || 'S').charAt(0).toUpperCase() %><%- avatarImg(_me, 64) %></span>
             <div class="sx-hello-txt">
                 <p class="sx-hello-eyebrow"><%- icon('sparkle') %> <%= _isNew ? t('Your account is ready') : t('Signed in') %></p>
                 <h2><%= _isNew ? t('Welcome to Stayora') : t('Welcome back') %><%= _first ? ', ' + _first : '' %></h2>
