@@ -2103,7 +2103,7 @@ describe("Photos in reviews", () => {
   it("a guest who stayed adds photos; visitors and the host see them; they go away with the review", async () => {
     const { c, u } = await guestOf("rpguest");
     assert.match(await (await c.get("/listings/" + l._id)).text(), /enctype="multipart\/form-data" id="syReviewForm"/);
-    assert.equal(loc(await post(c, form(2))), `/listings/${l._id}?reviewed=1#reviews`);
+    assert.equal(loc(await post(c, form(2))), `/listings/${l._id}?reviewed=1&photos=2#reviews`);
     const rv = await Review.findOne({ listing: l._id, author: u._id }).lean();
     assert.equal(rv.photos.length, 2); assert.equal(rv.comment, "Boats at the window every morning");
     for (const p of rv.photos) { assert.match(p, /^\/uploads\/[a-f0-9]{32}\.png$/); assert.ok(there(p)); }
@@ -2135,6 +2135,33 @@ describe("Photos in reviews", () => {
     const five = { rating: 5, comment: "Boats at the window", photos: Array(5).fill("/uploads/a.png") };
     await assert.rejects(new Review(five).validate(), /at most 4 photos/);
     await assert.rejects(new Review({ ...five, photos: ["javascript:alert(1)"] }).validate(), /photos/);
+  });
+
+  it("photos can be added to a posted review: only by its author, four at most, and never quietly fewer than were sent", async () => {
+    const c = client(), u = await signup(c, "rplater"), other = client(); await signup(other, "rpnosy");
+    const rv = await written(u, l), at = (id) => `/listings/${id}/reviews/${rv._id}/photos`, to = (n) => `/listings/${l._id}?photos=${n}#rev-${rv._id}`, now = async () => (await Review.findById(rv._id).lean()).photos || [];
+    const pics = (n, said = "") => { const f = new FormData(); f.append("photoCount", String(said)); for (let i = 0; i < n; i++) f.append("photos", new Blob([PNG], { type: "image/png" }), `p${i}.png`); return f; };
+    const button = async (who) => (await (await who.get("/listings/" + l._id)).text()).includes(`action="${at(l._id)}"`);
+    assert.deepEqual([await button(c), await button(other), await button(host), await button(client())], [true, false, false, false], "only the author sees the button");
+
+    const before = onDisk(), elsewhere = await place(hostU._id, "Third Photo House");
+    assert.equal(loc(await client().post(at(l._id), pics(1))), "/login");
+    assert.equal((await other.post(at(l._id), pics(1))).status, 403);
+    assert.equal((await c.post(at(elsewhere._id), pics(1))).status, 404, "the review is not on that listing");
+    assert.equal((await c.post(at(l._id), pics(0))).status, 400, "nothing chosen");
+    const lost = await c.post(at(l._id), pics(1, 2), FETCH);
+    assert.equal(lost.status, 422, "two were sent and one arrived"); assert.match((await lost.json()).message, /did not reach us/);
+    assert.deepEqual(await now(), []); assert.equal(onDisk(), before, "no file is left behind");
+
+    // Two uploads of three at the same moment: one of them wins, the other leaves nothing
+    const both = await Promise.all([c.post(at(l._id), pics(3, 3)), c.post(at(l._id), pics(3, 3))]);
+    assert.deepEqual(both.map(r => r.status).sort(), [302, 409]); assert.equal(loc(both.find(r => r.status === 302)), to(3));
+    const three = await now(); assert.equal(three.length, 3); assert.ok(three.every(there)); assert.equal(onDisk().split(",").length, before.split(",").filter(Boolean).length + 3);
+    assert.equal((await c.post(at(l._id), pics(2))).status, 409); assert.deepEqual(await now(), three, "two more would be five");
+    assert.deepEqual(await (await c.post(at(l._id), pics(1, 1), FETCH)).json(), { ok: true, to: to(1) });
+    const kept = await Review.findById(rv._id).lean(); assert.equal(kept.photos.length, 4); assert.equal(kept.rating, 4); assert.equal(kept.comment, "Boats at the window");
+    assert.equal(await button(c), false, "four photos: the button is gone"); assert.equal((await c.post(at(l._id), pics(1))).status, 409);
+    await c.post(`/listings/${l._id}/reviews/${rv._id}?_method=DELETE`, {}); assert.equal(onDisk(), before);
   });
 
   it("one photo fails at the photo host: no review, and the photo that did go up is deleted again", async () => {

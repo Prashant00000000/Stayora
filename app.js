@@ -24,7 +24,7 @@ const { listingSchema } = require("./schema.js");
 const { reviewSchema } = require("./reviewSchema.js");
 const { signupSchema, loginSchema } = require("./authSchema.js");
 const { uploadPhotos, uploadReviewPhotos, removeFiles } = require("./utils/upload.js");
-const { persistFiles, removeStored } = require("./utils/storage.js");
+const { persistFiles, persistAll, removeStored } = require("./utils/storage.js");
 const { afterResponse } = require("./utils/afterResponse.js");
 const { geocode } = require("./utils/geocode.js");
 const Booking = require("./Models/booking.js");
@@ -1245,10 +1245,7 @@ app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, reviewPhotos, v
     try {
         listing = await listingToReview(id, req.user);
 
-        // All photos at the same time (one after the other would keep the guest waiting). One fails: none is kept.
-        const saved = await Promise.allSettled((req.files || []).map(f => persistFiles([f])));
-        photos = saved.flatMap(s => s.status === "fulfilled" ? s.value : []);
-        for (const s of saved) if (s.status === "rejected") throw s.reason;
+        photos = await persistAll(req.files);
 
         review = await Review.create({
             ...req.body.review,
@@ -1278,7 +1275,7 @@ app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, reviewPhotos, v
     if (listing.owner) await notify(listing.owner, "review:" + review._id, { kind: "listing", title: `New review${photos.length ? " with photos" : ""}: ${review.rating} out of 5`, body: `${listing.title}: ${review.comment}`, link: "/host#reviews" }).catch(e => console.error("[review notice]", e.message));
 
     // ?reviewed=1 se "thank you" toast, #reviews se seedha reviews section par
-    const to = `/listings/${id}?reviewed=1#reviews`;
+    const to = `/listings/${id}?reviewed=1${photos.length ? "&photos=" + photos.length : ""}#reviews`;
     if (wantsJson(req)) return res.json({ ok: true, to });   // public/js/review-form.js
     res.redirect(to);
 }));
@@ -1335,6 +1332,9 @@ app.use(require("./routes/bookings.js")({ Listing, Booking, BookingNight, Paymen
 
 // Host's reply to a review
 app.use(require("./routes/reviewReply.js")({ User, Listing, Review, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, safePath }));
+
+// Guest adds photos to their posted review
+app.use(require("./routes/reviewPhotos.js")({ Listing, Review, wrapAsync, Expresserror, isLoggedIn, makeLimiter, wantsJson }));
 
 // Host dashboard + Admin panel
 app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));

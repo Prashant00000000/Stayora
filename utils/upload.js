@@ -58,6 +58,14 @@ const uploadMany = (upload, max) => (req, res, next) => {
             removeFiles(req.files);
             return next(new Expresserror("One of the files is not a valid image", 400));
         }
+        // The page says how many photos it sends (photoCount). If fewer arrive, say so: never save quietly without them.
+        // 422 tells public/js/review-form.js to send the form once more the ordinary way.
+        const sent = Number(req.body && req.body.photoCount) || 0, got = (req.files || []).length;
+        if (sent > got) {
+            console.error(`[upload] ${sent} photos sent, ${got} arrived`);
+            removeFiles(req.files);
+            return next(new Expresserror("Your photos did not reach us. Please try again.", 422));
+        }
         next();
     });
 };
