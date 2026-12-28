@@ -91,7 +91,8 @@ async function remove(user) {
         const real = await Payment.distinct("booking", { user: uid, test: false, status: { $in: ["paid", "refunded", "partial_refund"] } });
         await Booking.updateMany({ guest: uid }, { $unset: { guestEmail: 1, note: 1 } });
         await Booking.updateMany({ guest: uid, _id: { $nin: real } }, { $set: { guestName: GONE } });
-        await Review.updateMany({ author: uid }, { $set: { name: GONE }, $unset: { author: 1 } });
+        files = files.concat(await Review.distinct("photos", { author: uid }));
+        await Review.updateMany({ author: uid }, { $set: { name: GONE }, $unset: { author: 1, photos: 1 } });
         await Promise.all([
             Message.deleteMany({ $or: [{ from: uid }, { to: uid }] }),
             SupportTicket.deleteMany({ user: uid }),

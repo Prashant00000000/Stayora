@@ -2076,6 +2076,107 @@ describe("Host replies to reviews", () => {
   });
 });
 
+describe("Photos in reviews", () => {
+  const fs = require("fs"), path = require("path"), crypto = require("crypto"), UP = path.join(__dirname, "..", "public", "uploads");
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const there = (url) => fs.existsSync(path.join(UP, path.basename(url))), onDisk = () => fs.readdirSync(UP).sort().join();
+  const putFile = () => { const f = crypto.randomBytes(16).toString("hex") + ".png"; fs.writeFileSync(path.join(UP, f), PNG); return "/uploads/" + f; };
+  const place = (owner, title) => Listing.create({ title, description: "A place with something to photograph", price: 1700, location: "Kochi", country: "India", owner });
+  const form = (n, bytes = PNG) => {
+    const f = new FormData();
+    f.append("review[rating]", "5"); f.append("review[comment]", "Boats at the window every morning");
+    for (let i = 0; i < n; i++) f.append("photos", new Blob([bytes], { type: "image/png" }), `p${i}.png`);
+    return f;
+  };
+  // 5 reviews per 10 minutes are allowed, for this whole file: a refusal by that limit must not look like a pass
+  const post = async (c, body, headers) => { const r = await c.post(`/listings/${l._id}/reviews`, body, headers); assert.notEqual(r.status, 429, "the review limit was hit"); return r; };
+  // A finished stay, so this guest may write a review
+  const guestOf = async (name) => {
+    const c = client(), u = await signup(c, name), ago = (n) => new Date(Date.now() - n * 864e5);
+    await Booking.create({ code: "STY-" + name.toUpperCase(), listing: l._id, host: hostU._id, guest: u._id, guestName: name, guestEmail: u.email, checkIn: ago(6), checkOut: ago(4), nights: 2, guests: 1, status: "confirmed", paymentStatus: "paid", pricePerNight: 1700, subtotal: 3400, serviceFee: 170, taxRate: 5, tax: 120, total: 3690, snapshot: { title: l.title } });
+    return { c, u };
+  };
+  const written = async (u, on, photos) => { const r = await Review.create({ rating: 4, comment: "Boats at the window", name: u.username, author: u._id, listing: on._id, photos }); await Listing.updateOne({ _id: on._id }, { $push: { reviews: r._id } }); return r; };
+  let host, hostU, l;
+  before(async () => { host = client(); hostU = await signup(host, "rphost"); l = await place(hostU._id, "Harbour Photo House"); });
+
+  it("a guest who stayed adds photos; visitors and the host see them; they go away with the review", async () => {
+    const { c, u } = await guestOf("rpguest");
+    assert.match(await (await c.get("/listings/" + l._id)).text(), /enctype="multipart\/form-data" id="syReviewForm"/);
+    assert.equal(loc(await post(c, form(2))), `/listings/${l._id}?reviewed=1#reviews`);
+    const rv = await Review.findOne({ listing: l._id, author: u._id }).lean();
+    assert.equal(rv.photos.length, 2); assert.equal(rv.comment, "Boats at the window every morning");
+    for (const p of rv.photos) { assert.match(p, /^\/uploads\/[a-f0-9]{32}\.png$/); assert.ok(there(p)); }
+    const page = await (await client().get("/listings/" + l._id)).text();
+    assert.match(page, /class="rv-phs n2" data-cap="Photo by rpguest · /);
+    for (const p of rv.photos) assert.ok(page.includes(`<a href="${p}"`));
+    assert.match(await (await host.get("/host")).text(), /class="rv-phs sm"/);
+    assert.ok(await require("../Models/notification.js").exists({ user: hostU._id, title: "New review with photos: 5 out of 5" }));
+    assert.equal((await c.post(`/listings/${l._id}/reviews/${rv._id}?_method=DELETE`, {})).status, 302);
+    assert.ok(!rv.photos.some(there), "the files are deleted");
+  });
+
+  it("nobody else can store files here, and a bad file or too many save nothing", async () => {
+    const before = onDisk(), stranger = client(); await signup(stranger, "rpnostay");
+    assert.equal(loc(await client().post(`/listings/${l._id}/reviews`, form(1))), "/login");
+    assert.equal((await post(stranger, form(1))).status, 403, "never stayed here");
+    const { c, u } = await guestOf("rpbad");
+    const r = await post(c, form(1, Buffer.from("<script>1</script>")), FETCH);
+    assert.equal(r.status, 400); assert.match((await r.json()).message, /not a valid image/, "the form can show the reason and keep the text");
+    assert.equal(await Review.countDocuments({ author: u._id }), 0);
+    // straight at the upload step, without using up the review limit
+    const mini = require("express")(); mini.post("/", require("../utils/upload.js").uploadReviewPhotos, (req, res) => res.send("in")); mini.use((e, req, res, next) => res.status(e.statusCode).send(e.message));
+    const s = await new Promise((ok) => { const x = mini.listen(0, () => ok(x)); });
+    try {
+      const many = await fetch("http://127.0.0.1:" + s.address().port, { method: "POST", body: form(5) });
+      assert.equal(many.status, 400); assert.match(await many.text(), /at most 4 photos/);
+    } finally { await new Promise((ok) => s.close(ok)); }
+    assert.equal(onDisk(), before, "no file is left behind");
+    const five = { rating: 5, comment: "Boats at the window", photos: Array(5).fill("/uploads/a.png") };
+    await assert.rejects(new Review(five).validate(), /at most 4 photos/);
+    await assert.rejects(new Review({ ...five, photos: ["javascript:alert(1)"] }).validate(), /photos/);
+  });
+
+  it("one photo fails at the photo host: no review, and the photo that did go up is deleted again", async () => {
+    const { c, u } = await guestOf("rpcloud"), before = onDisk(), real = global.fetch, gone = []; let up = 0;
+    global.fetch = async (url, o) => {
+      if (!String(url).startsWith("https://api.cloudinary.com/")) return real(url, o);
+      if (String(url).endsWith("/destroy")) { gone.push(String(o.body.get("public_id"))); return new Response("{}"); }
+      return ++up === 1 ? Response.json({ secure_url: "https://res.cloudinary.com/demo/image/upload/v1/stayora/first1.jpg" }) : new Response("", { status: 500 });
+    };
+    Object.assign(process.env, { VERCEL: "1", CLOUDINARY_URL: "cloudinary://key:secret@demo" });
+    try {
+      const r = await post(c, form(2), FETCH);
+      assert.equal(r.status, 503); assert.equal(up, 2);
+      assert.match((await r.json()).message, /Photo upload isn't available right now/, "the guest sees the reason");
+    } finally { global.fetch = real; delete process.env.VERCEL; process.env.CLOUDINARY_URL = ""; }
+    assert.deepEqual(gone, ["stayora/first1"]);
+    assert.equal(await Review.countDocuments({ author: u._id }), 0); assert.equal(onDisk(), before);
+  });
+
+  it("the files also go when an admin removes the review, the listing is deleted, or the guest deletes the account", async () => {
+    const boss = client(), b = await signup(boss, "rpboss"); await User.updateOne({ _id: b._id }, { role: "admin" });
+    const c = client(), u = await signup(c, "rpleaver"), o = await signup(client(), "rpother"), second = await place(hostU._id, "Second Photo House");
+    const [bad, inListing, mine, theirs] = [putFile(), putFile(), putFile(), putFile()];
+    const reported = await written(o, l, [bad]), kept = await written(u, l, [mine]);
+    await written(u, second, [inListing]);
+    await host.post("/report", { kind: "review", target: String(reported._id), reason: "offensive" }, FETCH);
+    const rep = await Report.findOne({ target: reported._id });
+    assert.ok((await (await boss.get("/admin")).text()).includes(`<a href="${bad}"`), "the admin sees what was reported");
+    await boss.post("/admin/reports/" + rep._id, { action: "remove" });
+    assert.equal(await Review.exists({ _id: reported._id }), null); assert.ok(!there(bad));
+
+    assert.equal((await host.post(`/listings/${second._id}?_method=DELETE`, {})).status, 302);
+    assert.ok(!there(inListing));
+
+    await written(o, l, [theirs]);
+    await c.post("/account/delete", { username: "rpleaver", password: "Blue-Train-7pm!" });
+    const left = await Review.findById(kept._id).lean();
+    assert.equal(left.name, "Deleted user"); assert.equal(left.comment, "Boats at the window"); assert.equal(left.photos, undefined); assert.ok(!there(mine));
+    assert.ok(there(theirs), "somebody else's photo stays"); fs.unlinkSync(path.join(UP, path.basename(theirs)));
+  });
+});
+
 describe("Change booking dates", () => {
   const Night = require("../Models/bookingNight.js"), Payment = require("../Models/payment.js"), Notification = require("../Models/notification.js");
   const dc = require("../services/dateChange.js");

@@ -89,5 +89,7 @@ module.exports = {
   PHOTO_CATEGORY_KEYS: PHOTO_CATEGORIES.map(c => c.key),
   // Ek listing mein kul photos, aur ek baar save karne par kitni upload (Vercel par request 4.5 MB tak hi ho sakti hai)
   MAX_PHOTOS: 20,
-  MAX_UPLOAD: 5
+  MAX_UPLOAD: 5,
+  // Photos a guest can add to one review
+  MAX_REVIEW_PHOTOS: 4
 };

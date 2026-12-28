@@ -60,6 +60,21 @@ async function findBooking(code) {
     try { return await conn.db.collection("bookings").findOne({ code }); } finally { await conn.close(); }
 }
 
+// A stay that ended a few days ago, so this guest may write a review. Returns the listing's id.
+async function addPastStay(username) {
+    const conn = await mongoose.createConnection(MONGO_URL).asPromise();
+    try {
+        const [guest, listing] = await Promise.all([conn.db.collection("users").findOne({ username }), conn.db.collection("listings").findOne({ title: "Playwright Lake House" })]);
+        const day = (n) => new Date(new Date().setUTCHours(0, 0, 0, 0) + n * 86400000);
+        await conn.db.collection("bookings").insertOne({
+            code: "STY-" + username.slice(-8).toUpperCase(), listing: listing._id, host: listing.owner, guest: guest._id, guestName: username, guestEmail: guest.email,
+            checkIn: day(-6), checkOut: day(-4), nights: 2, guests: 1, pricePerNight: 2500, subtotal: 5000, serviceFee: 250, taxRate: 5, tax: 150, total: 5400,
+            status: "confirmed", paymentStatus: "paid", snapshot: { title: listing.title }, createdAt: day(-9),
+        });
+        return String(listing._id);
+    } finally { await conn.close(); }
+}
+
 // Signs a new guest up through the real form, then marks the email verified.
 async function signUp(page, username, password) {
     await page.goto("/signup");
@@ -76,4 +91,4 @@ function isoIn(days) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-module.exports = { offline, watchErrors, markVerified, findBooking, signUp, isoIn };
+module.exports = { offline, watchErrors, markVerified, findBooking, addPastStay, signUp, isoIn };

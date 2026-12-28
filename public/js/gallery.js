@@ -1,35 +1,38 @@
 // Listing ki photos: upar slider (ek photo, arrows / swipe), aur poori screen gallery: aage/peeche (buttons, keyboard arrows,
 // swipe), category par jump (Bedroom, Pool...), tap karke zoom. Photo load na ho to "Photo unavailable".
+// The same full-screen viewer opens the guests' photos in a review (views/includes/review-photos.ejs).
 (function () {
   "use strict";
   var hero = document.querySelector(".sy-hero"), d = document.getElementById("glDialog");
-  if (!hero || !d || !hero.dataset.photos) return;
-  var photos; try { photos = JSON.parse(hero.dataset.photos); } catch (e) { return; }
-  if (!photos.length) return;
+  if (!hero || !d) return;
+  var own = [], title = d.getAttribute("aria-label");
+  try { own = JSON.parse(hero.dataset.photos || "[]"); } catch (e) { /* the listing has no photos */ }
+  var photos = [], firstOf = {};   // what the viewer shows now: the listing's photos, or those of one review
   var img = document.getElementById("glImg"), count = document.getElementById("glCount"), strip = document.getElementById("glStrip"), stage = document.getElementById("glStage");
   var cap = document.getElementById("glCap"), tour = document.getElementById("glTour");
   var prevB = document.getElementById("glPrev"), nextB = document.getElementById("glNext"), i = 0;
 
-  // Neeche chhoti photos ki patti
-  photos.forEach(function (p, n) {
-    var b = document.createElement("button");
-    b.type = "button"; b.setAttribute("aria-label", "Photo " + (n + 1) + ": " + p.c);
-    var t = document.createElement("img"); t.src = p.t || p.u; t.alt = ""; t.loading = "lazy";
-    t.addEventListener("error", function () { t.style.visibility = "hidden"; });
-    b.appendChild(t);
-    b.addEventListener("click", function () { show(n); });
-    strip.appendChild(b);
-  });
-  if (photos.length < 2) { prevB.hidden = nextB.hidden = true; strip.hidden = true; }
+  function fill(list) {
+    photos = list; strip.textContent = ""; tour.textContent = "";
+    // Neeche chhoti photos ki patti
+    photos.forEach(function (p, n) {
+      var b = document.createElement("button");
+      b.type = "button"; b.setAttribute("aria-label", "Photo " + (n + 1) + ": " + p.c);
+      var t = document.createElement("img"); t.src = p.t || p.u; t.alt = ""; t.loading = "lazy";
+      t.addEventListener("error", function () { t.style.visibility = "hidden"; });
+      b.appendChild(t);
+      b.addEventListener("click", function () { show(n); });
+      strip.appendChild(b);
+    });
+    prevB.hidden = nextB.hidden = strip.hidden = photos.length < 2;
 
-  // Category chips: har category ki pehli photo par jao (sirf tab jab 2+ alag categories hon)
-  var firstOf = {}, order = [], counts = {};
-  photos.forEach(function (p, n) {
-    if (!(p.k in firstOf)) { firstOf[p.k] = n; order.push(p.k); }
-    counts[p.k] = (counts[p.k] || 0) + 1;
-  });
-  if (tour && order.length > 1) {
-    order.forEach(function (k) {
+    // Category chips: har category ki pehli photo par jao (sirf tab jab 2+ alag categories hon)
+    var order = [], counts = {}; firstOf = {};
+    photos.forEach(function (p, n) {
+      if (!(p.k in firstOf)) { firstOf[p.k] = n; order.push(p.k); }
+      counts[p.k] = (counts[p.k] || 0) + 1;
+    });
+    if (order.length > 1) order.forEach(function (k) {
       var b = document.createElement("button");
       b.type = "button"; b.dataset.k = k;
       b.textContent = photos[firstOf[k]].c + (counts[k] > 1 ? " (" + counts[k] + ")" : "");
@@ -59,7 +62,7 @@
       } else cap.appendChild(document.createTextNode(p.cr));
     }
     Array.prototype.forEach.call(strip.children, function (b, k) { b.classList.toggle("on", k === i); });
-    if (tour) Array.prototype.forEach.call(tour.children, function (b) { b.classList.toggle("on", b.dataset.k === p.k); });
+    Array.prototype.forEach.call(tour.children, function (b) { b.classList.toggle("on", b.dataset.k === p.k); });
     var on = strip.children[i]; if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "center" });
     // Agli photo pehle se load (aage dabane par turant dikhe)
     var pre = new Image(); pre.src = photos[(i + 1) % photos.length].u;
@@ -67,7 +70,9 @@
   img.addEventListener("error", function () { stage.classList.remove("loading"); stage.classList.add("broken"); });
   img.addEventListener("load", function () { stage.classList.remove("loading", "broken"); });
 
-  function open(at) {
+  function open(list, at, label) {
+    if (list !== photos) fill(list);
+    d.setAttribute("aria-label", label || title);
     show(at || 0);
     d.showModal ? d.showModal() : d.setAttribute("open", "");
     document.body.style.overflow = "hidden";
@@ -77,10 +82,18 @@
   var track = document.getElementById("syHeroTrack");
   var openBtn = document.getElementById("syAllPhotos");
   // "Show all photos": jo photo abhi dikh rahi hai (phone par swipe ki hui) wahin se
-  if (openBtn) openBtn.addEventListener("click", function () { open(heroIndex()); });
+  if (openBtn) openBtn.addEventListener("click", function () { open(own, heroIndex()); });
   hero.addEventListener("click", function (e) {
     var c = e.target.closest ? e.target.closest(".sy-hero-cell[data-i]") : null;
-    if (c) open(Number(c.dataset.i) || 0);
+    if (c) open(own, Number(c.dataset.i) || 0);
+  });
+  // Photos in a review. On the document, because "Show more reviews" brings new ones
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest(".rv-phs:not(.sm) a") : null;
+    if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    var box = a.parentNode, all = Array.prototype.slice.call(box.querySelectorAll("a"));
+    open(all.map(function (x) { var t = x.querySelector("img"); return { u: x.href, t: t && (t.currentSrc || t.src), c: box.dataset.cap, k: "guest" }; }), all.indexOf(a), box.dataset.cap);
   });
 
   // Upar wala slider: swipe / arrows par "3 / 8" badlo
@@ -88,14 +101,14 @@
   var hPrev = document.getElementById("syHeroPrev"), hNext = document.getElementById("syHeroNext");
   function heroGo(n) {
     if (!track || !track.clientWidth) return;
-    n = Math.max(0, Math.min(photos.length - 1, n));
+    n = Math.max(0, Math.min(own.length - 1, n));
     track.scrollTo({ left: n * track.clientWidth });
   }
   function heroArrows() {
     if (!hPrev || !hNext) return;
     var k = heroIndex();
     hPrev.disabled = k <= 0;
-    hNext.disabled = k >= photos.length - 1;
+    hNext.disabled = k >= own.length - 1;
   }
   if (hPrev) hPrev.addEventListener("click", function (e) { e.stopPropagation(); heroGo(heroIndex() - 1); });
   if (hNext) hNext.addEventListener("click", function (e) { e.stopPropagation(); heroGo(heroIndex() + 1); });
@@ -109,7 +122,7 @@
     var pending = false;
     track.addEventListener("scroll", function () {
       if (pending) return; pending = true;
-      requestAnimationFrame(function () { pending = false; at.textContent = Math.min(photos.length, heroIndex() + 1); heroArrows(); });
+      requestAnimationFrame(function () { pending = false; at.textContent = Math.min(own.length, heroIndex() + 1); heroArrows(); });
     }, { passive: true });
   }
 

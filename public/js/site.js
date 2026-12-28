@@ -410,6 +410,7 @@
       });
     }).catch(function () { return f; });
   }
+  window.stayoraShrink = shrinkPhoto;   // public/js/review-form.js
 
   // ---------- Profile photo: choosing a photo uploads it ----------
   var af = document.querySelector("[data-avatar-form]");

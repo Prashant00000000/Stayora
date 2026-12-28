@@ -37,6 +37,7 @@
       <div class="hd-rev">
         <p class="hd-rev-top"><b><%= r.name || 'Guest' %></b> <span class="hd-stars" role="img" aria-label="<%= r.rating %> out of 5"><i class="fa-solid fa-star" aria-hidden="true"></i> <%= r.rating %></span> <a href="/listings/<%= r.on._id %>#reviews"><%= r.on.title %></a> <small><%= fmtDate(r.createdAt) %></small></p>
         <p class="hd-rev-text"><%= r.comment %></p>
+        <%- include('../includes/review-photos', { photos: r.photos, who: r.name || 'Guest', small: true }) %>
         <%- include('../includes/review-reply-form', { r, listingId: r.on._id, next: '/host#reviews' }) %>
       </div>
     <% }) %>

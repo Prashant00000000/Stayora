@@ -16,7 +16,7 @@ A full-stack stay-booking web app. Guests search for a place, book it and pay. H
 - Pay by Razorpay or the test checkout, then get a PDF e-ticket with a QR code and a tax invoice
 - Move a booking to other free dates at the same price
 - Cancel with the refund amount shown first, and follow the refund
-- Message the host, review a stay, keep a wishlist, save searches and get price alerts
+- Message the host, review a stay with your own photos, keep a wishlist, save searches and get price alerts
 
 **Hosts**
 - List a property with a photo gallery, amenities and pricing options

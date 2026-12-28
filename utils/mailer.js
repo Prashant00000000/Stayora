@@ -109,7 +109,7 @@ const templates = {
         };
     },
     accountDeleted(user) {
-        const kept = "Booking and payment records stay with us, without your email address. Reviews you wrote are shown as \"Deleted user\".";
+        const kept = "Booking and payment records stay with us, without your email address. Reviews you wrote are shown as \"Deleted user\", without their photos.";
         return {
             subject: "Your Stayora account was deleted",
             text: `Hi ${user.username}, your Stayora account was deleted, as you asked.\n${kept}\nIf this wasn't you, reply to this email or use the contact form on our site.`,
@@ -208,8 +208,8 @@ const templates = {
         const t = b.snapshot && b.snapshot.title;
         return {
             subject: `How was your stay at ${t}?`,
-            text: `Thanks for staying at ${t}. Tell other travellers how it was: ${link}`,
-            html: layout("How was your stay?", p(`Thanks for staying at <strong>${esc(t)}</strong>. A short review helps other travellers and your host.`), { url: link, label: "Write a review" })
+            text: `Thanks for staying at ${t}. Tell other travellers how it was, with photos if you like: ${link}`,
+            html: layout("How was your stay?", p(`Thanks for staying at <strong>${esc(t)}</strong>. A short review helps other travellers and your host. You can add your own photos too.`), { url: link, label: "Write a review" })
         };
     },
     // The host answered a guest's review

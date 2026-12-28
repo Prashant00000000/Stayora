@@ -1,0 +1,9 @@
+<%# The guest's photos in a review: one frame, divided by how many there are. A click opens the full-screen viewer (public/js/gallery.js).
+    Needs: photos (links), who (name). Optional: when, small (a row of small ones for the dashboards, a click opens the photo in a new tab) %>
+<% if (Array.isArray(photos) && photos.length) { const _s = typeof small !== 'undefined' && small, _n = photos.length, _by = 'Photo by ' + who + (typeof when !== 'undefined' && when ? ' · ' + when : ''); %>
+<div class="rv-phs <%= _s ? 'sm' : 'n' + _n %>" data-cap="<%= _by %>">
+  <% photos.forEach((u, i) => { const _big = !_s && (_n === 1 || (_n === 3 && i === 0)), _set = _s ? '' : srcsetOf(u, [320, 480, 800, 1200]); %>
+    <a href="<%= sized(u, 1600) %>" target="_blank" rel="noopener" aria-label="Open photo <%= i + 1 %> of <%= _n %> by <%= who %>"><img src="<%= sized(u, _s ? 200 : 480) %>"<% if (_set) { %> srcset="<%= _set %>" sizes="<%= _big ? '(max-width: 720px) 90vw, 400px' : '(max-width: 720px) 45vw, 200px' %>"<% } %> alt="" loading="lazy" decoding="async" data-img-fallback="hide"></a>
+  <% }) %>
+</div>
+<% } %>
