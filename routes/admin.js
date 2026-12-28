@@ -13,6 +13,8 @@ const SupportTicket = require("../Models/supportTicket.js");
 const Announcement = require("../Models/announcement.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { clearCache } = require("../utils/cache.js");
+const { removeStored } = require("../utils/storage.js");
+const { afterResponse } = require("../utils/afterResponse.js");
 const Payment = require("../Models/payment.js");
 const WebhookEvent = require("../Models/paymentWebhookEvent.js");
 const payments = require("../services/payments.js");
@@ -77,6 +79,10 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             Booking.find({ "cancel.refundStatus": "failed" }).sort({ "cancel.at": -1 }).limit(30).select("code guestName total cancel snapshot").lean(),
             Announcement.find().sort({ createdAt: -1 }).limit(10).lean()
         ]);
+        // Photos in a reported review: the admin has to see them to decide
+        const flagged = reports.filter(r => r.kind === "review");
+        const withPhotos = flagged.length ? await Review.find({ _id: { $in: flagged.map(r => r.target) }, "photos.0": { $exists: true } }).select("photos").lean() : [];
+        for (const r of flagged) r.photos = (withPhotos.find(x => String(x._id) === String(r.target)) || {}).photos;
         const now = new Date();
         recentBookings.forEach(b => { b.stage = pricing.stageOf(b, now); });
         res.render("admin/dashboard.ejs", {
@@ -175,7 +181,8 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         } else if (value.action === "remove") {
             if (r.kind !== "review") { setFlash(req, "error", "Only reviews can be removed. Hide a listing instead."); return res.redirect("/admin#reports"); }
             await Listing.updateOne({ reviews: r.target }, { $pull: { reviews: r.target } });
-            await Review.deleteOne({ _id: r.target });
+            const gone = await Review.findByIdAndDelete(r.target).lean();
+            if (gone && gone.photos) await afterResponse("removed review's photos", () => removeStored(gone.photos));
             status = "removed"; msg = "Review removed.";
         } else if (value.action === "hide") {
             if (r.kind !== "listing") { setFlash(req, "error", "Only listings can be hidden. Remove a review instead."); return res.redirect("/admin#reports"); }

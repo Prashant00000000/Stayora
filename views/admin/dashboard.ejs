@@ -99,6 +99,7 @@
           <span class="chip warn"><%= r.kind %></span> <b><%= REASONS[r.reason] || r.reason %></b>
           <small>by <%= r.reporter ? r.reporter.username : 'deleted user' %> · <%= fmtDateTime(r.createdAt) %><% if (r.targetOwner) { %> · owner <%= r.targetOwner.username %><% } %></small>
           <% if (r.excerpt) { %><em class="ad-msg">“<%= r.excerpt %>”</em><% } %>
+          <%- include('../includes/review-photos', { photos: r.photos, who: r.targetOwner ? r.targetOwner.username : 'Guest', small: true }) %>
           <% if (r.details) { %><p class="ad-msg"><%= r.details %></p><% } %>
           <% if (r.listing) { %><a href="/listings/<%= r.listing %><%= r.kind === 'review' ? '#reviews' : '' %>" target="_blank" rel="noopener">Open <%= r.kind %> <i class="fa-solid fa-arrow-up-right-from-square"></i></a><% } %>
         </div>

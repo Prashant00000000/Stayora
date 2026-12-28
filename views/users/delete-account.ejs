@@ -28,7 +28,7 @@
       <h3>What stays</h3>
       <ul class="da-list">
         <li>Booking and payment records<% if (has.bookings) { %> (<%= n(has.bookings, 'booking', 'bookings') %>)<% } %>, without your email. If real money was paid, the invoice keeps your name</li>
-        <li><% if (has.reviews) { %><b><%= n(has.reviews, 'review', 'reviews') %></b> you wrote, shown<% } else { %>Reviews you wrote, shown<% } %> as "Deleted user". Want them gone? Delete them on the listing page first</li>
+        <li><% if (has.reviews) { %><b><%= n(has.reviews, 'review', 'reviews') %></b> you wrote, shown<% } else { %>Reviews you wrote, shown<% } %> as "Deleted user", without their photos. Want them gone? Delete them on the listing page first</li>
         <li>Security log entries, without your name, for up to 180 days</li>
       </ul>
       <p class="ap-mute">Need a ticket or an invoice later? Download it from <a href="/trips">My trips</a> now.</p>

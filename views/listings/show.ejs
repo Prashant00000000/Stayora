@@ -187,6 +187,7 @@
                 <%- stars(Number(r.rating) || 0) %>
                 <p class="sy-rev-text clamp"><%= r.comment || r.review || '' %></p>
                 <button type="button" class="sy-rev-more" hidden>Show more <i class="fa-solid fa-chevron-right"></i></button>
+                <%- include('../includes/review-photos', { photos: r.photos, who: nameOf(r), when: dateOf(r) }) %>
                 <% const _rp = r.reply && r.reply.text ? r.reply : null, _rh = !!(_uid && _host && String(listing.owner._id) === _uid), _rn = '/listings/' + listing._id + (reviews.length > 6 ? '?rl=' + reviews.length : '') + '#rev-' + r._id; %>
                 <% if (_rp) { %>
                   <div class="rr">
@@ -237,10 +238,10 @@
           <div class="sy-login-card">
             <i class="fa-regular fa-circle-check"></i>
             <h4>You've reviewed this stay</h4>
-            <p>Thanks for sharing your experience. You can delete your review from the list above if you want to write a new one.</p>
+            <p>Thanks for sharing your experience. You can delete your review from the list above if you want to write a new one or add photos.</p>
           </div>
         <% } else { %>
-        <form class="sy-form" method="POST" action="/listings/<%= listing._id %>/reviews" id="syReviewForm" novalidate>
+        <form class="sy-form" method="POST" action="/listings/<%= listing._id %>/reviews" enctype="multipart/form-data" id="syReviewForm" novalidate>
           <div class="sy-form-head">
             <h4 class="sy-form-title">Rate your stay</h4>
             <p class="sy-form-sub">Your honest feedback helps other travellers choose better.</p>
@@ -269,9 +270,20 @@
             <span class="sy-count"><span id="syCount">0</span>/500</span>
           </div>
 
+          <div class="rv-add" data-rv-add data-max="<%= MAX_REVIEW_PHOTOS %>">
+            <p class="rv-add-top" id="rvAddTop"><b>Photos of your stay</b> <span>Optional, up to <%= MAX_REVIEW_PHOTOS %></span></p>
+            <div class="rv-tiles">
+              <label class="rv-pick">
+                <i class="fa-solid fa-camera" aria-hidden="true"></i><b>Add photos</b><small>JPG, PNG or WEBP</small>
+                <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="rvAddTop rvSay">
+              </label>
+            </div>
+            <p class="rv-say" id="rvSay" role="status"></p>
+          </div>
+
           <p class="sy-err" id="syErr" role="alert" hidden></p>
           <button type="submit" class="sy-btn sy-btn-primary" id="syPost">Post review</button>
-          <p class="sy-fine">Posting as <strong><%= _user.username %></strong>. Your review will be visible to everyone.</p>
+          <p class="sy-fine">Posting as <strong><%= _user.username %></strong>. Your review and photos will be visible to everyone.</p>
         </form>
         <% } %>
       </section>
@@ -378,7 +390,7 @@
 
 <div class="sy-toast" id="syToast" role="status"></div>
 
-<% if (_photos.length) { %>
+<% if (_photos.length || total) { /* total: photos in reviews open here too */ %>
 <dialog class="gl" id="glDialog" aria-label="Photos of <%= listing.title %>">
   <div class="gl-top">
     <span id="glCount" aria-live="polite"></span>
@@ -393,6 +405,7 @@
 </dialog>
 <script src="<%= asset('/js/gallery.js') %>" defer></script>
 <% } %>
+<% if (_user && !_hasReviewed && !(typeof reviewGate !== 'undefined' && reviewGate)) { %><script src="<%= asset('/js/review-form.js') %>" defer></script><% } %>
 
 <% if (_user) { %>
 <dialog class="sy-dialog" id="rpDialog">

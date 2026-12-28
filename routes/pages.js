@@ -6,6 +6,7 @@ const Joi = require("joi");
 const ContactMessage = require("../Models/contact.js");
 const pricing = require("../utils/pricing.js");
 const { MAX_CHANGES } = require("../services/dateChange.js");
+const { MAX_REVIEW_PHOTOS } = require("../utils/constants.js");
 const { HOST_DUTIES } = require("../utils/duties.js");
 
 // FAQ / Terms mein booking ke niyam code (utils/pricing.js) se aate hain, taaki page kabhi purana na ho
@@ -100,6 +101,7 @@ const PAGES = {
         { c: "Reviews", q: "How do I leave a review?", a: REVIEWS_OPEN
           ? "Log in, open a listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Quick chips can help you get started."
           : "After your stay (or once the host checks you in), open the listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Only guests who stayed can review, so every review is real." },
+        { c: "Reviews", q: "Can I add photos to my review?", a: `Yes, up to ${MAX_REVIEW_PHOTOS} photos of your stay (JPG, PNG or WEBP). Choose them in the review form before you post. Everyone can see them. Ask people first if they are in your photo. To change the photos later, delete your review and write it again.` },
         { c: "Reviews", q: "Can I delete someone else's review?", a: "No. Only the author of a review can delete it. Our team can remove reviews that break the rules." },
         // ---- Safety
         { c: "Safety", q: "I feel unsafe at the property.", a: "If you are in danger, call 112 first. Then open Help & support and choose Safety concern, or request a call. Safety problems are answered first." },
@@ -253,13 +255,16 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
+        { date: "December 2026", tag: "Reviews", h: "Photos in reviews", p: `After a stay you can add up to ${MAX_REVIEW_PHOTOS} of your own photos to your review. Click one to see it large.` },
+        { date: "December 2026", tag: "Bookings", h: "Change your dates", p: `Plans changed? Move a booking to other free dates at the same price, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in.` },
+        { date: "December 2026", tag: "Reviews", h: "Hosts can reply", p: "Hosts can answer a review, and everyone can read the answer below it." },
         { date: "December 2026", tag: "Reviews", h: "A better way to read reviews", p: "Reviews now appear in a clean two-column grid. Long reviews fold with a Show more link, and you can load more without leaving the page." },
         { date: "December 2026", tag: "Accounts", h: "Accounts and ownership", p: "You can now sign up and log in. Only you can edit or delete your listings, and only you can delete your own reviews." },
         { date: "December 2026", tag: "Security", h: "Safer by default", p: "Hashed passwords, protected sessions, request checks and rate limits now guard the whole site." },
         { date: "December 2026", tag: "Help", h: "Help Center and info pages", p: "You can now find answers, safety tips, hosting guides and our policies right from the footer." }
       ]},
       { type: "heading", h: "Coming next" },
-      { type: "section", list: ["Messages between guests and hosts", "Host payouts to bank accounts", "Saved searches and price alerts"] }
+      { type: "section", list: ["Host payouts to bank accounts", "Wishlists you can share with friends"] }
     ]
   },
 
@@ -294,7 +299,7 @@ const PAGES = {
         "To place listings on the map, the listing location is looked up with OpenStreetMap."
       ]},
       { type: "section", h: "Cookies", p: ["We use one essential cookie to keep you signed in. It is HTTP-only and expires after 14 days. We do not use advertising cookies."] },
-      { type: "section", h: "Your choices", p: ["You can delete your own reviews and listings at any time.", "You can delete your account from your profile. Your personal details, listings, messages and support requests are removed. Booking and payment records stay, without your email address; if real money was paid, the invoice keeps your name. Reviews you wrote are shown as \"Deleted user\". Security log entries are deleted after 180 days, and backup copies after about a week.", "To ask what we hold about you, contact us and we will help."] },
+      { type: "section", h: "Your choices", p: ["You can delete your own reviews and listings at any time.", "You can delete your account from your profile. Your personal details, listings, messages and support requests are removed. Booking and payment records stay, without your email address; if real money was paid, the invoice keeps your name. Reviews you wrote are shown as \"Deleted user\", without their photos. Security log entries are deleted after 180 days, and backup copies after about a week.", "To ask what we hold about you, contact us and we will help."] },
       { type: "section", h: "Changes", p: ["If this policy changes, we will update the date at the top of this page."] }
     ]
   },
@@ -368,6 +373,7 @@ const PAGES = {
       { type: "section", h: "Reviews", list: [
         REVIEWS_OPEN ? "You can post one review per listing." : "Only guests who stayed can review, one review per listing.",
         "Reviews must reflect your own honest experience.",
+        "Photos in a review must be your own and show the place you stayed in. Ask people before you post a photo of them.",
         "You may delete your own review at any time."
       ]},
       { type: "section", h: "Using the site", list: [

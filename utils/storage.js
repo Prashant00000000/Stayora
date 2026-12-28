@@ -40,7 +40,7 @@ async function persistFiles(files) {
     const giveUp = async () => {
         removeFiles(files);          // temp files hatao
         await removeStored(out);     // is batch ki jo photos cloud par chali gayi thi, wo bhi (adhoori listing nahi)
-        throw new Expresserror(UPLOAD_UNAVAILABLE, 503);
+        throw Object.assign(new Expresserror(UPLOAD_UNAVAILABLE, 503), { expose: true });
     };
     if (!c && !localDiskServes()) {
         console.error("[storage] Vercel par CLOUDINARY_URL set nahi hai: photos save nahi ho sakti");

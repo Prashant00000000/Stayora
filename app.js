@@ -23,8 +23,9 @@ const Expresserror = require("./utils/ExpressError.js");
 const { listingSchema } = require("./schema.js");
 const { reviewSchema } = require("./reviewSchema.js");
 const { signupSchema, loginSchema } = require("./authSchema.js");
-const { uploadPhotos, removeFiles } = require("./utils/upload.js");
+const { uploadPhotos, uploadReviewPhotos, removeFiles } = require("./utils/upload.js");
 const { persistFiles, removeStored } = require("./utils/storage.js");
+const { afterResponse } = require("./utils/afterResponse.js");
 const { geocode } = require("./utils/geocode.js");
 const Booking = require("./Models/booking.js");
 const BookingNight = require("./Models/bookingNight.js");
@@ -34,7 +35,7 @@ const bookingService = require("./services/bookingService.js");
 const { deleteListing } = require("./services/listingDelete.js");
 const alerts = require("./services/alerts.js");
 const pricing = require("./utils/pricing.js");
-const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
+const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, MAX_REVIEW_PHOTOS, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
 const photoUtil = require("./utils/photos.js");
 const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
 const seo = require("./routes/seo.js");
@@ -185,6 +186,7 @@ app.locals.STAY_CATEGORIES = CATEGORIES;   // same list; pages like /support pas
 app.locals.AMENITIES = AMENITIES;
 app.locals.MAX_PHOTOS = MAX_PHOTOS;
 app.locals.MAX_UPLOAD = MAX_UPLOAD;
+app.locals.MAX_REVIEW_PHOTOS = MAX_REVIEW_PHOTOS;
 app.locals.PHOTO_CATEGORIES = PHOTO_CATEGORIES;
 // Photos: imgOf = cover, photosOf = saari (purani listings bhi), sized/srcsetOf = utni badi photo jitni dikhani hai
 app.locals.imgOf = photoUtil.coverOf;
@@ -565,6 +567,7 @@ const validateReview = (req, res, next) => {
     const { error, value } = reviewSchema.validate(req.body, { abortEarly: true, stripUnknown: true });
 
     if (error) {
+        removeFiles(req.files);
         throw new Expresserror(error.details[0].message, 400);
     }
 
@@ -575,6 +578,7 @@ const validateReview = (req, res, next) => {
         .trim();
 
     if (comment.length < 10) {
+        removeFiles(req.files);
         throw new Expresserror("Review must be at least 10 characters", 400);
     }
 
@@ -1194,7 +1198,7 @@ app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(
 
     const photos = await deleteListing(id);   // reviews, wishlists, calendar aur unpaid holds bhi (services/listingDelete.js)
     if (!photos) throw new Expresserror("Listing Not Found", 404);
-    removeStored(photos).catch(() => { });   // sirf apni uploads; bahar ke links ko kuch nahi hota
+    await afterResponse("deleted listing's photos", () => removeStored(photos));   // sirf apni uploads; bahar ke links ko kuch nahi hota
     clearCache();
     setFlash(req, "success", "Listing deleted");
     res.redirect("/listings");
@@ -1203,61 +1207,80 @@ app.delete("/listings/:id", isLoggedIn, isListingOwner, writeLimiter, wrapAsync(
 
 // ---------- REVIEW ROUTES ----------
 
-// POST: login zaroori. Review author ke saath save hoga aur listing se link hoga
-app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, validateReview, wrapAsync(async (req, res) => {
-    let { id } = req.params;
-
+// The listing, if this user may write a review for it. Otherwise it throws the reason.
+async function listingToReview(id, user) {
     const listing = await Listing.findById(id).select("reviews owner title");
 
     if (!listing) {
         throw new Expresserror("Listing Not Found", 404);
     }
 
-    if (listing.owner && String(listing.owner) === String(req.user._id)) {
+    if (listing.owner && String(listing.owner) === String(user._id)) {
         throw new Expresserror("You can't review your own listing", 403);
     }
-    if (REVIEW_POLICY === "stay" && !(await hasCompletedStay(req.user._id, listing._id))) {
+    if (REVIEW_POLICY === "stay" && !(await hasCompletedStay(user._id, listing._id))) {
         throw new Expresserror("Only guests who have stayed here can write a review", 403);
     }
 
     // Ek user, ek listing, ek review
-    const already = await Review.exists({ _id: { $in: listing.toObject().reviews || [] }, author: req.user._id });
+    const already = await Review.exists({ _id: { $in: listing.toObject().reviews || [] }, author: user._id });
 
     if (already) {
         throw new Expresserror("You have already reviewed this stay", 409);
     }
+    return listing;
+}
 
-    let review;
+// Photos are only taken in from someone who may write this review: nobody else can store files here
+const reviewPhotos = wrapAsync(async (req, res, next) => {
+    if (!req.is("multipart/form-data")) return next();
+    await listingToReview(req.params.id, req.user);
+    uploadReviewPhotos(req, res, next);
+});
+
+// POST: login zaroori. Review author ke saath save hoga aur listing se link hoga
+app.post("/listings/:id/reviews", isLoggedIn, reviewPostLimiter, reviewPhotos, validateReview, wrapAsync(async (req, res) => {
+    let { id } = req.params;
+    let listing, review, photos = [];
     try {
+        listing = await listingToReview(id, req.user);
+
+        // All photos at the same time (one after the other would keep the guest waiting). One fails: none is kept.
+        const saved = await Promise.allSettled((req.files || []).map(f => persistFiles([f])));
+        photos = saved.flatMap(s => s.status === "fulfilled" ? s.value : []);
+        for (const s of saved) if (s.status === "rejected") throw s.reason;
+
         review = await Review.create({
             ...req.body.review,
             name: req.user.username,
             author: req.user._id,
-            listing: id
+            listing: id,
+            ...(photos.length ? { photos } : {})
         });
+
+        // Atomic push (parallel requests mein bhi safe) + listing par max reviews ki limit
+        const updated = await Listing.findOneAndUpdate(
+            { _id: id, [`reviews.${MAX_REVIEWS_PER_LISTING - 1}`]: { $exists: false } },
+            { $push: { reviews: review._id } }
+        );
+
+        if (!updated) throw new Expresserror("Unable to add review to this listing right now.", 409);
     } catch (err) {
+        if (review) await Review.deleteOne({ _id: review._id }).catch(() => { });   // link nahi hua to orphan review hata do
+        removeFiles(req.files);
+        await removeStored(photos);
         // Unique index ne parallel duplicate pakda
         if (err.code === 11000) throw new Expresserror("You have already reviewed this stay", 409);
         throw err;
     }
 
-    // Atomic push (parallel requests mein bhi safe) + listing par max reviews ki limit
-    const updated = await Listing.findOneAndUpdate(
-        { _id: id, [`reviews.${MAX_REVIEWS_PER_LISTING - 1}`]: { $exists: false } },
-        { $push: { reviews: review._id } }
-    );
-
-    if (!updated) {
-        // Link nahi hua to orphan review hata do
-        await Review.findByIdAndDelete(review._id);
-        throw new Expresserror("Unable to add review to this listing right now.", 409);
-    }
-
     // Tell the host, so they can reply (Host dashboard > Guest reviews)
-    if (listing.owner) await notify(listing.owner, "review:" + review._id, { kind: "listing", title: `New review: ${review.rating} out of 5`, body: `${listing.title}: ${review.comment}`, link: "/host#reviews" }).catch(e => console.error("[review notice]", e.message));
+    if (listing.owner) await notify(listing.owner, "review:" + review._id, { kind: "listing", title: `New review${photos.length ? " with photos" : ""}: ${review.rating} out of 5`, body: `${listing.title}: ${review.comment}`, link: "/host#reviews" }).catch(e => console.error("[review notice]", e.message));
 
     // ?reviewed=1 se "thank you" toast, #reviews se seedha reviews section par
-    res.redirect(`/listings/${id}?reviewed=1#reviews`);
+    const to = `/listings/${id}?reviewed=1#reviews`;
+    if (wantsJson(req)) return res.json({ ok: true, to });   // public/js/review-form.js
+    res.redirect(to);
 }));
 
 
@@ -1289,7 +1312,8 @@ app.delete("/listings/:id/reviews/:reviewId", isLoggedIn, reviewDeleteLimiter, w
         throw new Expresserror("Review Not Found", 404);
     }
 
-    await Review.findByIdAndDelete(reviewId);
+    const gone = await Review.findByIdAndDelete(reviewId).lean();
+    if (gone && gone.photos) await afterResponse("deleted review's photos", () => removeStored(gone.photos));
 
     // Usi page par wapas, reviews section par, "deleted" toast ke saath
     res.redirect(`/listings/${id}?deleted=1#reviews`);
@@ -1354,7 +1378,7 @@ app.use((err, req, res, next) => {
     // Andar ki detail user ko nahi dikhani (sirf console mein)
     if (statusCode >= 500) {
         monitor.capture(err, { req, area: /^\/(webhooks|bookings\/[^/]+\/pay)/.test(req.path) ? "payment" : /^\/(bookings|listings\/[^/]+\/book)/.test(req.path) ? "booking" : "http" });
-        err.message = "Oh No, Something Went Wrong!";
+        if (!err.expose) err.message = "Oh No, Something Went Wrong!";   // expose: our own message, written for the user (utils/storage.js)
         err.requestId = req.id;   // shown on the error page, so a user can quote it to support
     }
     err.statusCode = statusCode;

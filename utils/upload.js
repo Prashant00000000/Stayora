@@ -5,7 +5,7 @@ const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 const Expresserror = require("./ExpressError.js");
-const { MAX_UPLOAD } = require("./constants.js");
+const { MAX_UPLOAD, MAX_REVIEW_PHOTOS } = require("./constants.js");
 
 const UPLOAD_DIR = process.env.VERCEL ? "/tmp/uploads" : path.join(__dirname, "..", "public", "uploads");
 try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) { console.warn("[upload] folder nahi bana:", e.message); }
@@ -13,12 +13,12 @@ try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) { console.warn(
 const EXT = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
 const SAFE_PATH = /^\/uploads\/[a-f0-9]{32}\.(jpg|png|webp)$/;
 
-const upload = multer({
+const uploader = (files, fields) => multer({
     storage: multer.diskStorage({
         destination: (req, file, cb) => cb(null, UPLOAD_DIR),
         filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString("hex") + EXT[file.mimetype])
     }),
-    limits: { fileSize: 3 * 1024 * 1024, files: MAX_UPLOAD, fields: 120, fieldSize: 20 * 1024 },
+    limits: { fileSize: 3 * 1024 * 1024, files, fields, fieldSize: 20 * 1024 },
     fileFilter: (req, file, cb) => EXT[file.mimetype] ? cb(null, true) : cb(new Error("BAD_TYPE"))
 });
 
@@ -44,13 +44,13 @@ const removeUploaded = (paths) => (paths || []).forEach(p => {
     try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(p))); } catch (e) { /* ignore */ }
 });
 
-const uploadPhotos = (req, res, next) => {
-    upload.array("photos", MAX_UPLOAD)(req, res, (err) => {
+const uploadMany = (upload, max) => (req, res, next) => {
+    upload.array("photos", max)(req, res, (err) => {
         if (err) {
             removeFiles(req.files);
             let msg = "Photo upload failed";
             if (err.code === "LIMIT_FILE_SIZE") msg = "Each photo must be 3 MB or smaller";
-            else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") msg = `You can upload at most ${MAX_UPLOAD} photos at a time`;
+            else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") msg = `You can upload at most ${max} photos at a time`;
             else if (err.message === "BAD_TYPE") msg = "Only JPG, PNG or WEBP photos are allowed";
             return next(new Expresserror(msg, 400));
         }
@@ -61,17 +61,12 @@ const uploadPhotos = (req, res, next) => {
         next();
     });
 };
+const uploadPhotos = uploadMany(uploader(MAX_UPLOAD, 120), MAX_UPLOAD);                          // a listing
+const uploadReviewPhotos = uploadMany(uploader(MAX_REVIEW_PHOTOS, 20), MAX_REVIEW_PHOTOS);     // a review
 
 // One picture in a form: a support screenshot or a profile photo. Same checks as listing photos.
 // A problem is left in req.uploadError, so the route can answer with a message on its own page.
-const one = multer({
-    storage: multer.diskStorage({
-        destination: (req, file, cb) => cb(null, UPLOAD_DIR),
-        filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString("hex") + EXT[file.mimetype])
-    }),
-    limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 20, fieldSize: 20 * 1024 },
-    fileFilter: (req, file, cb) => EXT[file.mimetype] ? cb(null, true) : cb(new Error("BAD_TYPE"))
-});
+const one = uploader(1, 20);
 const uploadOne = (field, what) => (req, res, next) => {
     one.single(field)(req, res, (err) => {
         const files = req.file ? [req.file] : [];
@@ -88,4 +83,4 @@ const uploadOne = (field, what) => (req, res, next) => {
 
 const uploadScreenshot = uploadOne("screenshot", "screenshot"), uploadAvatar = uploadOne("photo", "photo");
 
-module.exports = { uploadPhotos, uploadScreenshot, uploadAvatar, removeFiles, removeUploaded, SAFE_PATH };
+module.exports = { uploadPhotos, uploadReviewPhotos, uploadScreenshot, uploadAvatar, removeFiles, removeUploaded, SAFE_PATH };

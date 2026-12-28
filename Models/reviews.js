@@ -1,5 +1,7 @@
 const mongoose = require("mongoose");
 const { Schema } = mongoose;
+const { MAX_REVIEW_PHOTOS } = require("../utils/constants.js");
+const { okUrl } = require("../utils/photos.js");
 
 // Database level validation (aakhri safety net)
 const reviewSchema = new Schema({
@@ -36,6 +38,15 @@ const reviewSchema = new Schema({
     listing: {
         type: Schema.Types.ObjectId,
         ref: "Listing"
+    },
+    // Photos of the stay, added by the guest (links from utils/storage.js)
+    photos: {
+        type: [String],
+        default: undefined,
+        validate: {
+            validator: (a) => a.length <= MAX_REVIEW_PHOTOS && a.every(okUrl),
+            message: `A review can have at most ${MAX_REVIEW_PHOTOS} photos`
+        }
     },
     // The host's public answer (routes/reviewReply.js)
     reply: {
