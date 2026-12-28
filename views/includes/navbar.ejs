@@ -44,13 +44,13 @@
         </a>
         <div class="sn-menu">
           <button type="button" class="sn-avatarbtn" id="snMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="snDrop" aria-label="<%= t('Account menu') %>">
-            <span class="sn-avatar" aria-hidden="true"><%= String(_name).charAt(0).toUpperCase() %></span>
+            <span class="sn-avatar" aria-hidden="true"><%= String(_name).charAt(0).toUpperCase() %><%- avatarImg(_u, 34) %></span>
             <% if (_alert) { %><span class="sn-dot" title="<%= _support ? 'Support replied' : _waiting ? 'New listings to approve' : t('New') %>"></span><% } %>
             <%- icon('chevron-down', 'sn-caret') %>
           </button>
           <div class="sn-drop" id="snDrop" hidden>
             <div class="sn-drop-h">
-              <span class="sn-avatar sn-avatar-lg" aria-hidden="true"><%= String(_name).charAt(0).toUpperCase() %></span>
+              <span class="sn-avatar sn-avatar-lg" aria-hidden="true"><%= String(_name).charAt(0).toUpperCase() %><%- avatarImg(_u, 44) %></span>
               <span class="sn-who"><strong><%= _name %></strong><small><%= t('Signed in as') %> @<%= _u.username %></small></span>
             </div>
             <div class="sn-grp">

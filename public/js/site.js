@@ -255,32 +255,13 @@
       return !msg;
     };
 
-    // Upload se pehle phone/camera ki badi photos chhoti karo (lambi side 1600px, JPEG): upload tez, page tez.
-    // Browser na kar paye to asli file hi jaati hai.
-    var MAXSIDE = 1600, compressing = false;
-    var shrink = function (f) {
-      if (!window.createImageBitmap || !window.DataTransfer || OK.indexOf(f.type) === -1) return Promise.resolve(f);
-      return createImageBitmap(f).then(function (bmp) {
-        var scale = Math.min(1, MAXSIDE / Math.max(bmp.width, bmp.height));
-        if (scale === 1 && f.size <= 900 * 1024) return f;
-        var c = document.createElement("canvas");
-        c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-        var ctx = c.getContext("2d");
-        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);   // PNG ka transparent hissa safed
-        ctx.drawImage(bmp, 0, 0, c.width, c.height);
-        if (bmp.close) bmp.close();
-        return new Promise(function (res) { c.toBlob(res, "image/jpeg", 0.82); }).then(function (blob) {
-          if (!blob || blob.size >= f.size) return f;
-          return new File([blob], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
-        });
-      }).catch(function () { return f; });
-    };
+    var compressing = false;
     var onPick = function () {
       if (compressing) return;
       var files = Array.prototype.slice.call(input.files);
       if (!files.length || !window.DataTransfer) { check(); return; }
       compressing = true; showErr(""); prev.innerHTML = '<p class="lf-hint">Preparing photos…</p>';
-      Promise.all(files.map(shrink)).then(function (out) {
+      Promise.all(files.map(function (f) { return shrinkPhoto(f, 1600); })).then(function (out) {
         var dt = new DataTransfer();
         out.forEach(function (f) { dt.items.add(f); });
         input.files = dt.files;
@@ -408,6 +389,45 @@
       var e = es[es.length - 1];
       reach.hidden = e.isIntersecting || e.boundingClientRect.top < 0;
     }, { rootMargin: "0px 0px -90px" }).observe(bookBox);
+  }
+
+  // Upload se pehle phone/camera ki badi photos chhoti karo (lambi side `side` px, JPEG): upload tez, page tez.
+  // Browser na kar paye to asli file hi jaati hai. always: redraw small photos too (drops the place and time a phone writes into them).
+  function shrinkPhoto(f, side, always) {
+    if (!window.createImageBitmap || !window.DataTransfer || ["image/jpeg", "image/png", "image/webp"].indexOf(f.type) === -1) return Promise.resolve(f);
+    return createImageBitmap(f).then(function (bmp) {
+      var scale = Math.min(1, side / Math.max(bmp.width, bmp.height));
+      if (!always && scale === 1 && f.size <= 900 * 1024) return f;
+      var c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+      var ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);   // PNG ka transparent hissa safed
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      return new Promise(function (res) { c.toBlob(res, "image/jpeg", 0.82); }).then(function (blob) {
+        if (!blob || (!always && blob.size >= f.size)) return f;
+        return new File([blob], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
+      });
+    }).catch(function () { return f; });
+  }
+
+  // ---------- Profile photo: choosing a photo uploads it ----------
+  var af = document.querySelector("[data-avatar-form]");
+  if (af) {
+    var ai = af.querySelector("input[type=file]"), am = af.querySelector("[data-avatar-msg]");
+    af.classList.add("is-js");
+    ai.addEventListener("change", function () {
+      var f = ai.files[0], stop = function (m) { am.textContent = m; am.classList.add("bad"); af.classList.remove("busy"); ai.value = ""; };
+      if (!f || af.classList.contains("busy")) return;
+      if (["image/jpeg", "image/png", "image/webp"].indexOf(f.type) === -1) return stop("Choose a JPG, PNG or WEBP photo.");
+      am.classList.remove("bad"); am.textContent = "Uploading your photo…"; af.classList.add("busy");
+      shrinkPhoto(f, 800, true).then(function (small) {
+        if (small.size > 3 * 1024 * 1024) return stop("The photo must be 3 MB or smaller.");
+        if (small !== f) { var dt = new DataTransfer(); dt.items.add(small); ai.files = dt.files; }
+        af.submit();
+      });
+    });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) { af.classList.remove("busy"); am.textContent = ""; ai.value = ""; } });
   }
 
   // ---------- Category bars: arrows + edge fades when the row scrolls ----------

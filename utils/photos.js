@@ -74,4 +74,16 @@ function shareImage(url) {
     return m ? `${m[1]}c_fill,w_1200,h_630,f_jpg,q_auto/${m[2]}` : sized(url, 1200);
 }
 
-module.exports = { shareImage, photosOf, coverOf, labelOf, sized, srcsetOf, normalizeImages, toPhoto, okUrl };
+// Profile photo as a small square around the face (Cloudinary finds it; other photos are cut in the middle by the CSS)
+function avatarUrl(url, px) {
+    if (!okUrl(url)) return "";
+    const m = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(v\d+\/.+)$/.exec(url);
+    return m ? `${m[1]}c_fill,g_face,w_${px},h_${px},f_auto,q_auto/${m[2]}` : url;
+}
+// <img> that covers the first letter of the name in the round avatar. No photo, or a paused account: "", the letter shows.
+function avatarImg(user, px) {
+    const u = user && !user.disabled ? avatarUrl(user.avatar, px * 2) : "";
+    return u ? `<img class="av-img" src="${u.replace(/&/g, "&amp;")}" alt="" width="${px}" height="${px}" decoding="async" data-img-fallback="remove">` : "";
+}
+
+module.exports = { avatarUrl, avatarImg, shareImage, photosOf, coverOf, labelOf, sized, srcsetOf, normalizeImages, toPhoto, okUrl };
