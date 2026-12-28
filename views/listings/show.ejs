@@ -188,6 +188,14 @@
                 <p class="sy-rev-text clamp"><%= r.comment || r.review || '' %></p>
                 <button type="button" class="sy-rev-more" hidden>Show more <i class="fa-solid fa-chevron-right"></i></button>
                 <%- include('../includes/review-photos', { photos: r.photos, who: nameOf(r), when: dateOf(r) }) %>
+                <% const _have = (r.photos || []).length; if (isMine(r) && _have < MAX_REVIEW_PHOTOS) { %>
+                  <form class="rv-more" method="POST" action="/listings/<%= listing._id %>/reviews/<%= r._id %>/photos" enctype="multipart/form-data" data-rv-more="<%= MAX_REVIEW_PHOTOS - _have %>" <%= _have ? 'data-has' : '' %>>
+                    <input type="hidden" name="photoCount"><% if (reviews.length > 6) { %><input type="hidden" name="rl" value="<%= reviews.length %>"><% } %>
+                    <label><i class="fa-solid fa-camera" aria-hidden="true"></i> <span><%= _have ? 'Add more photos' : 'Add photos' %></span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required></label>
+                    <button class="sx-btn" type="submit">Upload</button>
+                    <p class="rv-say" role="status"></p>
+                  </form>
+                <% } %>
                 <% const _rp = r.reply && r.reply.text ? r.reply : null, _rh = !!(_uid && _host && String(listing.owner._id) === _uid), _rn = '/listings/' + listing._id + (reviews.length > 6 ? '?rl=' + reviews.length : '') + '#rev-' + r._id; %>
                 <% if (_rp) { %>
                   <div class="rr">
@@ -238,7 +246,7 @@
           <div class="sy-login-card">
             <i class="fa-regular fa-circle-check"></i>
             <h4>You've reviewed this stay</h4>
-            <p>Thanks for sharing your experience. You can delete your review from the list above if you want to write a new one or add photos.</p>
+            <p>Thanks for sharing your experience. You can add photos to your review in the list above, up to <%= MAX_REVIEW_PHOTOS %>. To change the text or the stars, delete it there and write a new one.</p>
           </div>
         <% } else { %>
         <form class="sy-form" method="POST" action="/listings/<%= listing._id %>/reviews" enctype="multipart/form-data" id="syReviewForm" novalidate>
@@ -270,6 +278,7 @@
             <span class="sy-count"><span id="syCount">0</span>/500</span>
           </div>
 
+          <input type="hidden" name="photoCount">
           <div class="rv-add" data-rv-add data-max="<%= MAX_REVIEW_PHOTOS %>">
             <p class="rv-add-top" id="rvAddTop"><b>Photos of your stay</b> <span>Optional, up to <%= MAX_REVIEW_PHOTOS %></span></p>
             <div class="rv-tiles">
@@ -405,7 +414,7 @@
 </dialog>
 <script src="<%= asset('/js/gallery.js') %>" defer></script>
 <% } %>
-<% if (_user && !_hasReviewed && !(typeof reviewGate !== 'undefined' && reviewGate)) { %><script src="<%= asset('/js/review-form.js') %>" defer></script><% } %>
+<% if (_user && (_hasReviewed || !(typeof reviewGate !== 'undefined' && reviewGate))) { %><script src="<%= asset('/js/review-form.js') %>" defer></script><% } %>
 
 <% if (_user) { %>
 <dialog class="sy-dialog" id="rpDialog">
@@ -520,7 +529,8 @@
   });
 
   form.addEventListener("submit", function (e) {
-    var msg = "";
+    var msg = "", star = form.querySelector(".sy-rate input:checked");
+    if (star) { picked = Number(star.value); showText(picked); }
     if (!picked) msg = "Please select a star rating.";
     else if (ta.value.trim().length < 10) msg = "Please write at least 10 characters.";
     if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
@@ -529,11 +539,13 @@
   window.addEventListener("pageshow", function () { post.disabled = false; post.textContent = "Post review"; });
   }
 
-  // Redirect ke baad toast (review posted / deleted)
-  if (location.search.indexOf("reviewed=1") !== -1) toast("Thank you! Your review has been posted.");
-  if (location.search.indexOf("deleted=1") !== -1) toast("Review deleted.");
-  if (location.search.indexOf("reviewed=1") !== -1 || location.search.indexOf("deleted=1") !== -1) {
-    try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+  // Redirect ke baad toast (review posted / deleted, photos added)
+  var said = new URLSearchParams(location.search), phs = Math.min(Number(said.get("photos")) || 0, 99), phText = phs === 1 ? "1 photo" : phs + " photos";
+  if (said.has("reviewed")) toast(phs > 0 ? "Thank you! Your review and " + phText + " have been posted." : "Thank you! Your review has been posted.");
+  else if (phs > 0) toast(phText + " added to your review.");
+  if (said.has("deleted")) toast("Review deleted.");
+  if (said.has("reviewed") || said.has("deleted") || said.has("photos")) {
+    try { history.replaceState(null, "", location.pathname + (said.has("rl") ? "?rl=" + encodeURIComponent(said.get("rl")) : "") + location.hash); } catch (e) {}
   }
 
   // Review delete dialog (sirf logged-in user ke liye maujood hai)

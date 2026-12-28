@@ -101,7 +101,7 @@ const PAGES = {
         { c: "Reviews", q: "How do I leave a review?", a: REVIEWS_OPEN
           ? "Log in, open a listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Quick chips can help you get started."
           : "After your stay (or once the host checks you in), open the listing and scroll to Guest reviews. Pick a star rating and write 10 to 500 characters. Only guests who stayed can review, so every review is real." },
-        { c: "Reviews", q: "Can I add photos to my review?", a: `Yes, up to ${MAX_REVIEW_PHOTOS} photos of your stay (JPG, PNG or WEBP). Choose them in the review form before you post. Everyone can see them. Ask people first if they are in your photo. To change the photos later, delete your review and write it again.` },
+        { c: "Reviews", q: "Can I add photos to my review?", a: `Yes, up to ${MAX_REVIEW_PHOTOS} photos of your stay (JPG, PNG or WEBP). Choose them in the review form, or press "Add photos" on your review later. Everyone can see them. Ask people first if they are in your photo. To take a photo out again, delete your review and write a new one.` },
         { c: "Reviews", q: "Can I delete someone else's review?", a: "No. Only the author of a review can delete it. Our team can remove reviews that break the rules." },
         // ---- Safety
         { c: "Safety", q: "I feel unsafe at the property.", a: "If you are in danger, call 112 first. Then open Help & support and choose Safety concern, or request a call. Safety problems are answered first." },
@@ -255,7 +255,7 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
-        { date: "December 2026", tag: "Reviews", h: "Photos in reviews", p: `After a stay you can add up to ${MAX_REVIEW_PHOTOS} of your own photos to your review. Click one to see it large.` },
+        { date: "December 2026", tag: "Reviews", h: "Photos in reviews", p: `After a stay you can add up to ${MAX_REVIEW_PHOTOS} of your own photos to your review, also to one you posted earlier. Click a photo to see it large.` },
         { date: "December 2026", tag: "Bookings", h: "Change your dates", p: `Plans changed? Move a booking to other free dates at the same price, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in.` },
         { date: "December 2026", tag: "Reviews", h: "Hosts can reply", p: "Hosts can answer a review, and everyone can read the answer below it." },
         { date: "December 2026", tag: "Reviews", h: "A better way to read reviews", p: "Reviews now appear in a clean two-column grid. Long reviews fold with a Show more link, and you can load more without leaving the page." },

@@ -75,6 +75,18 @@ async function persistFiles(files) {
     return out;
 }
 
+// Several photos at the same time (one after the other would keep the guest waiting). One fails: none is kept.
+async function persistAll(files) {
+    const all = await Promise.allSettled((files || []).map(f => persistFiles([f])));
+    const urls = all.flatMap(s => s.status === "fulfilled" ? s.value : []);
+    for (const s of all) if (s.status === "rejected") {
+        removeFiles(files);
+        await removeStored(urls);
+        throw s.reason;
+    }
+    return urls;
+}
+
 // Local ya cloud, dono tarah ki photos hatao
 async function removeStored(urls) {
     const c = creds();
@@ -98,4 +110,4 @@ async function removeStored(urls) {
     removeUploaded(local);
 }
 
-module.exports = { persistFiles, removeStored, cloudOn };
+module.exports = { persistFiles, persistAll, removeStored, cloudOn };
