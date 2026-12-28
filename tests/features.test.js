@@ -2075,3 +2075,143 @@ describe("Host replies to reviews", () => {
     assert.ok(n); assert.equal(n.title, "New review: 5 out of 5"); assert.equal(n.link, "/host#reviews");
   });
 });
+
+describe("Change booking dates", () => {
+  const Night = require("../Models/bookingNight.js"), Payment = require("../Models/payment.js"), Notification = require("../Models/notification.js");
+  const dc = require("../services/dateChange.js");
+  let host, hostU, g, gU, o, l;
+  const nights = async (id) => (await Night.find({ booking: id }).sort({ night: 1 }).lean()).map(n => pricing.toISO(n.night));
+  const range = (a, b) => Array.from({ length: b - a }, (_, i) => day(a + i));
+  // Booked and paid straight through the service: the pages allow 12 bookings per 10 minutes, and the tests above use them up
+  const hold = async (c, from, to, extra = {}, id = l._id) => svc.createBooking({ listing: await Listing.findById(id), user: await User.findOne({ username: c === g ? "dcguest" : "dcother" }), stay: pricing.validateStay(day(from), day(to)), guests: 1, ...extra });
+  const book = async (...a) => {
+    const b = await hold(...a);
+    const r = await svc.confirmPaid(b._id, await svc.recordPayment({ booking: b, user: b.guest, provider: "sandbox", orderId: "o_" + b.code, paymentId: "p_" + b.code, method: "card", status: "paid" }));
+    assert.equal(r.booking.status, "confirmed"); return String(b._id);
+  };
+  // Through the page (20 tries per 10 minutes, so a refusal by that limit must not look like a pass) ...
+  const move = async (c, id, from, to) => { const r = await c.post(`/bookings/${id}/change-dates`, { checkIn: day(from), checkOut: day(to) }); assert.notEqual(r.status, 429, "the try limit was hit"); return r; };
+  // ... and straight through the service: the reason it was refused, or null
+  const tryMove = (id, from, to) => dc.change({ bookingId: id, checkIn: day(from), checkOut: day(to) }).then(() => null, (e) => { assert.ok(e.statusCode < 500, e.message); return e.message; });
+  const quote = async (c, id, from, to) => (await c.get(`/bookings/${id}/change-dates/quote?checkIn=${day(from)}&checkOut=${day(to)}`)).json();
+  const at = async (id) => { const b = await Booking.findById(id).lean(); return [pricing.toISO(b.checkIn), pricing.toISO(b.checkOut)]; };
+  before(async () => {
+    host = client(); hostU = await signup(host, "dchost"); g = client(); gU = await signup(g, "dcguest"); o = client(); await signup(o, "dcother");
+    l = await Listing.create({ title: "Moving Dates House", description: "A house for guests who change plans", price: 2000, location: "Pune", country: "India", guests: 4, owner: hostU._id });
+  });
+
+  it("moves the booking: same money, new nights locked, old ones free, both sides told once", async () => {
+    const id = await book(g, 40, 43), old = await Booking.findById(id).lean(), pays = await Payment.countDocuments({ booking: id });
+    assert.match(await (await g.get("/bookings/" + id)).text(), new RegExp(`href="/bookings/${id}/change-dates"`));
+    const page = await (await g.get(`/bookings/${id}/change-dates`)).text();
+    assert.equal((page.match(/class="cd-fit"/g) || []).length, 6);
+    assert.equal((await quote(g, id, 42, 45)).ok, true, "overlapping its own nights is fine");
+    const r = await move(g, id, 42, 45);
+    assert.equal(loc(r), "/bookings/" + id);
+    const b = await Booking.findById(id).lean();
+    assert.deepEqual(await at(id), [day(42), day(45)]);
+    assert.deepEqual(await nights(id), range(42, 45));
+    assert.equal(await Night.countDocuments({ booking: id, expireAt: { $exists: true } }), 0, "locked for good");
+    for (const k of ["total", "subtotal", "tax", "serviceFee", "code", "paymentStatus", "status"]) assert.equal(b[k], old[k], k);
+    assert.equal(String(b.payment), String(old.payment)); assert.equal(await Payment.countDocuments({ booking: id }), pays, "no payment or refund was made");
+    assert.equal(b.dateChanges.length, 1);
+    assert.equal(await Notification.countDocuments({ user: gU._id, title: "Booking dates changed" }), 1);
+    assert.equal(await Notification.countDocuments({ user: hostU._id, title: "A guest changed their dates" }), 1);
+    const m = mailsTo("dcguest@example.com", /Your dates are changed/); assert.equal(m.length, 1); assert.match(m[0].text, /New check-in[\s\S]*Old dates/);
+    assert.equal(mailsTo("dchost@example.com", /Dates changed/).length, 1);
+    assert.match(await (await g.get("/bookings/" + id)).text(), /Dates changed on/);
+    const other = await book(o, 40, 42); assert.deepEqual(await nights(other), range(40, 42), "somebody else can have the old nights");
+    assert.match((await quote(g, id, 41, 44)).message, /already booked/);
+    const again = await move(g, id, 41, 44); assert.match(loc(again), /change-dates$/);
+    assert.deepEqual(await at(id), [day(42), day(45)]); assert.deepEqual(await nights(id), range(42, 45)); assert.deepEqual(await nights(other), range(40, 42));
+  });
+
+  it("refuses another price, the same dates, blocked nights, bad dates and a place that is off", async () => {
+    const id = await book(g, 60, 62), stay = async (why) => { assert.deepEqual(await at(id), [day(60), day(62)], why); assert.deepEqual(await nights(id), range(60, 62), why); };
+    assert.match((await quote(g, id, 60, 63)).message, /more than your booking/);
+    assert.match((await quote(g, id, 60, 61)).message, /less than your booking/);
+    assert.match((await quote(g, id, 60, 62)).message, /already have/);
+    await Night.create({ listing: l._id, night: new Date(day(65)), blocked: true });
+    for (const [a, b, why] of [[60, 63, /more than your booking/], [60, 61, /less than your booking/], [60, 62, /already have/], [64, 66, /already booked/], [-2, 0, /in the past/], [70, 70, /at least one day/], [500, 502, /one year/]]) {
+      assert.match(await tryMove(id, a, b), why); await stay(`${a}-${b}`);
+    }
+    assert.match(loc(await move(g, id, 64, 66)), /change-dates$/); await stay("through the page");
+    await g.post(`/bookings/${id}/change-dates`, { "checkIn[$gt]": "", checkOut: day(70) }); await stay("not a text");
+    await Listing.updateOne({ _id: l._id }, { price: 2100 }); assert.match(await tryMove(id, 70, 72), /₹226 more/); await stay("the price went up");
+    assert.match(await (await g.get(`/bookings/${id}/change-dates`)).text(), /found no other free/);
+    await Listing.updateOne({ _id: l._id }, { price: 2000, hidden: true }); assert.match(await tryMove(id, 70, 72), /isn't taking bookings/); await stay("hidden");
+    await Listing.updateOne({ _id: l._id }, { hidden: false, guests: 1 }); await Booking.updateOne({ _id: id }, { guests: 3 });
+    assert.match((await quote(g, id, 70, 72)).message, /hosts up to 1 guests/); await tryMove(id, 70, 72); await stay("too many guests now");
+    await Listing.updateOne({ _id: l._id }, { guests: 4 });
+    await move(g, id, 70, 72); assert.deepEqual(await at(id), [day(70), day(72)], "and then it works");
+  });
+
+  it("weekend nights: only the same mix fits, and the suggestions know it", async () => {
+    const w = await Listing.create({ title: "Weekend Mix House", description: "Weekends cost more here than weekdays", price: 2000, weekendPrice: 3000, location: "Pune", country: "India", owner: hostU._id });
+    const f = nextFriday(30), id = await book(g, f, f + 2, {}, w._id);
+    assert.match((await quote(g, id, f + 3, f + 5)).message, /₹[\d,]+ less than your booking/);
+    const page = await (await g.get(`/bookings/${id}/change-dates`)).text(), ins = [...page.matchAll(/class="cd-fit"[^>]*data-in="([\d-]+)"/g)].map(x => x[1]);
+    assert.ok(ins.length); assert.ok(ins.every(d => new Date(d).getUTCDay() === 5), "Fridays only");
+    await move(g, id, f + 7, f + 9); assert.deepEqual(await at(id), [day(f + 7), day(f + 9)]);
+  });
+
+  it("a coupon stays on the booking and is not used twice", async () => {
+    await Coupon.create({ code: "MOVE10", kind: "percent", value: 10, active: true });
+    const id = await book(g, 90, 92, { couponCode: "MOVE10" }), was = await Booking.findById(id).lean(), used = (await Coupon.findOne({ code: "MOVE10" }).lean()).usedCount;
+    assert.ok(was.couponDiscount > 0);
+    await Coupon.updateOne({ code: "MOVE10" }, { active: false });
+    await move(g, id, 94, 96);
+    const b = await Booking.findById(id).lean();
+    assert.deepEqual(await at(id), [day(94), day(96)]); assert.equal(b.total, was.total); assert.equal(b.couponDiscount, was.couponDiscount); assert.equal((await Coupon.findOne({ code: "MOVE10" }).lean()).usedCount, used);
+  });
+
+  it("only the guest, only in time, only three times, and never after a cancel", async () => {
+    const id = await book(g, 100, 102);
+    for (const c of [host, o]) { assert.equal((await c.get(`/bookings/${id}/change-dates`)).status, 404); assert.equal((await move(c, id, 104, 106)).status, 404); assert.equal((await c.get(`/bookings/${id}/change-dates/quote?checkIn=${day(104)}&checkOut=${day(106)}`)).status, 404); }
+    assert.equal(loc(await move(client(), id, 104, 106)), "/login");
+    assert.doesNotMatch(await (await host.get("/bookings/" + id)).text(), /change-dates/);
+    for (const n of [104, 108, 112]) assert.equal(await tryMove(id, n, n + 2), null);
+    assert.match(await tryMove(id, 116, 118), /changed 3 times/);
+    assert.deepEqual(await at(id), [day(112), day(114)], "the fourth change is refused"); assert.deepEqual(await nights(id), range(112, 114));
+
+    const soon = await book(g, 5, 7);   // cancelling now gives no full refund, so moving it far away must not bring that back
+    assert.match(await (await g.get("/bookings/" + soon)).text(), /up to 7 days before check-in/);
+    await move(g, soon, 120, 122); assert.deepEqual(await at(soon), [day(5), day(7)]);
+
+    const near = await book(g, 130, 132);
+    assert.match((await quote(g, near, 3, 5)).message, /But check-in is close: if you cancel after this change, you get back only/);
+    await g.post(`/bookings/${near}/cancel`, {}); await move(g, near, 134, 136);
+    assert.deepEqual(await at(near), [day(130), day(132)]); assert.equal((await nights(near)).length, 0);
+    const unpaid = String((await hold(g, 140, 142))._id);
+    await move(g, unpaid, 144, 146); assert.deepEqual(await at(unpaid), [day(140), day(142)], "not paid yet");
+  });
+
+  it("many requests at once: one night never goes to two bookings, and nothing is left locked", async () => {
+    const a = await book(g, 200, 202), b = await book(o, 204, 206), run = async (id, x, y) => (await tryMove(id, x, y)) === null ? 1 : 0;
+    const own = async (id) => { const d = await Booking.findById(id).lean(); assert.deepEqual(await nights(id), pricing.enumerateNights(d.checkIn, d.nights).map(pricing.toISO)); };
+    const won = await Promise.all([run(a, 210, 212), run(b, 211, 213), run(a, 211, 213), run(b, 210, 212)]);
+    assert.ok(won.reduce((x, y) => x + y, 0) <= 2);
+    await own(a); await own(b);
+    const c = await book(g, 220, 222), d = await book(o, 224, 226);
+    assert.equal((await Promise.all([run(c, 230, 232), run(d, 230, 232)])).reduce((x, y) => x + y, 0), 1, "exactly one wins the same dates");
+    await own(c); await own(d);
+    for (let i = 0; i < 6; i++) {   // moving and cancelling at the same moment
+      const id = await book(g, 240 + i * 8, 242 + i * 8), user = await User.findById(gU._id);
+      await Promise.all([run(id, 244 + i * 8, 246 + i * 8), svc.cancelBooking({ bookingId: id, actor: user, role: "guest" }).catch(e => assert.ok(e.statusCode < 500, e.message))]);
+      const x = await Booking.findById(id).lean();
+      if (x.status === "cancelled") assert.equal((await nights(id)).length, 0, "a cancelled booking holds no nights"); else await own(id);
+    }
+    // A request that stopped half-way: its nights are freed later, but never while it may still be running
+    const e = await book(g, 300, 302), late = mongoose.Types.ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 900), Job = require("../services/jobs.js").Job;
+    await Night.create([{ _id: late, listing: l._id, night: new Date(day(310)), booking: e }, { listing: l._id, night: new Date(day(311)), booking: e }]);
+    assert.ok(await Job.countDocuments({ kind: "booking-nights", status: "queued", runAt: { $gt: new Date(Date.now() + 8 * 60000) } }) > 0, "a change queues the clean-up");
+    await Job.updateMany({ kind: "booking-nights" }, { $set: { status: "done" } });
+    await require("../services/jobs.js").enqueue("booking-nights", { id: e });
+    await require("../services/jobs.js").runDue({ limit: 5 });
+    assert.deepEqual(await nights(e), [...range(300, 302), day(311)]);
+    await Night.deleteOne({ booking: e, night: new Date(day(311)) });
+
+    const all = await Night.aggregate([{ $group: { _id: { l: "$listing", n: "$night" }, c: { $sum: 1 } } }, { $match: { c: { $gt: 1 } } }]);
+    assert.equal(all.length, 0);
+  });
+});

@@ -48,6 +48,7 @@ module.exports = {
         note: Joi.string().trim().allow("").max(300).default(""),
         coupon: Joi.string().trim().allow("").max(30).default("")
     }).required(),
+    changeDates: Joi.object({ checkIn: isoDate, checkOut: isoDate }).required(),
     cancel: Joi.object({ reason: Joi.string().trim().allow("").max(300).default("") }).required(),
     block: Joi.object({ from: isoDate, to: isoDate }).required(),
     unblock: Joi.object({ night: isoDate }).required(),

@@ -116,3 +116,51 @@ test("dates someone already booked can't be booked again", async ({ page }) => {
     await expect(page.locator("#bwGo")).toBeDisabled();
     await expect(page.locator("#bwMsg")).toBeVisible();
 });
+
+test("a guest moves a paid booking to other dates, on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await offline(page);
+    const errors = watchErrors(page);
+    await signUp(page, "e2emove" + stamp, PASSWORD);
+    await openListing(page);
+    await pickDates(page, isoIn(40), isoIn(42));
+    await expect(page.locator("#bwGoTxt")).toHaveText("Reserve");
+    await Promise.all([page.waitForURL(/\/checkout$/), page.click("#bwGo")]);
+    await page.fill("#ckNum", "4111 1111 1111 1111");
+    await page.fill("#ckExp", "12/34");
+    await page.fill("#ckCvv", "123");
+    await page.fill("input[name=name]", "E2E Move");
+    await Promise.all([page.waitForURL(/\?paid=1$/), page.click("#ckPay")]);
+    const code = (await page.locator("body").innerText()).match(/STY-[A-Z0-9]{6}/)?.[0];
+    const before = await findBooking(code);
+
+    await Promise.all([page.waitForURL(/\/change-dates$/), page.getByRole("link", { name: "Change dates" }).click()]);
+    await expect(page.locator("#cdGo")).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "no sideways scroll").toBeLessThanOrEqual(390);
+
+    // More nights cost more: the reason is shown and the button stays off
+    const day = (iso) => {
+        const [y, m, d] = iso.split("-").map(Number);
+        return page.locator(`.flatpickr-day[aria-label="${new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}"]:not(.prevMonthDay, .nextMonthDay)`);
+    };
+    for (const iso of [isoIn(40), isoIn(45)]) {
+        if (!(await day(iso).isVisible())) await page.click(".flatpickr-next-month");
+        await day(iso).click();
+    }
+    await expect(page.locator("#cdMsg")).toContainText("more than your booking");
+    await expect(page.locator("#cdGo")).toBeDisabled();
+
+    // A ready-made choice: free, at the same price
+    const fit = page.locator(".cd-fit").last();
+    const [checkIn, checkOut] = [await fit.getAttribute("data-in"), await fit.getAttribute("data-out")];
+    await fit.click();
+    await expect(page.locator("#cdMsg")).toContainText("free, at the same price");
+    await expect(page.locator("#cdGo")).toBeInViewport();
+    await Promise.all([page.waitForURL(/\/bookings\/[a-f0-9]{24}$/), page.click("#cdGo")]);
+    await expect(page.getByText("Your dates are changed.")).toBeVisible();
+
+    const after = await findBooking(code);
+    expect([after.checkIn, after.checkOut].map((d) => d.toISOString().slice(0, 10))).toEqual([checkIn, checkOut]);
+    expect(after.total).toBe(before.total);
+    expect(errors).toEqual([]);
+});
