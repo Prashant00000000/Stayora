@@ -124,10 +124,10 @@
       <h3>Where you'll be</h3>
       <p class="sy-desc" style="margin-bottom:12px"><i class="fa-solid fa-map-pin" style="color:var(--sy-accent)"></i> <%= listing.location %>, <%= listing.country %></p>
 <% if (typeof geo !== 'undefined' && geo) { %>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+        <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
         <div class="sy-map" id="syLeaflet" role="region" aria-label="Map of <%= listing.location %>" data-lat="<%= geo.lat %>" data-lng="<%= geo.lng %>"></div>
         <p class="sy-fine" style="margin-top:8px">Approximate area shown. The exact address is shared after you book.</p>
-        <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+        <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
         <script nonce="<%= cspNonce %>">
         (function () {
           var el = document.getElementById("syLeaflet"); if (!el || !window.L) return;

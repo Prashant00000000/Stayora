@@ -629,3 +629,45 @@ describe("search words, amenities and dates", () => {
     for (const [a, b] of [["2027-01-01", "2027-01-03"], ["2027-01-10", "2027-01-10"], ["2027-01-10", "2027-03-10"], ["2027-02-31", "2027-03-02"], ["2027-01-10", ""], ["2028-06-01", "2028-06-02"]]) assert.ok(A.datesOf({ checkIn: a, checkOut: b }, now).error, a + " " + b);
   });
 });
+
+describe("map tools: sun, distance, weather, drawing, trip", () => {
+  const M = require("../public/js/mapmath.js"), { climateAt } = require("../services/climate.js"), { parseStops, MAX_STOPS } = require("../routes/trip.js");
+  it("knows where the sun is", () => {
+    const june = M.sunAt(Date.UTC(2026, 5, 21, 12)), dec = M.sunAt(Date.UTC(2026, 11, 21, 12));
+    assert.ok(Math.abs(june.lat - 23.44) < 0.1 && Math.abs(dec.lat + 23.44) < 0.1);
+    assert.ok(Math.abs(june.lng) < 2 && Math.abs(dec.lng) < 2, "over Greenwich at noon UTC");
+    const noon = M.sunAt(Date.UTC(2026, 2, 20, 6, 53));   // about solar noon in Delhi
+    assert.ok(M.sunHeight(28.61, 77.21, noon) > 60); assert.ok(M.sunHeight(40.7, -74, noon) < 0, "night in New York");
+  });
+  it("distance, weather words and cities", () => {
+    assert.ok(Math.abs(M.km(28.61, 77.21, 19.08, 72.88) - 1150) < 15, "Delhi to Mumbai");
+    assert.equal(M.km(10, 20, 10, 20), 0);
+    assert.deepEqual([[-5, 2], [-5, 0], [27, 20], [33, 0.1], [22, 1], [10, 1]].map(([c, r]) => M.weather(c, r)), ["snow", "cool", "rain", "hot", "warm", "cool"]);
+    assert.equal(M.city(" new delhi ").name, "Delhi"); assert.equal(M.city("Bangalore").name, "Bengaluru"); assert.equal(M.city("nowhere"), null); assert.equal(M.city("constructor"), null);
+    for (const c of M.cities) assert.ok(M.city(c).lat, c);
+  });
+  it("finds the points inside a drawn loop", () => {
+    const loop = [[0, 0], [0, 10], [10, 10], [10, 5], [5, 5], [5, 0]];   // an L
+    assert.equal(M.inside(2, 2, loop), true); assert.equal(M.inside(8, 8, loop), true); assert.equal(M.inside(8, 2, loop), false); assert.equal(M.inside(-1, 5, loop), false);
+  });
+  it("groups pins that would lie on each other, and loses none", () => {
+    const g = M.group([{ x: 0, y: 0 }, { x: 50, y: 10 }, { x: 300, y: 0 }, { x: 0, y: 60 }], 84, 46);
+    assert.deepEqual(g, [[0, 1], [2], [3]]); assert.deepEqual(M.group([], 84, 46), []);
+  });
+  it("budget slider goes from the cheapest to the dearest stay", () => {
+    assert.equal(M.budget(0, 900, 90000), 900); assert.equal(M.budget(100, 900, 90000), 90000);
+    let last = 0; for (let v = 0; v <= 100; v++) { const p = M.budget(v, 900, 90000); assert.ok(p >= last, "never goes back"); last = p; }
+  });
+  it("weather of a place: known near it, unknown far from it", () => {
+    const manali = climateAt(32.24, 77.19), goa = climateAt(15.01, 74.02);
+    assert.ok(manali && goa && manali.c.length === 12 && goa.r.length === 12);
+    assert.ok(manali.c[0] < 8 && goa.c[0] > 20, "January"); assert.ok(goa.r[6] > 15, "Goa in July is wet");
+    assert.equal(climateAt(-40, -120), null);
+    for (const p of require("../utils/climate.json")) assert.ok(p[2].length === 12 && p[3].length === 12 && [...p[2], ...p[3]].every(Number.isFinite));
+  });
+  it("reads the stops of a trip and refuses nonsense", () => {
+    const id = "a".repeat(24);
+    assert.deepEqual(parseStops(`${id}*3,${id}*1`), [{ id, nights: 3 }, { id, nights: 1 }]);
+    for (const bad of [undefined, "", { $gt: "" }, id, id + "*0", id + "*1.5", id + "*999", id + "*2*3", "x*2", Array(MAX_STOPS + 1).fill(id + "*1").join()]) assert.equal(parseStops(bad), null, String(bad));
+  });
+});

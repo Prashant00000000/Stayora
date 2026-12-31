@@ -18,7 +18,7 @@
         <h2 id="sfExplore"><%= t('Explore') %></h2>
         <ul>
           <li><a href="/listings"><%= t('All stays') %></a></li>
-          <li><a href="/listings?view=map"><%= t('Map view') %></a></li>
+          <li><a href="/listings?view=map#map"><%= t('Map view') %></a></li>
           <% (Array.isArray(STAY_CATEGORIES) ? STAY_CATEGORIES : []).slice(0, 4).forEach(c => { %><li><a href="/listings?category=<%= c.key %>"><%= t(c.label) %></a></li><% }) %>
         </ul>
       </nav>

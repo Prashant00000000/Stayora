@@ -1365,6 +1365,7 @@ app.use(require("./routes/care.js")({ Booking, wrapAsync, Expresserror, isLogged
 app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath, makeLimiter, VISIBLE }));
 
 // Wishlist
+app.use(require("./routes/trip.js")({ Listing, wrapAsync, makeLimiter, VISIBLE }));
 app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
 
 // Footer pages (Help, Safety, Contact, Privacy, Terms ...)
