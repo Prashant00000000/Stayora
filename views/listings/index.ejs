@@ -116,7 +116,7 @@
     <div class="ix-tools">
       <div class="ix-view" role="group" aria-label="View">
         <a href="<%= qs({ view: '' }) %>" class="<%= _view === 'list' ? 'on' : '' %>" <%- _view === 'list' ? 'aria-current="true"' : '' %>><%- icon('list') %> <%= t('List') %></a>
-        <a href="<%= qs({ view: 'map' }) %>" class="<%= _view === 'map' ? 'on' : '' %>" <%- _view === 'map' ? 'aria-current="true"' : '' %>><%- icon('map') %> <%= t('Map') %></a>
+        <a href="<%= qs({ view: 'map' }) %>#map" class="<%= _view === 'map' ? 'on' : '' %>" <%- _view === 'map' ? 'aria-current="true"' : '' %>><%- icon('map') %> <%= t('Map') %></a>
       </div>
       <form method="POST" action="/saved-searches" class="ix-save">
         <% ['q', 'category', 'min', 'max', 'guests', 'amenities', 'checkIn', 'checkOut', 'bbox'].forEach(k => { if (f[k] !== '' && f[k] !== undefined && f[k] !== null) { %><input type="hidden" name="<%= k %>" value="<%= f[k] %>"><% } }) %>
@@ -132,14 +132,7 @@
   </div>
 
   <% if (_view === 'map') { %>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-    <div class="ix-mapwrap">
-      <div class="ix-map" id="ixMap" data-api="/api/map?<%= qs({ page: '', sort: '', view: '' }).split('?')[1] || '' %>" data-bbox="<%= f.bbox || '' %>" data-base="<%= qs({ bbox: '', page: '' }) %>" role="region" aria-label="<%= t('Map') %>"></div>
-      <button type="button" class="ix-area" id="ixArea" hidden><%- icon('search') %> <%= t('Search this area') %></button>
-      <p class="ix-maphint" id="ixHint" hidden><%= t('Move the map to see stays here.') %></p>
-    </div>
-    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="<%= asset('/js/mapsearch.js') %>" defer></script>
+    <%- include('map', { f, qs, dates }) %>
   <% } %>
 
   <% if (_list.length) { %>

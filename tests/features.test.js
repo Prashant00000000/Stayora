@@ -2428,3 +2428,47 @@ describe("search with dates, words and amenities", () => {
     assert.ok(Math.abs(x.lat - 39.19) < 0.1 && x.lat !== y.lat); assert.equal(z.lat, 1);
   });
 });
+
+describe("map tools: weather on the pins and the trip", () => {
+  const Night = require("../Models/bookingNight.js"), ids = {};
+  const trip = async (from, stops, more = "") => (await anon.get(`/api/trip?from=${from}&stops=${stops}${more}`)).json();
+  before(async () => {
+    const make = async (k, x) => { ids[k] = String((await Listing.create({ description: "Made for the trip test", price: 2000, location: "Tripura Gate", country: "India", guests: 2, owner: hostU._id, ...x }))._id); };
+    await make("hill", { title: "Trip Hill Hut", lat: 32.24, lng: 77.19, weekendPrice: 3000 }); await make("sea", { title: "Trip Sea Hut", lat: 15.01, lng: 74.02, minNights: 2 });
+    await make("far", { title: "Trip Lonely Hut", lat: -40, lng: -120 }); await make("hidden", { title: "Trip Hidden Hut", approval: "pending" });
+  });
+
+  it("pins carry the weather of their place, or none when it is not known", async () => {
+    const { items } = await (await anon.get("/api/map?bbox=-89,-179,89,179")).json(), of = (k) => items.find(i => i.id === ids[k]);
+    assert.equal(of("hill").w.c.length, 12); assert.ok(of("sea").w.c[0] > of("hill").w.c[0]); assert.ok(!of("far").w); assert.equal(of("hidden"), undefined);
+  });
+
+  it("dates follow each other and the prices are those of the booking box", async () => {
+    const from = nextFriday(80), j = await trip(day(from), `${ids.hill}*2,${ids.sea}*3`);
+    assert.deepEqual(j.stops.map(s => [s.checkIn, s.checkOut, s.problem]), [[day(from), day(from + 2), ""], [day(from + 2), day(from + 5), ""]]);
+    const quotes = [];
+    for (const s of j.stops) quotes.push((await (await anon.get(`/listings/${s.id}/quote?checkIn=${s.checkIn}&checkOut=${s.checkOut}&guests=1`)).json()).total);
+    assert.deepEqual(j.stops.map(s => s.total), quotes); assert.equal(j.total, quotes[0] + quotes[1]); assert.equal(j.nights, 5); assert.equal(j.allFree, true); assert.equal(j.end, day(from + 5));
+  });
+
+  it("says what is wrong with a stay and leaves it out of the total", async () => {
+    const from = nextFriday(80), before = await Booking.countDocuments();
+    await Night.create({ listing: ids.hill, night: new Date(day(from + 1)), booking: new mongoose.Types.ObjectId() });
+    let j = await trip(day(from), `${ids.hill}*2,${ids.sea}*1`);
+    assert.match(j.stops[0].problem, /Booked/); assert.match(j.stops[1].problem, /at least 2 nights/); assert.equal(j.total, 0); assert.equal(j.allFree, false);
+    j = await trip(day(from), `${ids.sea}*2`, "&guests=5"); assert.match(j.stops[0].problem, /up to 2 guests/);
+    j = await trip(day(from), `${ids.hidden}*2,${ids.sea}*2`); assert.deepEqual(j.stops.map(s => s.id), [ids.sea], "a stay that is not public is never shown");
+    j = await trip(day(-5), `${ids.sea}*2`); assert.ok(j.stops[0].problem, "not in the past");
+    for (const bad of ["from=x&stops=" + ids.sea + "*2", "from=" + day(9), "from=" + day(9) + "&stops[$ne]=1"]) assert.equal((await (await anon.get("/api/trip?" + bad)).json()).ok, false, bad);
+    assert.equal(await Booking.countDocuments(), before, "nothing is booked");
+  });
+
+  it("the map page has the tools in both languages and loads the map from this site", async () => {
+    const page = await (await anon.get("/listings?view=map")).text();
+    for (const x of ["sky", "weather", "budget", "area", "home", "trip"]) assert.ok(page.includes(`data-tool="${x}"`) && page.includes(`id="mp-${x}"`), x);
+    assert.ok(page.includes("/vendor/leaflet-1.9.4/leaflet.js") && !page.includes("cdn.jsdelivr.net/npm/leaflet"));
+    assert.ok(!(await (await anon.get("/listings")).text()).includes("leaflet.js"), "only the map page loads it");
+    const c = client(); await c.post("/lang", { lang: "hi", next: "/" });
+    assert.match(await (await c.get("/listings?view=map")).text(), /मौसम/);
+  });
+});

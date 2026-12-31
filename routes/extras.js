@@ -7,6 +7,7 @@ const Report = require("../Models/report.js");
 const Review = require("../Models/reviews.js");
 const SavedSearch = require("../Models/savedSearch.js");
 const { datesOf, freeFilter } = require("../services/availability.js");
+const { climateAt } = require("../services/climate.js");
 const search = require("../utils/search.js");
 const alerts = require("../services/alerts.js");
 const bookingService = require("../services/bookingService.js");
@@ -123,7 +124,7 @@ module.exports = function ({ Listing, User, wrapAsync, Expresserror, isLoggedIn,
         const rows = await Listing.find({ ...search.toFilter(s), ...free, ...VISIBLE, lat: { ...(search.toFilter(s).lat || {}), $type: "number" } })
             .select("title price lat lng location images image").limit(300).lean();
         const img = (l) => sized(coverOf(l), 400);
-        res.json({ ok: true, items: rows.map(l => ({ id: String(l._id), t: l.title, p: l.price, lat: l.lat, lng: l.lng, loc: l.location, img: img(l) })), capped: rows.length === 300 });
+        res.json({ ok: true, items: rows.map(l => ({ id: String(l._id), t: l.title, p: l.price, lat: l.lat, lng: l.lng, loc: l.location, img: img(l), w: climateAt(l.lat, l.lng) })), capped: rows.length === 300 });
     }));
 
     // ---------- Language ----------

@@ -255,6 +255,7 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
+        { date: "December 2026", tag: "Map", h: "A map that is alive", p: "See where it is night right now, what the weather is like in any month and how far a stay is from home. Slide a budget, draw an area, or join several stays into one trip and send the link to friends." },
         { date: "December 2026", tag: "Search", h: "Search with your dates", p: "Pick your dates and see only the stays that are free, with the full price for your trip. You can also ask for a pool, WiFi and more, and type words in any order, like goa beach." },
         { date: "December 2026", tag: "Reviews", h: "Photos in reviews", p: `After a stay you can add up to ${MAX_REVIEW_PHOTOS} of your own photos to your review, also to one you posted earlier. Click a photo to see it large.` },
         { date: "December 2026", tag: "Bookings", h: "Change your dates", p: `Plans changed? Move a booking to other free dates at the same price, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in.` },

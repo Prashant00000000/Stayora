@@ -12,7 +12,8 @@ A full-stack stay-booking web app. Guests search for a place, book it and pay. H
 
 **Guests**
 - Search by dates and see only the stays that are free, with the full price of the trip
-- Suggestions, filters for price, guests and amenities, ten stay types and a map view
+- Suggestions, filters for price, guests and amenities, ten stay types
+- A map with live day and night, the usual weather of every month, a budget slider, a hand-drawn area, distance from home and trips of several stays
 - See the full price before paying: weekend rates, weekly discount, coupon, service fee and GST
 - Pay by Razorpay or the test checkout, then get a PDF e-ticket with a QR code and a tax invoice
 - Move a booking to other free dates at the same price
@@ -107,4 +108,4 @@ tests/       unit, integration and browser tests
 
 ## Credits
 
-Sample photos come from Unsplash and Wikimedia Commons; their authors are named in each photo gallery where the source asks for it. Icons are from Font Awesome Free, and the heading font is Anek by Ek Type.
+Sample photos come from Unsplash and Wikimedia Commons; their authors are named in each photo gallery where the source asks for it. The maps use Leaflet and OpenStreetMap; the weather on the map comes from NASA POWER climate averages. Icons are from Font Awesome Free, and the heading font is Anek by Ek Type.

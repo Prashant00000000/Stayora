@@ -1,0 +1,65 @@
+<%# The map of the search page and its tools (public/js/mapsearch.js) %>
+<%
+  const _words = ["Any price","Up to {price} a night","Now","in India","Play a whole day","Pause","{n} stays, press to look closer","{n} km from {place}","in {month}","Night there, the lights are on","Daylight there","View stay","Add to trip","In your trip","{n} of {all} stays match","{n} stays have their lights on","Snow","Rainy","Hot","Warm","Cool","Draw a loop around the places you like.","Only stays inside your loop are lit.","Press the pen, then draw a loop on the map.","Press your place on the map.","Nearest: {stay}, {n} km","Straight-line distance, not by road.","This city is not in our list. Pick one from the list, or press your place on the map.","Your location could not be found. Type your city instead.","Looking for you…","you","your place","The price could not be loaded. Please try again.","One night less","One night more","1 night","{n} nights","Earlier","Remove","Booked on these dates.","{n} nights, only the stays that are free","{n} nights, with fee and GST","{n} km in a straight line","A trip can have up to {n} stays.","Link copied. Send it to your friends.","Copy the address of this page to share the trip.","The stays could not be loaded. Please refresh the page.","night","to","{n} stays"];
+  const _stay = dates ? 'checkIn=' + dates.checkIn + '&checkOut=' + dates.checkOut + (f.guests ? '&guests=' + f.guests : '') : '';
+  const _tools = [['sky', 'moon', 'Day and night'], ['weather', 'snow', 'Weather'], ['budget', 'wallet', 'Budget'], ['area', 'pen', 'Draw an area'], ['home', 'home', 'From home'], ['trip', 'route', 'Plan a trip']];
+  const _kinds = [['snow', 'snow', 'Snow'], ['cool', 'cloud', 'Cool'], ['warm', 'sun', 'Warm'], ['hot', 'sun', 'Hot'], ['rain', 'rain', 'Rainy']];
+  const _d = new Date(searchDays().today + 'T00:00:00Z'); _d.setUTCDate(_d.getUTCDate() + 14);
+%>
+<link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
+<section class="mp" id="map" aria-label="<%= t('Map') %>">
+  <div class="mp-tabs" role="group" aria-label="<%= t('Map tools') %>">
+    <% _tools.forEach((x, i) => { %><button type="button" data-tool="<%= x[0] %>" aria-expanded="<%= i ? 'false' : 'true' %>" aria-controls="mp-<%= x[0] %>"><%- icon(x[1]) %> <%= t(x[2]) %></button><% }) %>
+  </div>
+
+  <div class="mp-panel" id="mp-sky">
+    <div class="mp-row"><button type="button" class="mp-btn mp-play" id="mpPlay" aria-pressed="false"><i aria-hidden="true"></i><span><%= t('Play a whole day') %></span></button>
+      <input type="range" id="mpHour" class="mp-range mp-range-sky" min="0" max="1440" step="15" value="0" aria-label="<%= t('Hours from now') %>"><b class="mp-out" id="mpHourText"></b>
+      <button type="button" class="mp-btn mp-ghost" id="mpNow"><%= t('Now') %></button></div>
+    <p><%= t('The dark part of the map is where it is night right now. Stays there have their lights on.') %></p>
+  </div>
+  <div class="mp-panel" id="mp-weather" hidden>
+    <div class="mp-row"><input type="range" id="mpMonth" class="mp-range" min="1" max="12" value="1" aria-label="<%= t('Month') %>"><b class="mp-out" id="mpMonthText"></b>
+      <div class="mp-chips"><% _kinds.forEach(k => { %><button type="button" class="wx-<%= k[0] %>" data-kind="<%= k[0] %>" aria-pressed="false"><%- icon(k[1]) %> <%= t(k[2]) %></button><% }) %></div></div>
+    <p><%= t('Average temperature, day and night together, from 25 years of NASA data. Choose a kind of weather to see only those stays.') %></p>
+  </div>
+  <div class="mp-panel" id="mp-budget" hidden>
+    <div class="mp-row"><input type="range" id="mpBudget" class="mp-range mp-range-money" min="0" max="100" value="100" aria-label="<%= t('Highest price a night') %>"><b class="mp-out" id="mpBudgetText"><%= t('Any price') %></b></div>
+    <p><%= t('Slide it down and the stays above your budget go dark.') %></p>
+  </div>
+  <div class="mp-panel" id="mp-area" hidden>
+    <div class="mp-row"><button type="button" class="mp-btn" id="mpPen" aria-pressed="false"><%- icon('pen') %> <%= t('Pen') %></button><button type="button" class="mp-btn mp-ghost" id="mpAreaOff" hidden><%= t('Remove the loop') %></button>
+      <span id="mpAreaText" role="status"><%= t('Press the pen, then draw a loop on the map.') %></span></div>
+  </div>
+  <div class="mp-panel" id="mp-home" hidden>
+    <div class="mp-row"><label class="mp-field"><span><%= t('Your city') %></span><input type="text" id="mpCity" list="mpCities" maxlength="40" autocomplete="off" placeholder="<%= t('e.g. Delhi') %>"></label><datalist id="mpCities"></datalist>
+      <button type="button" class="mp-btn mp-ghost" id="mpHere"><%- icon('pin') %> <%= t('Use my location') %></button><button type="button" class="mp-btn mp-ghost" id="mpPoint" aria-pressed="false"><%= t('Press on the map') %></button>
+      <div class="mp-chips" id="mpKmBox" hidden><button type="button" data-km="" aria-pressed="true"><%= t('Any distance') %></button><% [300, 500, 1000, 2000].forEach(k => { %><button type="button" data-km="<%= k %>" aria-pressed="false"><%= k.toLocaleString('en-IN') %> km</button><% }) %></div>
+      <button type="button" class="mp-btn mp-ghost" id="mpHomeOff" hidden><%= t('Remove') %></button></div>
+    <p id="mpHomeText" role="status"><%= t('Straight-line distance, not by road.') %></p>
+  </div>
+  <div class="mp-panel" id="mp-trip" hidden>
+    <p id="mpTripEmpty"><%= t('Press a price on the map, then Add to trip. Add the next stay the same way.') %></p>
+    <ol class="mp-stops" id="mpStops"></ol>
+    <div class="mp-tripfoot" id="mpTripFoot" hidden>
+      <label class="mp-field"><span><%= t('First night') %></span><input type="date" id="mpFrom" min="<%= searchDays().today %>" max="<%= searchDays().max %>"></label>
+      <div class="mp-sum" aria-live="polite"><strong id="mpTotal"></strong><small id="mpTotalText"></small></div>
+      <button type="button" class="mp-btn" id="mpShare"><%= t('Copy trip link') %></button><button type="button" class="mp-btn mp-ghost" id="mpTripOff"><%= t('Start again') %></button>
+      <p><%= t('Every stay is booked on its own page. Press its name to book it for these dates.') %></p>
+    </div>
+    <p id="mpTripSay" role="status"></p>
+  </div>
+
+  <div class="ix-mapwrap">
+    <div class="ix-map" id="ixMap" data-api="/api/map?<%= qs({ page: '', sort: '', view: '' }).split('?')[1] || '' %>" data-bbox="<%= f.bbox || '' %>" data-base="<%= qs({ bbox: '', page: '' }) %>" data-stay="<%= _stay %>" data-guests="<%= f.guests || 1 %>"
+      data-today="<%= searchDays().today %>" data-from="<%= dates ? dates.checkIn : _d.toISOString().slice(0, 10) %>" data-sprite="<%= asset('/icons/sprite.svg') %>" data-text="<%= JSON.stringify(Object.fromEntries(_words.map(w => [w, t(w)]))) %>" role="region" aria-label="<%= t('Map') %>"></div>
+    <div class="mp-sheet" id="mpSheet" hidden></div>
+    <button type="button" class="ix-area" id="ixArea" hidden><%- icon('search') %> <%= t('Search this area') %></button>
+    <p class="ix-maphint" id="ixHint" hidden><%= t('Move the map to see stays here.') %></p>
+    <div class="mp-say"><span id="mpSay" role="status"></span><button type="button" id="mpReset" hidden><%= t('Show all stays') %></button></div>
+  </div>
+  <div class="mp-strip" id="mpStrip" hidden></div>
+</section>
+<script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
+<script src="<%= asset('/js/mapmath.js') %>" defer></script>
+<script src="<%= asset('/js/mapsearch.js') %>" defer></script>
