@@ -2343,3 +2343,88 @@ describe("Change booking dates", () => {
     assert.equal(all.length, 0);
   });
 });
+
+describe("search with dates, words and amenities", () => {
+  const Night = require("../Models/bookingNight.js"), ids = {};
+  const found = async (qs) => { const h = await (await anon.get("/listings?" + qs)).text(); return Object.keys(ids).filter(k => h.includes('href="/listings/' + ids[k])).sort(); };
+  const when = (a, b) => `checkIn=${day(a)}&checkOut=${day(b)}`;
+  const make = async (k, x) => { ids[k] = String((await Listing.create({ description: "Made for the search test", price: 2000, location: "Zuriva, Goa", country: "India", guests: 4, owner: hostU._id, ...x }))._id); };
+
+  it("finds a place when every word fits somewhere, in any order", async () => {
+    await make("cottage", { title: "Zuriva Beach Cottage", category: "beach", amenities: ["wifi", "pool"] });
+    await make("flat", { title: "Zuriva Garden Flat", category: "city", amenities: ["wifi"], minNights: 3 });
+    await make("hut", { title: "Zuriva Palm Hut", category: "beach", weekendPrice: 3000 });
+    await make("nohost", { title: "Zuriva Empty House", category: "beach", owner: undefined });
+    assert.deepEqual(await found("q=zuriva+goa+cottage"), ["cottage"]);
+    assert.deepEqual(await found("q=beaches+in+goa,+zuriva"), ["cottage", "hut", "nohost"], "kind of stay counts as a word");
+    assert.deepEqual(await found("q=zuriva+pool"), ["cottage"], "so does an amenity");
+    assert.deepEqual(await found("q=zuriva+castle"), []);
+    const s = await (await anon.get("/api/suggest?q=zuriva+cottage")).json();
+    assert.deepEqual(s.items.map(i => i.label), ["Zuriva Beach Cottage"]);
+  });
+
+  it("needs every ticked amenity", async () => {
+    assert.deepEqual(await found("q=zuriva&amenities=wifi"), ["cottage", "flat"]);
+    assert.deepEqual(await found("q=zuriva&amenities=wifi&amenities=pool"), ["cottage"]);
+    assert.deepEqual(await found("q=zuriva&amenities[$ne]=x"), ["cottage", "flat", "hut", "nohost"]);
+  });
+
+  it("with dates: only stays that are free on every night, for that many nights", async () => {
+    assert.deepEqual(await found("q=zuriva&" + when(40, 43)), ["cottage", "flat", "hut"], "a stay without a host can't be booked");
+    assert.deepEqual(await found("q=zuriva&" + when(40, 42)), ["cottage", "hut"], "shorter than the minimum stay");
+    await Night.create({ listing: ids.cottage, night: new Date(day(42)), blocked: true });
+    assert.deepEqual(await found("q=zuriva&" + when(40, 43)), ["flat", "hut"], "one taken night is enough");
+    assert.deepEqual(await found("q=zuriva&" + when(40, 42)), ["cottage", "hut"], "checkout on a taken day is fine");
+    assert.deepEqual(await found("q=zuriva&" + when(43, 45)), ["cottage", "hut"]);
+    await Night.create({ listing: ids.hut, night: new Date(day(43)), expireAt: new Date(Date.now() + 600000) });
+    assert.deepEqual(await found("q=zuriva&" + when(43, 45)), ["cottage"], "held while someone pays");
+    await Night.updateOne({ listing: ids.hut }, { expireAt: new Date(Date.now() - 1000) });
+    assert.deepEqual(await found("q=zuriva&" + when(43, 45)), ["cottage", "hut"], "the hold ran out");
+  });
+
+  it("the card shows the same total as the booking box and keeps the dates", async () => {
+    const fri = nextFriday(60), qs = when(fri, fri + 3);
+    const html = await (await anon.get("/listings?q=zuriva+hut&guests=2&" + qs)).text();
+    const q = await (await anon.get(`/listings/${ids.hut}/quote?${qs}&guests=2`)).json();
+    assert.ok(q.weekendNights === 2 && html.includes(`<b>₹${q.total.toLocaleString("en-IN")}</b>`), "total " + q.total);
+    assert.ok(html.includes(`/listings/${ids.hut}?${qs}&guests=2`) || html.includes(`/listings/${ids.hut}?${qs.replace("&", "&amp;")}&amp;guests=2`), "link keeps the dates");
+    assert.match(html, /name="robots" content="noindex"/);
+  });
+
+  it("dates that can't be booked: says why and shows all stays", async () => {
+    const html = await (await anon.get("/listings?q=zuriva&" + when(-3, 2))).text();
+    assert.match(html, /cannot be in the past/); assert.match(html, /Zuriva Palm Hut/);
+    for (const bad of ["checkIn[$gt]=", "checkIn=x&checkOut=y", "checkIn=" + day(5), "amenities=%00"]) assert.equal((await anon.get("/listings?" + bad)).status, 200, bad);
+  });
+
+  it("the map uses the same dates and amenities", async () => {
+    await Listing.updateMany({ _id: { $in: Object.values(ids) } }, { lat: 15.01, lng: 74.02 });
+    const pins = async (x) => { const j = await (await anon.get("/api/map?bbox=15,74,15.1,74.1&" + x)).json(); return Object.keys(ids).filter(k => j.items.some(i => i.id === ids[k])).sort(); };
+    assert.deepEqual(await pins(when(40, 43)), ["flat", "hut"]);
+    assert.deepEqual(await pins("amenities=pool"), ["cottage"]);
+  });
+
+  it("a saved search keeps the amenities, not the dates", async () => {
+    const r = await guest2.post("/saved-searches", { q: "zuriva", amenities: "wifi,pool", checkIn: day(40), checkOut: day(43) });
+    assert.match(loc(r), /amenities=wifi%2Cpool&checkIn=/);
+    await guest2.post("/saved-searches", { q: "zuriva", amenities: "wifi,pool" });
+    const rows = await SavedSearch.find({ user: guest2U._id, "params.q": "zuriva" }).lean();
+    assert.equal(rows.length, 1); assert.deepEqual(rows[0].params.amenities, ["wifi", "pool"]);
+    await guest2.post("/saved-searches", { q: "zuriva" });
+    assert.equal(await SavedSearch.countDocuments({ user: guest2U._id, "params.q": "zuriva" }), 2, "without amenities it is another search");
+    outbox.length = 0;
+    await SavedSearch.updateMany({ user: guest2U._id }, { lastCheckedAt: new Date(Date.now() - 25 * 3600 * 1000) });
+    await SavedSearch.deleteMany({ user: guest2U._id, "params.amenities": { $exists: false } });
+    assert.equal(await alerts.savedSearchDigests(), 1);
+    assert.ok(outbox[0].text.includes("Zuriva Beach Cottage") && !outbox[0].text.includes("Zuriva Garden Flat"));
+  });
+
+  it("sample stays without a map position get one, others are left alone", async () => {
+    const { addMapPositions } = require("../init/places.js");
+    const mk = (x) => Listing.create({ title: "Aspen test", description: "Made for the map test", price: 1000, location: "Aspen", country: "United States", owner: hostU._id, ...x });
+    const [a, b, c] = [await mk(), await mk(), await mk({ lat: 1, lng: 2 })];
+    assert.equal(await addMapPositions(Listing), 2); assert.equal(await addMapPositions(Listing), 0);
+    const [x, y, z] = await Promise.all([a, b, c].map(l => Listing.findById(l._id).lean()));
+    assert.ok(Math.abs(x.lat - 39.19) < 0.1 && x.lat !== y.lat); assert.equal(z.lat, 1);
+  });
+});

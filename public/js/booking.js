@@ -124,6 +124,13 @@
       onChange: function (sel) { onPick(sel); }
     });
     pick.addEventListener("click", function () { fp.open(); });
+    // Coming from a search with dates (or back from the login page): fill them in. Dates that are taken are left out,
+    // the page already says so above.
+    var asked = new URLSearchParams(location.search), a = asked.get("checkIn"), b = asked.get("checkOut"), g = asked.get("guests");
+    if (/^\d+$/.test(g || "") && guests.querySelector('option[value="' + g + '"]')) guests.value = g;
+    if (!/^\d{4}-\d\d-\d\d$/.test(a || "") || !/^\d{4}-\d\d-\d\d$/.test(b || "") || a >= b || a < data.today || a > data.maxDate) return;
+    var from = fp.parseDate(a, "Y-m-d"), to = fp.parseDate(b, "Y-m-d");
+    if (from && to && rangeFree(from, to)) fp.setDate([from, to], true);
   }
 
   fetch("/listings/" + encodeURIComponent(LID) + "/availability", { credentials: "same-origin", headers: { Accept: "application/json" } })
@@ -143,7 +150,7 @@
   coupon.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); applyCoupon(); } });
 
   form.addEventListener("submit", function (e) {
-    if (!AUTH) { e.preventDefault(); location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
+    if (!AUTH) { e.preventDefault(); location.href = "/login?next=" + encodeURIComponent(location.pathname + (inEl.value && outEl.value ? "?checkIn=" + inEl.value + "&checkOut=" + outEl.value + "&guests=" + guests.value : "")); return; }
     if (NEED_VERIFY) { e.preventDefault(); location.href = "/profile#verify"; return; }
     if (!valid) { e.preventDefault(); say("Please choose your dates first.", false); return; }
     if (couponBad) { e.preventDefault(); coupon.focus(); couponSay("Fix or remove the coupon code first.", false); return; }

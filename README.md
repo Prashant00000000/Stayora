@@ -11,7 +11,8 @@ A full-stack stay-booking web app. Guests search for a place, book it and pay. H
 ## What it does
 
 **Guests**
-- Search with suggestions, filters, ten stay types and a map view
+- Search by dates and see only the stays that are free, with the full price of the trip
+- Suggestions, filters for price, guests and amenities, ten stay types and a map view
 - See the full price before paying: weekend rates, weekly discount, coupon, service fee and GST
 - Pay by Razorpay or the test checkout, then get a PDF e-ticket with a QR code and a tax invoice
 - Move a booking to other free dates at the same price

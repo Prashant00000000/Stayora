@@ -340,7 +340,7 @@
       <h2 id="soSimTitle"><%= _wanted ? "Similar places free on your dates" : _sold.soldOut ? "Similar places you can book now" : "Similar places you may like" %></h2>
       <p class="so-sub"><%= listing.location %><%= listing.country ? ", " + listing.country : "" %> and nearby, at a similar price.</p>
       <div class="lc-grid">
-        <% _sim.forEach(l => { %><%- include("../includes/listing-card", { l, wished: _wl.has(String(l._id)), nextPath: "/listings/" + listing._id }) %><% }) %>
+        <% _sim.forEach(l => { %><%- include("../includes/listing-card", { l, wished: _wl.has(String(l._id)), nextPath: "/listings/" + listing._id, dates: _wanted }) %><% }) %>
       </div>
     </section>
   <% } %>

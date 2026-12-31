@@ -39,6 +39,9 @@ const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, MAX_REVIEW
 const photoUtil = require("./utils/photos.js");
 const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
 const seo = require("./routes/seo.js");
+const { addMapPositions } = require("./init/places.js");
+const availability = require("./services/availability.js");
+const { wordsOf, wordRx, wordConditions } = require("./utils/searchWords.js");
 const { addMoreListings, upgradeListings, giveDemoHost } = require("./init/more-listings.js");
 const search = require("./utils/search.js");
 const i18n = require("./utils/i18n.js");
@@ -196,6 +199,8 @@ app.locals.srcsetOf = photoUtil.srcsetOf;
 app.locals.avatarImg = photoUtil.avatarImg;
 app.locals.photoLabel = photoUtil.labelOf;
 app.locals.inr = (n) => "\u20B9" + (Number(n) || 0).toLocaleString("en-IN");
+// First and last day the calendar of the search offers
+app.locals.searchDays = () => ({ today: pricing.toISO(pricing.todayIST()), max: pricing.toISO(pricing.addDays(pricing.todayIST(), pricing.RULES.MAX_ADVANCE_DAYS)) });
 app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
 app.locals.fmtDay = (d) => d ? new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
 app.locals.fmtDateTime = (d) => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
@@ -469,6 +474,8 @@ async function migratePhotos() {
     if (up.upgraded || up.toppedUp || up.added) { console.log(`[listings] ${up.upgraded} galleries upgraded, ${up.toppedUp} topped up, ${up.added} new sample listings added`); clearCache(); }
     const hosted = await giveDemoHost(Listing);
     if (hosted) { console.log(`[listings] ${hosted} sample listings given the demo host (bookable with the test checkout)`); clearCache(); }
+    const placed = await addMapPositions(Listing);
+    if (placed) console.log(`[listings] ${placed} sample listings given a map position`);
 }
 
 // Public jagah (home, search, suggestions) sirf ye listings dikhti hain
@@ -910,17 +917,18 @@ app.get("/api/suggest", suggestLimiter, wrapAsync(async (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 60) : "";
     res.set("Cache-Control", "no-store");
     if (q.length < 2) return res.json({ items: [] });
-    const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    const rows = await Listing.find({ $or: [{ title: rx }, { location: rx }, { country: rx }], ...VISIBLE })
+    const words = wordsOf(q).map(wordRx);
+    if (!words.length) return res.json({ items: [] });
+    const rows = await Listing.find({ $and: wordConditions(q), ...VISIBLE })
         .select("title location country").limit(40).lean();
     const seen = new Set(), places = [], stays = [];
     for (const r of rows) {
         const place = [r.location, r.country].filter(Boolean).join(", ");
-        if (place && rx.test(place) && !seen.has("p:" + place.toLowerCase())) {
+        if (place && words.every(rx => rx.test(place)) && !seen.has("p:" + place.toLowerCase())) {
             seen.add("p:" + place.toLowerCase());
             places.push({ type: "place", label: place, value: r.location || place });
         }
-        if (r.title && rx.test(r.title) && !seen.has("t:" + r.title.toLowerCase())) {
+        if (r.title && words.some(rx => rx.test(r.title)) && !seen.has("t:" + r.title.toLowerCase())) {
             seen.add("t:" + r.title.toLowerCase());
             stays.push({ type: "stay", label: r.title, sub: place, value: r.title });
         }
@@ -933,7 +941,9 @@ app.get("/api/suggest", suggestLimiter, wrapAsync(async (req, res) => {
 app.get("/listings", wrapAsync(async (req, res) => {
     const s = search.parseSearch(req.query);
     const { q, category, min, max, guests, sort, page } = s;
-    const filter = { ...search.toFilter(s), ...VISIBLE };
+    // With dates: only stays that are free on every one of these nights
+    const when = availability.datesOf(req.query), dates = when && !when.error ? when : null;
+    const filter = { ...search.toFilter(s), ...(dates ? await availability.freeFilter(dates) : {}), ...VISIBLE };
 
     const sortStage = sort === "price_asc" ? { price: 1, _id: -1 } : sort === "price_desc" ? { price: -1, _id: -1 } : { _id: -1 };
 
@@ -942,20 +952,23 @@ app.get("/listings", wrapAsync(async (req, res) => {
         fetchCards(filter, sortStage, (page - 1) * LISTINGS_PER_PAGE, LISTINGS_PER_PAGE),
         cached("catCounts", 60000, () => Listing.aggregate([{ $match: VISIBLE }, { $group: { _id: "$category", n: { $sum: 1 } } }]))
     ]);
+    if (dates) for (const l of listings) l.stayTotal = availability.totalFor(l, dates);
     const catCounts = {};
     let catAll = 0;
     for (const r of catRows) { catAll += r.n; if (r._id) catCounts[r._id] = r.n; }
 
     res.render('listings/index.ejs', {
         pageTitle: "Explore stays",
-        share: seo.searchShare({ category, label: (CATEGORIES.find(c => c.key === category) || {}).label, page, filtered: !!(q || guests || min !== null || max !== null || s.bbox || sort !== "new" || req.query.view === "map") || !total }),
+        share: seo.searchShare({ category, label: (CATEGORIES.find(c => c.key === category) || {}).label, page, filtered: !!(q || guests || when || s.amenities.length || min !== null || max !== null || s.bbox || sort !== "new" || req.query.view === "map") || !total }),
         catCounts,
         catAll,
         listings,
         total,
         page,
         totalPages: Math.max(1, Math.ceil(total / LISTINGS_PER_PAGE)),
-        filters: { q, category, min: min === null ? "" : min, max: max === null ? "" : max, guests: guests || "", sort, bbox: req.query.bbox && s.bbox ? String(req.query.bbox) : "" },
+        filters: { q, category, min: min === null ? "" : min, max: max === null ? "" : max, guests: guests || "", amenities: s.amenities.join(","), checkIn: dates ? dates.checkIn : "", checkOut: dates ? dates.checkOut : "", sort, bbox: req.query.bbox && s.bbox ? String(req.query.bbox) : "" },
+        dates,
+        dateError: when && when.error ? when.error : "",
         searchLabel: search.describe(s),
         view: req.query.view === "map" ? "map" : "list",
         wishIds: wishIdsOf(req)

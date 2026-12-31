@@ -1,0 +1,6 @@
+<%# Dates of a search: checkIn, checkOut (YYYY-MM-DD or empty). public/js/dates.js opens the calendar. -%>
+<div class="wh" data-when data-today="<%= searchDays().today %>" data-max="<%= searchDays().max %>" data-empty="<%= t('Any dates') %>" data-to="<%= t('to') %>" data-clear="<%= t('Clear dates') %>" data-error="<%= t('Calendar did not load. Try again.') %>">
+  <button type="button" aria-haspopup="dialog"><%- icon('calendar') %> <span class="wh-sr"><%= t('Dates') %>:</span> <span data-when-text><%= checkIn && checkOut ? fmtDate(checkIn) + ' ' + t('to') + ' ' + fmtDate(checkOut) : t('Any dates') %></span></button>
+  <input type="text" data-when-input class="wh-input" readonly tabindex="-1" aria-hidden="true">
+  <input type="hidden" name="checkIn" value="<%= checkIn || '' %>"><input type="hidden" name="checkOut" value="<%= checkOut || '' %>">
+</div>

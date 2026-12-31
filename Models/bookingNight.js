@@ -19,6 +19,7 @@ const bookingNightSchema = new Schema({
 
 bookingNightSchema.index({ listing: 1, night: 1 }, { unique: true });
 bookingNightSchema.index({ booking: 1 });
+bookingNightSchema.index({ night: 1, listing: 1 });     // search with dates: which stays are taken on these nights?
 bookingNightSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.models.BookingNight || mongoose.model("BookingNight", bookingNightSchema);

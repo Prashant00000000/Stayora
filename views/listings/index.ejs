@@ -27,6 +27,11 @@
   if (f.q) active.push({ t: '“' + f.q + '”', url: qs({ q: '' }) });
   if (f.category) active.push({ t: catLabel(f.category), url: qs({ category: '' }) });
   if (f.guests) active.push({ t: f.guests + '+ guests', url: qs({ guests: '' }) });
+  if (f.checkIn) active.push({ t: fmtDate(f.checkIn) + ' ' + t('to') + ' ' + fmtDate(f.checkOut), url: qs({ checkIn: '', checkOut: '' }) });
+  const _amen = f.amenities ? f.amenities.split(',') : [];
+  _amen.forEach(k => active.push({ t: t(AMENITIES.find(a => a.key === k).label), url: qs({ amenities: _amen.filter(x => x !== k).join(',') }) }));
+  // The ones people ask for most, plus any other that is part of this search
+  const _offer = AMENITIES.filter(a => ['wifi', 'ac', 'pool', 'kitchen', 'parking', 'breakfast', 'pets', 'workspace'].includes(a.key) || _amen.includes(a.key));
   if (f.min !== '' && f.min !== undefined) active.push({ t: 'Min ' + inr(f.min), url: qs({ min: '' }) });
   if (f.max !== '' && f.max !== undefined) active.push({ t: 'Max ' + inr(f.max), url: qs({ max: '' }) });
   if (f.bbox) active.push({ t: t('Map') + ': ' + (lang === 'hi' ? 'यह इलाका' : 'this area'), url: qs({ bbox: '' }) });
@@ -70,12 +75,13 @@
     </div>
   </div>
 
-  <% const _adv = ['min', 'max', 'guests'].filter(k => f[k] !== '' && f[k] !== undefined && f[k] !== null).length + (f.sort && f.sort !== 'new' ? 1 : 0); %>
+  <% const _adv = ['min', 'max', 'guests'].filter(k => f[k] !== '' && f[k] !== undefined && f[k] !== null).length + (f.sort && f.sort !== 'new' ? 1 : 0) + _amen.length; %>
   <form class="ix-filters<%= _adv ? ' ix-open' : '' %>" action="/listings" method="GET" data-filters>
     <% if (f.category) { %><input type="hidden" name="category" value="<%= f.category %>"><% } %>
     <% if (f.bbox) { %><input type="hidden" name="bbox" value="<%= f.bbox %>"><% } %>
     <% if (_view === 'map') { %><input type="hidden" name="view" value="map"><% } %>
     <label><span><%= t('Where') %></span><span class="ix-in"><%- icon('pin') %><input type="search" name="q" value="<%= f.q || '' %>" maxlength="80" placeholder="<%= t('Place, city or country') %>" autocomplete="off" data-suggest></span></label>
+    <div class="ix-when"><span aria-hidden="true"><%= t('Dates') %></span><%- include('../includes/when', { checkIn: f.checkIn, checkOut: f.checkOut }) %></div>
     <label class="ix-adv"><span><%= t('Min price') %></span><span class="ix-in"><span class="ix-pre" aria-hidden="true">₹</span><input type="number" name="min" value="<%= f.min %>" min="0" max="1000000" step="500" placeholder="0" inputmode="numeric"></span></label>
     <label class="ix-adv"><span><%= t('Max price') %></span><span class="ix-in"><span class="ix-pre" aria-hidden="true">₹</span><input type="number" name="max" value="<%= f.max %>" min="0" max="1000000" step="500" placeholder="<%= t('Any') %>" inputmode="numeric"></span></label>
     <label class="ix-adv"><span><%= t('Guests') %></span>
@@ -95,19 +101,25 @@
         </select><%- icon('chevron-down', 'ix-chev') %>
       </span>
     </label>
+    <fieldset class="ix-adv ix-offer">
+      <legend><%= t('Must have') %></legend>
+      <% _offer.forEach(a => { %><label class="ix-tick"><input type="checkbox" name="amenities" value="<%= a.key %>"<%- _amen.includes(a.key) ? ' checked' : '' %>><span><%- icon('check') %><%= t(a.label) %></span></label><% }) %>
+    </fieldset>
     <button type="button" class="ix-more" aria-expanded="<%= _adv ? 'true' : 'false' %>" data-filters-toggle><%- icon('sliders') %> <%= t('Filters') %> <b <%- _adv ? '' : 'hidden' %>><%= _adv %></b></button>
     <button type="submit" class="sx-btn ix-apply" aria-label="<%= t('Apply') %>"><%- icon('search') %> <span><%= t('Apply') %></span></button>
   </form>
 
+  <% if (dateError) { %><p class="ix-dateerr" role="alert"><%- icon('calendar') %> <span><%= dateError %> <%= t('Showing all stays instead.') %></span></p><% } %>
+
   <div class="ix-bar">
-    <p class="ix-count" aria-live="polite"><%- _total === 1 ? t('1 stay found').replace('1', '<strong>1</strong>') : t('{n} stays found', { n: '<strong>' + _total + '</strong>' }) %></p>
+    <p class="ix-count" aria-live="polite"><%- _total === 1 ? t('1 stay found').replace('1', '<strong>1</strong>') : t('{n} stays found', { n: '<strong>' + _total + '</strong>' }) %><% if (dates) { %> <span class="ix-free"><%= t('free on your dates') %></span><% } %></p>
     <div class="ix-tools">
       <div class="ix-view" role="group" aria-label="View">
         <a href="<%= qs({ view: '' }) %>" class="<%= _view === 'list' ? 'on' : '' %>" <%- _view === 'list' ? 'aria-current="true"' : '' %>><%- icon('list') %> <%= t('List') %></a>
         <a href="<%= qs({ view: 'map' }) %>" class="<%= _view === 'map' ? 'on' : '' %>" <%- _view === 'map' ? 'aria-current="true"' : '' %>><%- icon('map') %> <%= t('Map') %></a>
       </div>
       <form method="POST" action="/saved-searches" class="ix-save">
-        <% ['q', 'category', 'min', 'max', 'guests', 'bbox'].forEach(k => { if (f[k] !== '' && f[k] !== undefined && f[k] !== null) { %><input type="hidden" name="<%= k %>" value="<%= f[k] %>"><% } }) %>
+        <% ['q', 'category', 'min', 'max', 'guests', 'amenities', 'checkIn', 'checkOut', 'bbox'].forEach(k => { if (f[k] !== '' && f[k] !== undefined && f[k] !== null) { %><input type="hidden" name="<%= k %>" value="<%= f[k] %>"><% } }) %>
         <button type="submit" class="ix-savebtn" title="<%= typeof searchLabel !== 'undefined' ? searchLabel : '' %>"><%- icon('bookmark') %> <%= t('Save this search') %></button>
       </form>
     </div>
@@ -132,7 +144,7 @@
 
   <% if (_list.length) { %>
     <div class="lc-grid">
-      <% _list.forEach((l, _n) => { %><%- include('../includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath, eager: _n === 0 }) %><% }) %>
+      <% _list.forEach((l, _n) => { %><%- include('../includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath, dates, guestsWanted: f.guests, eager: _n === 0 }) %><% }) %>
     </div>
 
     <% if (_pages > 1) { %>
@@ -149,8 +161,10 @@
       <%- icon('search') %>
       <strong><%= t('No stays match your search') %></strong>
       <span><%= t('Try a different place, a wider price range, or clear the filters.') %></span>
-      <a class="sx-btn" href="/listings"><%= t('Clear filters') %></a>
+      <% if (dates) { %><a class="sx-btn" href="<%= qs({ checkIn: '', checkOut: '' }) %>"><%= t('Search without dates') %></a><% } %>
+      <a class="sx-btn<%= dates ? ' sx-btn-ghost' : '' %>" href="/listings"><%= t('Clear filters') %></a>
       <% if (f.category) { %><a class="sx-btn sx-btn-ghost" href="/listings/new">Host a stay in this category</a><% } %>
     </div>
   <% } %>
 </div>
+<script src="<%= asset('/js/dates.js') %>" defer></script>

@@ -596,3 +596,36 @@ describe("passkey site (RP ID)", () => {
     assert.deepEqual(rp(req("app.example.com", "https")), { origin: "https://app.example.com", rpID: "example.com", rpName: "Stayora" });
   }));
 });
+
+describe("search words, amenities and dates", () => {
+  const W = require("../utils/searchWords.js"), S = require("../utils/search.js"), A = require("../services/availability.js");
+  it("splits the text into words and drops the ones that say nothing", () => {
+    assert.deepEqual(W.wordsOf("Hotels in Goa, near the Beach"), ["goa", "beach"]);
+    assert.deepEqual(W.wordsOf("stay"), ["stay"], "nothing else left: keep it");
+    assert.deepEqual(W.wordsOf("  & , -- "), []);
+    assert.equal(W.wordsOf("a1 b1 c1 d1 e1 f1 g1 h1 i1 j1").length, 8);
+    assert.equal(S.toFilter(S.parseSearch({ q: "goa beach" })).$and.length, 2);
+    assert.equal(S.toFilter(S.parseSearch({ q: "& ," })).$and, undefined);
+  });
+  it("knows plurals, kinds of stay and amenities, and keeps short words whole", () => {
+    const has = (q, part) => W.wordConditions(q)[0].$or.some(c => JSON.stringify(c) === JSON.stringify(part));
+    assert.ok(has("beaches", { category: "beach" })); assert.ok(has("villas", { category: "villa" }));
+    assert.ok(has("pool", { amenities: "pool" })); assert.ok(has("Wi-Fi", { amenities: "wifi" })); assert.ok(has("ac", { amenities: "ac" }));
+    assert.equal(W.wordRx("ac").test("Beach Palace"), false); assert.equal(W.wordRx("ac").test("Room with AC"), true);
+    assert.ok(W.wordRx("(a+)+$").test("x (a+)+$ y"), "special characters are plain text");
+  });
+  it("amenities: links, ticked boxes and nonsense", () => {
+    const of = (v) => S.parseSearch({ amenities: v }).amenities;
+    assert.deepEqual(of("pool,wifi,evil"), ["wifi", "pool"]); assert.deepEqual(of(["pool", "pool"]), ["pool"]);
+    assert.deepEqual(of({ $ne: "x" }), []); assert.deepEqual(of(undefined), []);
+    const s = S.parseSearch({ amenities: "pool,wifi" });
+    assert.deepEqual(S.toFilter(s).amenities, { $all: ["wifi", "pool"] });
+    assert.match(S.toQueryString(s), /amenities=wifi%2Cpool/); assert.match(S.describe(s), /WiFi · Pool/);
+  });
+  it("dates: none, good and impossible ones", () => {
+    const now = new Date("2027-01-05T10:00:00Z");
+    assert.equal(A.datesOf({}, now), null); assert.equal(A.datesOf({ checkIn: { $gt: "" } }, now), null);
+    assert.equal(A.datesOf({ checkIn: "2027-01-10", checkOut: "2027-01-13" }, now).nights, 3);
+    for (const [a, b] of [["2027-01-01", "2027-01-03"], ["2027-01-10", "2027-01-10"], ["2027-01-10", "2027-03-10"], ["2027-02-31", "2027-03-02"], ["2027-01-10", ""], ["2028-06-01", "2028-06-02"]]) assert.ok(A.datesOf({ checkIn: a, checkOut: b }, now).error, a + " " + b);
+  });
+});

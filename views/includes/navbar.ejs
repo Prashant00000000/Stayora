@@ -25,6 +25,7 @@
     <form class="sn-search" action="/listings" method="GET" role="search">
       <%- icon('search', 'sn-search-ic') %>
       <input type="search" name="q" value="<%= _q %>" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
+      <% if (typeof filters !== 'undefined' && filters && filters.checkIn) { %><input type="hidden" name="checkIn" value="<%= filters.checkIn %>"><input type="hidden" name="checkOut" value="<%= filters.checkOut %>"><% } %>
       <button type="submit" aria-label="<%= t('Search') %>"><%- icon('search') %><span><%= t('Search') %></span></button>
     </form>
     <% } %>
