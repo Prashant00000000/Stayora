@@ -1,10 +1,15 @@
 // Search ke filters ek jagah: /listings page, saved searches aur map teeno yahi use karte hain.
 // Sirf string / number values filter mein jaati hain (q[$ne]=... jaisi NoSQL injection nahi chalti).
-const { CATEGORY_KEYS, CATEGORIES } = require("./constants.js");
+const { CATEGORY_KEYS, CATEGORIES, AMENITY_KEYS, AMENITIES } = require("./constants.js");
+const { wordConditions, escRx } = require("./searchWords.js");
 
 const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const intOrNull = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : null; };
-const escRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// "pool,wifi" (a link) or ["pool", "wifi"] (ticked boxes): only amenities we know, each once, always in the same order
+function amenityList(v) {
+    const got = new Set((Array.isArray(v) ? v : [v]).flatMap(x => typeof x === "string" ? x.split(",") : []));
+    return AMENITY_KEYS.filter(k => got.has(k));
+}
 
 // "south,west,north,east" (map ka dikhne wala hissa)
 function parseBbox(v) {
@@ -23,6 +28,7 @@ function parseSearch(query = {}) {
         category: CATEGORY_KEYS.includes(query.category) ? query.category : "",
         min, max,
         guests: guests && guests <= 20 ? guests : null,
+        amenities: amenityList(query.amenities),
         sort: ["price_asc", "price_desc"].includes(query.sort) ? query.sort : "new",
         page: Math.min(500, Math.max(1, parseInt(query.page, 10) || 1)),
         bbox: parseBbox(query.bbox)
@@ -31,10 +37,8 @@ function parseSearch(query = {}) {
 
 function toFilter(s) {
     const f = {};
-    if (s.q) {
-        const rx = new RegExp(escRx(s.q), "i");
-        f.$or = [{ title: rx }, { location: rx }, { country: rx }];
-    }
+    const words = s.q ? wordConditions(s.q) : [];
+    if (words.length) f.$and = words;
     if (s.category) f.category = s.category;
     if (s.min !== null || s.max !== null) {
         f.price = {};
@@ -42,6 +46,7 @@ function toFilter(s) {
         if (s.max !== null) f.price.$lte = s.max;
     }
     if (s.guests) f.guests = { $gte: s.guests };
+    if (s.amenities && s.amenities.length) f.amenities = { $all: s.amenities };
     if (s.bbox) { f.lat = { $gte: s.bbox.s, $lte: s.bbox.n }; f.lng = { $gte: s.bbox.w, $lte: s.bbox.e }; }
     return f;
 }
@@ -56,6 +61,7 @@ function describe(s) {
     else if (s.min !== null) parts.push(`from ${inr(s.min)}`);
     else if (s.max !== null) parts.push(`up to ${inr(s.max)}`);
     if (s.guests) parts.push(`${s.guests} guest${s.guests > 1 ? "s" : ""}`);
+    for (const k of s.amenities || []) parts.push(AMENITIES.find(a => a.key === k).label);
     if (s.bbox) parts.push("map area");
     return parts.join(" · ") || "All stays";
 }
@@ -68,6 +74,7 @@ function toQueryString(s) {
     if (s.min !== null && s.min !== undefined) u.set("min", s.min);
     if (s.max !== null && s.max !== undefined) u.set("max", s.max);
     if (s.guests) u.set("guests", s.guests);
+    if (s.amenities && s.amenities.length) u.set("amenities", s.amenities.join(","));
     if (s.bbox) u.set("bbox", [s.bbox.s, s.bbox.w, s.bbox.n, s.bbox.e].join(","));
     return u.toString();
 }

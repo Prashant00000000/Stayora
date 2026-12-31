@@ -117,7 +117,20 @@ const HI = {
     "Search this area": "इस इलाके में खोजें",
     "Move the map to see stays here.": "यहाँ के स्टे देखने के लिए नक्शा हिलाएँ।",
 
+    "Dates": "तारीखें",
+    "Any dates": "कोई भी तारीख",
+    "to": "से",
+    "Clear dates": "तारीखें हटाएँ",
+    "Calendar did not load. Try again.": "कैलेंडर नहीं खुला। फिर कोशिश करें।",
+    "Must have": "ये ज़रूर हो",
+    "free on your dates": "जो आपकी तारीखों पर खाली हैं",
+    "Showing all stays instead.": "इसलिए सभी स्टे दिख रहे हैं।",
+    "Search without dates": "बिना तारीख के खोजें",
+    "WiFi": "वाई-फ़ाई", "Air conditioning": "एसी", "Pool": "पूल", "Kitchen": "किचन", "Free parking": "मुफ़्त पार्किंग", "Breakfast": "नाश्ता", "Pets allowed": "पालतू जानवर", "Workspace": "काम की जगह",
+
     // Listing card
+    "for 1 night, with fee and GST": "1 रात का कुल, फ़ीस और GST के साथ",
+    "for {n} nights, with fee and GST": "{n} रातों का कुल, फ़ीस और GST के साथ",
     "night": "रात",
     "New": "नया",
     "guest": "मेहमान",

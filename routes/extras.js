@@ -6,6 +6,7 @@ const Joi = require("joi");
 const Report = require("../Models/report.js");
 const Review = require("../Models/reviews.js");
 const SavedSearch = require("../Models/savedSearch.js");
+const { datesOf, freeFilter } = require("../services/availability.js");
 const search = require("../utils/search.js");
 const alerts = require("../services/alerts.js");
 const bookingService = require("../services/bookingService.js");
@@ -76,12 +77,15 @@ module.exports = function ({ Listing, User, wrapAsync, Expresserror, isLoggedIn,
 
     router.post("/saved-searches", isLoggedIn, wrapAsync(async (req, res) => {
         const s = search.parseSearch(req.body);
-        const link = "/listings?" + search.toQueryString(s);
+        // The dates of a search are not saved (they pass), but the way back to the results keeps them
+        const dates = datesOf(req.body);
+        const link = "/listings?" + [search.toQueryString(s), dates && !dates.error ? `checkIn=${dates.checkIn}&checkOut=${dates.checkOut}` : ""].filter(Boolean).join("&");
         const count = await SavedSearch.countDocuments({ user: req.user._id });
         if (count >= MAX_SAVED) { setFlash(req, "error", `You can save up to ${MAX_SAVED} searches. Delete one first.`); return res.redirect("/saved-searches"); }
         const params = { q: s.q, category: s.category, min: s.min, max: s.max, guests: s.guests };
         if (s.bbox) params.bbox = s.bbox;
-        const dup = await SavedSearch.exists({ user: req.user._id, "params.q": s.q, "params.category": s.category, "params.min": s.min, "params.max": s.max, "params.guests": s.guests, ...(s.bbox ? { "params.bbox.s": s.bbox.s, "params.bbox.w": s.bbox.w } : { "params.bbox.s": { $exists: false } }) });
+        if (s.amenities.length) params.amenities = s.amenities;
+        const dup = await SavedSearch.exists({ user: req.user._id, "params.q": s.q, "params.category": s.category, "params.min": s.min, "params.max": s.max, "params.guests": s.guests, "params.amenities": s.amenities.length ? s.amenities : { $exists: false }, ...(s.bbox ? { "params.bbox.s": s.bbox.s, "params.bbox.w": s.bbox.w } : { "params.bbox.s": { $exists: false } }) });
         if (dup) { setFlash(req, "success", "This search is already saved."); return res.redirect(link); }
         await SavedSearch.create({ user: req.user._id, name: search.describe(s), params, lastCheckedAt: new Date() });
         setFlash(req, "success", "Search saved. We'll email you when new places match.");
@@ -114,7 +118,9 @@ module.exports = function ({ Listing, User, wrapAsync, Expresserror, isLoggedIn,
         const s = search.parseSearch(req.query);
         res.set("Cache-Control", "no-store");
         if (!s.bbox) return res.json({ ok: false, message: "Move the map to search." });
-        const rows = await Listing.find({ ...search.toFilter(s), ...VISIBLE, lat: { ...(search.toFilter(s).lat || {}), $type: "number" } })
+        const dates = datesOf(req.query);
+        const free = dates && !dates.error ? await freeFilter(dates) : {};
+        const rows = await Listing.find({ ...search.toFilter(s), ...free, ...VISIBLE, lat: { ...(search.toFilter(s).lat || {}), $type: "number" } })
             .select("title price lat lng location images image").limit(300).lean();
         const img = (l) => sized(coverOf(l), 400);
         res.json({ ok: true, items: rows.map(l => ({ id: String(l._id), t: l.title, p: l.price, lat: l.lat, lng: l.lng, loc: l.location, img: img(l) })), capped: rows.length === 300 });

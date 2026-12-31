@@ -69,7 +69,8 @@
       <form class="sn-search hm-bigsearch" action="/listings" method="GET" role="search">
         <%- icon('search', 'sn-search-ic') %>
         <input type="search" name="q" maxlength="80" placeholder="<%= t('Search stays or places') %>" aria-label="<%= t('Search stays or places') %>" autocomplete="off" data-suggest>
-        <button type="submit"><%- icon('search') %><span><%= t('Search') %></span></button>
+        <%- include('includes/when', { checkIn: '', checkOut: '' }) %>
+        <button type="submit" class="hm-go"><%- icon('search') %><span><%= t('Search') %></span></button>
       </form>
       <div class="hh-foot">
         <span class="hm-pill"><%- icon('star') %> <%= t('Honest reviews from real guests') %></span>
@@ -154,3 +155,4 @@
     <%- include('includes/door') %>
   </section>
 </div>
+<script src="<%= asset('/js/dates.js') %>" defer></script>

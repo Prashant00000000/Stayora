@@ -11,6 +11,7 @@ const savedSearchSchema = new Schema({
         min: { type: Number, default: null },
         max: { type: Number, default: null },
         guests: { type: Number, default: null },
+        amenities: { type: [String], default: undefined },
         bbox: { s: Number, w: Number, n: Number, e: Number }
     },
     alerts: { type: Boolean, default: true },

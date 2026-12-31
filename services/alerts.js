@@ -11,6 +11,7 @@ const Review = require("../Models/reviews.js");
 const SavedSearch = require("../Models/savedSearch.js");
 const pricing = require("../utils/pricing.js");
 const search = require("../utils/search.js");
+const { AMENITY_KEYS } = require("../utils/constants.js");
 const { decrypt } = require("../utils/crypto.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
@@ -84,7 +85,7 @@ async function savedSearchDigests(now = new Date()) {
 function fromParams(p = {}) {
     const b = p.bbox || {};
     const bbox = [b.s, b.w, b.n, b.e].every(Number.isFinite) ? { s: b.s, w: b.w, n: b.n, e: b.e } : null;
-    return { q: p.q || "", category: p.category || "", min: Number.isFinite(p.min) ? p.min : null, max: Number.isFinite(p.max) ? p.max : null, guests: p.guests || null, bbox };
+    return { q: p.q || "", category: p.category || "", min: Number.isFinite(p.min) ? p.min : null, max: Number.isFinite(p.max) ? p.max : null, guests: p.guests || null, amenities: Array.isArray(p.amenities) ? p.amenities.filter(k => AMENITY_KEYS.includes(k)) : [], bbox };
 }
 
 // Owner ne daam ghataya: wishlist wale users ko email (jinhone price alerts band nahi kiye)

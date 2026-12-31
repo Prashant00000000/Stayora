@@ -15,10 +15,13 @@
   const _cnt = Number(_l.ratingCount) || 0;
   const _avg = Number(_l.ratingAvg) || 0;
   const _on = !!wished;
+  // Found with dates: the link keeps them, and the card shows what the whole stay costs
+  const _dates = (typeof dates !== 'undefined' && dates) || null;
+  const _href = '/listings/' + _l._id + (_dates ? '?checkIn=' + _dates.checkIn + '&checkOut=' + _dates.checkOut + ((typeof guestsWanted !== 'undefined' && guestsWanted) ? '&guests=' + guestsWanted : '') : '');
 %>
 <article class="lc">
   <div class="lc-media<%= _ph.length > 1 ? ' lc-multi' : '' %>" data-tone="<%= _l.category || '' %>">
-    <a class="lc-track" href="/listings/<%= _l._id %>" tabindex="-1" aria-hidden="true" draggable="false">
+    <a class="lc-track" href="<%= _href %>" tabindex="-1" aria-hidden="true" draggable="false">
       <% if (!_ph.length) { %><span class="lc-slide lc-none"><%- icon('home') %></span><% } %>
       <% _ph.forEach((p, i) => { const _set = _ss(p.url); %>
         <span class="lc-slide"><img <%= i ? 'data-src' : 'src' %>="<%= _sz(p.url, 640) %>"<% if (_set) { %> <%= i ? 'data-srcset' : 'srcset' %>="<%= _set %>" sizes="<%= _sizes %>"<% } %> alt="" loading="<%= (_eager && !i) ? 'eager' : 'lazy' %>" decoding="async" draggable="false" data-img-fallback="class:lc-broken"></span>
@@ -38,7 +41,7 @@
       <%- icon('heart') %>
     </button>
   </form>
-  <a class="lc-body" href="/listings/<%= _l._id %>">
+  <a class="lc-body" href="<%= _href %>">
     <div class="lc-row">
       <h3 class="lc-title"><%= _l.title %></h3>
       <% if (_cnt) { %>
@@ -50,5 +53,6 @@
     <div class="lc-loc"><%- icon('pin') %><span><%= _l.location %>, <%= _l.country %></span></div>
     <% if (_bits.length) { %><div class="lc-meta"><%= _bits.join(' · ') %></div><% } %>
     <div class="lc-price"><strong><%= (typeof inr === 'function') ? inr(_l.price) : _l.price %></strong> <span><%= t('night') %></span></div>
+    <% if (_dates && _l.stayTotal) { %><div class="lc-total"><b><%= inr(_l.stayTotal) %></b> <%= t(_dates.nights === 1 ? 'for 1 night, with fee and GST' : 'for {n} nights, with fee and GST', { n: _dates.nights }) %></div><% } %>
   </a>
 </article>
