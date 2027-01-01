@@ -24,7 +24,7 @@
   <section class="ap-card" id="open">
     <h3><i class="fa-solid fa-scale-balanced"></i> Needs a person</h3>
     <p class="ap-mute">Reconciliation asks Razorpay (read-only) about payments and refunds whose result never reached us. What it can't settle safely stays here. It never charges, captures or refunds by itself.</p>
-    <% if (!open.payments.length && !open.refunds.length && !open.duplicates.length) { %><p class="ap-mute">Nothing needs you right now.</p><% } %>
+    <% if (!open.payments.length && !open.refunds.length && !open.parts.length && !open.duplicates.length) { %><p class="ap-mute">Nothing needs you right now.</p><% } %>
     <ul class="list-unstyled">
       <% open.payments.forEach(p => { %>
         <li class="mb-3">
@@ -43,6 +43,13 @@
           <span class="chip bad">Refund <%= b.cancel.refundStatus %></span> <b><%= rs(b.cancel.refundAmount) %></b> · <%= b.code %> · <%= b.guestName %>
           <br><small class="ap-mute"><%= b.cancel.refundError || 'Waiting too long at the bank.' %></small>
           <% if (can('payments.view')) { %><br><a href="/admin/payments?q=<%= encodeURIComponent(b.code) %>">Open in Payments</a><% } %>
+        </li>
+      <% }) %>
+      <% open.parts.forEach(x => { const b = x.booking || {}; %>
+        <li class="mb-3">
+          <span class="chip bad">Refund <%= x.status %></span> <b><%= rs(x.amount) %></b> · <%= b.code || '—' %> · <%= b.guestName %> · <%= x.kind === 'dates' ? 'cheaper dates' : x.kind === 'cancel' ? 'booking cancelled, second payment' : 'paid for dates that were gone' %>
+          <br><small class="ap-mute"><%= x.error || 'Waiting too long.' %></small>
+          <% if (b.code && can('payments.view')) { %><br><a href="/admin/payments?q=<%= encodeURIComponent(b.code) %>">Open in Payments</a><% } %>
         </li>
       <% }) %>
       <% open.duplicates.forEach(p => { %>

@@ -21,6 +21,7 @@ const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
 const coupons = require("./coupons.js");
 const refunds = require("./refunds.js");
+const refundParts = require("./refundParts.js");
 const { notify } = require("./notify.js");
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -225,8 +226,9 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
 }
 
 // Payment record banao ya wahi wapas do (idempotent: same payment id dobara aaye to duplicate nahi banega)
-/** @param {{ booking: any, user: any, provider: string, orderId?: string, paymentId?: string, method?: string, brand?: string, last4?: string, status: string, failureReason?: string }} p */
-async function recordPayment({ booking, user, provider, orderId, paymentId, method, brand, last4, status, failureReason }) {
+// move: the payment is for other dates (services/dateChange.js), so it is the difference and not the whole booking
+/** @param {{ booking: any, user: any, provider: string, orderId?: string, paymentId?: string, method?: string, brand?: string, last4?: string, status: string, failureReason?: string, move?: any }} p */
+async function recordPayment({ booking, user, provider, orderId, paymentId, method, brand, last4, status, failureReason, move }) {
     if (paymentId) {
         const existing = await Payment.findOne({ providerPaymentId: paymentId });
         if (existing) return existing;
@@ -234,7 +236,7 @@ async function recordPayment({ booking, user, provider, orderId, paymentId, meth
     try {
         return await Payment.create({
             booking: booking._id, user: user._id || user, provider, providerOrderId: orderId, providerPaymentId: paymentId,
-            amount: booking.total, method: method || "other", brand, last4, status, failureReason,
+            amount: move ? move.diff : booking.total, ...(move ? { move: move._id } : {}), method: method || "other", brand, last4, status, failureReason,
             test: provider === "sandbox" ? true : payments.TEST, ...(status === "paid" ? { capturedAt: new Date() } : {})
         });
     } catch (e) {
@@ -245,6 +247,7 @@ async function recordPayment({ booking, user, provider, orderId, paymentId, meth
 
 // Payment safal hui: booking confirm karo (browser verify aur webhook dono yahi call karte hain)
 async function confirmPaid(bookingId, payment) {
+    if (payment.move) return require("./dateChange.js").settle(payment);   // this one pays for other dates of a booking that is already confirmed
     let b = await Booking.findById(bookingId);
     if (!b) throw new Expresserror("Booking not found", 404);
     if (b.status === "confirmed") {
@@ -303,12 +306,17 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
     if (!["pending_payment", "confirmed"].includes(stage)) throw new Expresserror("This booking can no longer be cancelled.", 409);
 
     const refund = pricing.refundFor(b, role);
+    // Paid extra for new dates? Then the refund goes back on more than one payment. The plan is saved in the same step as the cancellation.
+    const due = b.paymentStatus === "paid" && refund.amount > 0 && !!b.payment;
+    const others = due && (b.extraPayments || []).length ? (await refundParts.forCancel(b, refund.amount)).parts.filter(p => String(p.payment) !== String(b.payment)) : [];
+    const other = others.reduce((n, p) => n + p.amount, 0);
     // Refund upar padhi hui booking se nikla hai. Agar beech mein payment aa gayi (status/paymentStatus badal gaya)
     // to ye update match nahi karega, aur hum purani jaankari par "no refund" ke saath cancel nahi karenge.
+    // The same when the guest changed the dates a moment ago: another check-in day can mean another refund.
     const upd = await Booking.findOneAndUpdate(
-        { _id: b._id, status: b.status, paymentStatus: b.paymentStatus },
+        { _id: b._id, status: b.status, paymentStatus: b.paymentStatus, checkIn: b.checkIn, total: b.total },
         { status: "cancelled", $unset: { holdExpiresAt: 1 },
-          cancel: { at: new Date(), by: actor._id, byRole: role, reason: (reason || "").slice(0, 300), refundPercent: refund.percent, refundAmount: refund.amount, refundStatus: "none" } },
+          cancel: { at: new Date(), by: actor._id, byRole: role, reason: (reason || "").slice(0, 300), refundPercent: refund.percent, refundAmount: refund.amount, refundStatus: "none", ...(others.length ? { others } : {}) } },
         { returnDocument: "after" }
     );
     if (!upd) throw new Expresserror("This booking was just updated. Please refresh.", 409);
@@ -317,8 +325,10 @@ async function cancelBooking({ bookingId, actor, role, reason }) {
     await coupons.releaseFor({ _id: b._id });
     await Payment.updateMany({ booking: b._id, status: { $in: ["created", "failed"] } }, { status: "cancelled" });   // unpaid orders
 
-    if (b.paymentStatus === "paid" && refund.amount > 0 && b.payment) {
-        await refunds.start(b._id, { amount: refund.amount, paymentId: b.payment, full: refund.amount >= b.total });
+    if (due) {
+        const rest = await refundParts.save(b, "cancel", b._id, others);
+        await refunds.start(b._id, { amount: refund.amount - other, paymentId: b.payment, full: refund.amount >= b.total });
+        for (const p of rest) await refundParts.send(p._id);
     } else if (b.paymentStatus === "paid") {
         await Booking.updateOne({ _id: b._id, "cancel.refundStatus": "none" }, { $set: { "cancel.refundStatus": "not_eligible" } });
     }

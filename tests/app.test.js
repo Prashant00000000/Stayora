@@ -657,7 +657,7 @@ describe("booking widget, JSON errors, help pages", () => {
     for (const p of ["/terms", "/privacy", "/refund-policy", "/contact"]) {
       const html = await (await fetch(base + p)).text();
       assert.ok(!/learning project|not a legal contract|Private Limited|stayora\.example/i.test(html), p + " has no demo wording");
-      assert.ok(html.includes("&copy; 2026 Stayora<"), p + " footer uses the default name");
+      assert.ok(html.includes(`&copy; ${new Date(Date.now() + 330 * 60000).getUTCFullYear()} Stayora<`), p + " footer uses the default name");
     }
     const contact = await (await fetch(base + "/contact")).text();
     assert.ok(contact.includes("Use the form below"), "no made-up email: the contact form is offered instead");

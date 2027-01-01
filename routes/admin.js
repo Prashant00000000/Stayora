@@ -19,6 +19,8 @@ const Payment = require("../Models/payment.js");
 const WebhookEvent = require("../Models/paymentWebhookEvent.js");
 const payments = require("../services/payments.js");
 const refunds = require("../services/refunds.js");
+const refundParts = require("../services/refundParts.js");
+const RefundPart = require("../Models/refundPart.js");
 const bookingSvc = require("../services/bookingService.js");
 const RefundApproval = require("../Models/refundApproval.js");
 const refundGuard = require("../services/refundGuard.js");
@@ -55,7 +57,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     const idOr404 = (id, what) => { if (!mongoose.isValidObjectId(id)) throw new Expresserror(what + " not found", 404); };
 
     router.get("/admin", perm("admin.view"), wrapAsync(async (req, res) => {
-        const [users, listings, confirmed, gmv, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, supportOpen, supportUrgent, failedRefunds, annList] = await Promise.all([
+        const [users, listings, confirmed, gmv, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, supportOpen, supportUrgent, failedRefunds, failedParts, annList] = await Promise.all([
             User.estimatedDocumentCount(), Listing.estimatedDocumentCount(),
             Booking.countDocuments({ status: "confirmed" }),
             // Platform ke paas jo paisa ruka: confirmed ka poora total, aur cancel hui paid bookings ka (total - refund).
@@ -77,6 +79,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             SupportTicket.countDocuments({ status: "open", urgent: true }),
             // Refund jo bank/Razorpay mein fail hua: admin ko khud dekhna hai
             Booking.find({ "cancel.refundStatus": "failed" }).sort({ "cancel.at": -1 }).limit(30).select("code guestName total cancel snapshot").lean(),
+            RefundPart.find({ status: "failed" }).sort({ updatedAt: -1 }).limit(30).populate("booking", "code guestName snapshot").lean(),
             Announcement.find().sort({ createdAt: -1 }).limit(10).lean()
         ]);
         // Photos in a reported review: the admin has to see them to decide
@@ -86,7 +89,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const now = new Date();
         recentBookings.forEach(b => { b.stage = pricing.stageOf(b, now); });
         res.render("admin/dashboard.ejs", {
-            pageTitle: "Admin", failedRefunds, annList, AUDIENCES: Announcement.AUDIENCES, LEVELS: Announcement.LEVELS, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, REASONS: Report.REASONS,
+            pageTitle: "Admin", failedRefunds, failedParts: failedParts.filter(p => p.booking), annList, AUDIENCES: Announcement.AUDIENCES, LEVELS: Announcement.LEVELS, recentBookings, recentUsers, messages, coupons, reports, hiddenListings, pendingListings, REASONS: Report.REASONS,
             stats: { users, listings, confirmed, gmv: (gmv[0] && gmv[0].gmv) || 0, fees: (gmv[0] && gmv[0].fees) || 0, openReports: reports.length, supportOpen, supportUrgent }
         });
     }));
@@ -228,6 +231,8 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     router.get("/admin/payments", perm("payments.view"), wrapAsync(async (req, res) => {
         const q = { q: String(req.query.q || "").trim().slice(0, 80), status: String(req.query.status || ""), page: Math.max(1, Math.min(200, parseInt(req.query.page, 10) || 1)) };
         const filter = { ...(PAY_FILTERS[q.status] || {}) };
+        // Refund errors: also a refund for other dates that failed
+        if (q.status === "problem") { delete filter.failureReason; filter.$and = [{ $or: [PAY_FILTERS.problem, { _id: { $in: await RefundPart.distinct("payment", { status: "failed" }) } }] }]; }
         if (q.q) {
             // Search by payment / order / refund id, booking ID (STY-...), or the customer's username or email
             if (/^(pay|order|rfnd)_[A-Za-z0-9_]+$/.test(q.q)) filter.$or = [{ providerPaymentId: q.q }, { providerOrderId: q.q }, { "refunds.providerRefundId": q.q }];
@@ -235,34 +240,34 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             else filter.user = { $in: (await User.find({ $or: [{ username: new RegExp("^" + escRe(q.q), "i") }, { email: new RegExp("^" + escRe(q.q), "i") }] }).select("_id").limit(50).lean()).map(u => u._id) };
         }
         const PER = 30;
-        const [rows, found, byStatus, money, refundedSum, hooksFailed, refundsFailed] = await Promise.all([
+        const [rows, found, byStatus, money, refundedSum, hooksFailed, lateRefunds, lateParts] = await Promise.all([
             Payment.find(filter).sort({ createdAt: -1 }).skip((q.page - 1) * PER).limit(PER).lean(),
             Payment.countDocuments(filter),
             Payment.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }]),
             Payment.aggregate([{ $match: { status: { $in: ["paid", "refunded", "partial_refund"] } } }, { $group: { _id: null, sum: { $sum: "$amount" }, n: { $sum: 1 } } }]),
             Payment.aggregate([{ $unwind: "$refunds" }, { $group: { _id: null, sum: { $sum: "$refunds.amount" }, n: { $sum: 1 } } }]),
             WebhookEvent.find({ status: "failed" }).sort({ createdAt: -1 }).limit(10).lean(),
-            Booking.countDocuments({ "cancel.refundStatus": { $in: ["failed", "attention"] } })
+            Booking.countDocuments({ "cancel.refundStatus": { $in: ["failed", "attention"] } }),
+            RefundPart.countDocuments({ status: { $in: ["failed", "attention"] } })
         ]);
-        const [books, users] = await Promise.all([
-            Booking.find({ _id: { $in: rows.map(r => r.booking) } }).select("code snapshot status paymentStatus payment cancel checkIn checkOut").lean(),
-            User.find({ _id: { $in: rows.map(r => r.user) } }).select("username email").lean()
+        const [books, users, parts] = await Promise.all([
+            Booking.find({ _id: { $in: rows.map(r => r.booking) } }).select("code snapshot status paymentStatus payment extraPayments total cancel checkIn checkOut").lean(),
+            User.find({ _id: { $in: rows.map(r => r.user) } }).select("username email").lean(),
+            RefundPart.find({ payment: { $in: rows.map(r => r._id) } }).sort({ createdAt: 1 }).lean()
         ]);
+        await refundParts.attach(books);
         const bookOf = new Map(books.map(b => [String(b._id), b])), userOf = new Map(users.map(u => [String(u._id), u]));
         const count = Object.fromEntries(byStatus.map(s => [s._id, s.n]));
         const items = rows.map(p => {
             const b = bookOf.get(String(p.booking)) || null;
             const main = !!b && String(b.payment || "") === String(p._id);
-            // What the refund button would do (null: nothing to refund)
-            const action = p.status === "paid" && (p.duplicateOf || (b && b.payment && !main)) ? "duplicate"
-                : main && b.status === "confirmed" && p.status === "paid" ? "cancel"
-                : main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && b.cancel.refundAmount > 0 ? "retry" : null;
-            return { p, b, u: userOf.get(String(p.user)) || null, main, action, refund: b && main && b.cancel && b.cancel.at ? refunds.explain(b) : null };
+            const own = parts.filter(x => String(x.payment) === String(p._id)), plan = refundPlan(p, b, own.find(x => x.status === "failed"));
+            return { p, b, u: userOf.get(String(p.user)) || null, main, parts: own, back: main && b.cancel ? refunds.mainAmount(b) : 0, action: plan && plan.action, amount: plan && plan.amount, refund: b && main && b.cancel && b.cancel.at ? refunds.explain(b) : null };
         });
         const stats = {
             total: Object.values(count).reduce((a, n) => a + n, 0), captured: (money[0] && money[0].n) || 0, capturedSum: (money[0] && money[0].sum) || 0,
             failed: count.failed || 0, pending: (count.created || 0) + (count.pending || 0) + (count.authorized || 0),
-            refunds: (refundedSum[0] && refundedSum[0].n) || 0, refundedSum: (refundedSum[0] && refundedSum[0].sum) || 0, refundsFailed
+            refunds: (refundedSum[0] && refundedSum[0].n) || 0, refundedSum: (refundedSum[0] && refundedSum[0].sum) || 0, refundsFailed: lateRefunds + lateParts
         };
         // Open refund requests first, then the last few decided ones
         const approvals = [
@@ -277,6 +282,8 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
     //   duplicate payment            -> refund it in full
     //   paid, booking confirmed      -> cancel the booking as Stayora (full refund, guest and host told)
     //   booking cancelled, refund failed -> send the same refund again
+    //   a refund for other dates failed (services/refundParts.js) -> send that one again
+    // The extra payment for new dates has no button of its own: it goes back when the booking is cancelled.
     // Money leaves the business here, so the admin must have logged in within the last 30 minutes:
     // an old or stolen admin session can't send refunds.
     const recentForMoney = (req, res, next) => {
@@ -288,13 +295,16 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         });
     };
     // What the refund button would do for this payment right now, and how much it would send back
-    const refundPlan = (pay, b) => {
+    /** @param {any} pay @param {any} b @param {any} [failed] a failed refund of this payment that is not a booking's main refund */
+    function refundPlan(pay, b, failed) {
         const main = !!b && String(b.payment || "") === String(pay._id);
-        if (pay.status === "paid" && (pay.duplicateOf || (b && b.payment && !main))) return { action: "duplicate", amount: pay.amount };
-        if (main && b.status === "confirmed" && pay.status === "paid") return { action: "cancel", amount: pay.amount };
-        if (main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && b.cancel.refundAmount > 0) return { action: "retry", amount: b.cancel.refundAmount };
+        if (failed) return { action: "part", amount: failed.amount, part: failed._id };
+        if (pay.status === "paid" && (pay.duplicateOf || (b && b.payment && !main && !pay.move))) return { action: "duplicate", amount: pay.amount };
+        if (main && b.status === "confirmed" && ["paid", "partial_refund"].includes(pay.status)) return { action: "cancel", amount: b.total };
+        if (main && b.status === "cancelled" && b.cancel && b.cancel.refundStatus === "failed" && refunds.mainAmount(b) > 0) return { action: "retry", amount: refunds.mainAmount(b) };
         return null;
-    };
+    }
+    const planFor = async (pay, b) => refundPlan(pay, b, await RefundPart.findOne({ payment: pay._id, status: "failed" }).sort({ createdAt: 1 }).lean());
     // Send it. Returns { ok, msg }. Every path below claims the payment / booking first, so it can't run twice.
     async function runRefund(plan, pay, b, reason, actor) {
         if (plan.action === "duplicate") {
@@ -307,7 +317,11 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
             const c = (r.booking && r.booking.cancel) || {};
             return { ok: c.refundStatus !== "failed", msg: `Booking ${b.code} cancelled. Refund: ${refunds.LABELS[c.refundStatus] || c.refundStatus}${c.refundId ? " (" + c.refundId + ")" : ""}.` };
         }
-        const r = await refunds.start(b._id, { amount: b.cancel.refundAmount, paymentId: pay._id, full: b.cancel.refundAmount >= b.total });
+        if (plan.action === "part") {
+            const x = await refundParts.send(plan.part);
+            return { ok: x.status !== "failed", msg: x.status === "failed" ? "The refund could not be sent. " + (x.error || "") : `Refund sent again: ${refunds.LABELS[x.status]}.` };
+        }
+        const r = await refunds.retry(b);
         return { ok: !!r && r.cancel.refundStatus !== "failed", msg: r ? `Refund sent again: ${refunds.LABELS[r.cancel.refundStatus]}.` : "The refund is already being handled." };
     }
 
@@ -319,7 +333,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         const pay = await Payment.findById(req.params.id);
         if (!pay) throw new Expresserror("Payment not found", 404);
         const b = await Booking.findById(pay.booking);
-        const plan = refundPlan(pay, b);
+        const plan = await planFor(pay, b);
         if (!plan) { setFlash(req, "error", "There is nothing to refund on this payment."); return res.redirect(back); }
         // Maker-checker: a large refund waits for a second admin
         if (refundGuard.needsApproval(plan.amount)) {
@@ -355,7 +369,7 @@ module.exports = function ({ User, Listing, Booking, ContactMessage, wrapAsync, 
         }
         const pay = await Payment.findById(a.payment);
         const b = pay && await Booking.findById(pay.booking);
-        const plan = pay && refundPlan(pay, b);
+        const plan = pay && await planFor(pay, b);
         let r;
         if (!plan || plan.action !== a.action || plan.amount !== a.amount) r = { ok: false, msg: "The payment changed since this refund was requested, so nothing was sent. Check it and ask again if needed." };
         else r = await runRefund(plan, pay, b, a.reason, req.user);

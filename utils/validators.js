@@ -48,7 +48,8 @@ module.exports = {
         note: Joi.string().trim().allow("").max(300).default(""),
         coupon: Joi.string().trim().allow("").max(30).default("")
     }).required(),
-    changeDates: Joi.object({ checkIn: isoDate, checkOut: isoDate }).required(),
+    // diff: the price difference the guest has seen (0: the same price)
+    changeDates: Joi.object({ checkIn: isoDate, checkOut: isoDate, diff: Joi.number().integer().min(-1e8).max(1e8).empty("").default(0) }).required(),
     cancel: Joi.object({ reason: Joi.string().trim().allow("").max(300).default("") }).required(),
     block: Joi.object({ from: isoDate, to: isoDate }).required(),
     unblock: Joi.object({ night: isoDate }).required(),

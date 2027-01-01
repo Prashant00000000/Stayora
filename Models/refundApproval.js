@@ -10,7 +10,7 @@ const refundApprovalSchema = new Schema({
     payment:   { type: Schema.Types.ObjectId, ref: "Payment", required: true },
     booking:   { type: Schema.Types.ObjectId, ref: "Booking" },
     bookingCode: { type: String, maxlength: 40 },
-    action:    { type: String, enum: ["duplicate", "cancel", "retry"], required: true },   // what the refund button would do
+    action:    { type: String, enum: ["duplicate", "cancel", "retry", "part"], required: true },   // what the refund button would do
     amount:    { type: Number, required: true, min: 0 },                                     // rupees
     reason:    { type: String, required: true, maxlength: 300 },
     status:    { type: String, enum: STATUSES, default: "pending", index: true },

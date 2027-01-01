@@ -9,6 +9,7 @@ const { cancellationPolicyText } = require("./pricing.js");
 const inr = (n) => "INR " + (Number(n) || 0).toLocaleString("en-IN");
 const dstr = (d) => new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const tstr = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const istDay = (at) => dstr(new Date(new Date(at).getTime() + 330 * 60000));   // the day in India of a moment in time (stays are saved as plain days and use dstr)
 const clean = (s) => String(s === undefined || s === null ? "" : s).replace(/[^\x20-\x7E -ÿ]/g, "?");   // Helvetica ke bahar ke akshar "?" ban jate hain
 
 // Price ki lines (weekend raatein, lambe stay ki chhoot, coupon ke saath). Total alag se.
@@ -32,6 +33,14 @@ function priceRows(b) {
 
 function verifyUrl(baseUrl, code) {
     return `${baseUrl.replace(/\/$/, "")}/verify/${encodeURIComponent(code)}?s=${codeSig(code)}`;
+}
+
+// "Dates changed on ..." with the money that was paid or sent back for it ("" when the dates were never changed)
+function changeNote(b) {
+    const list = b.dateChanges || [], last = list[list.length - 1];
+    if (!last) return "";
+    const more = list.reduce((n, m) => n + Math.max(0, m.diff || 0), 0), less = list.reduce((n, m) => n + Math.max(0, -(m.diff || 0)), 0);
+    return `Dates changed on ${tstr(last.at)}.` + (more ? ` Paid afterwards: ${inr(more)}.` : "") + (less ? ` Sent back: ${inr(less)}.` : "");
 }
 
 // booking: Booking doc/object, payment: Payment doc/object ya null, extra: { hostName, baseUrl }
@@ -99,7 +108,8 @@ async function buildSlip(booking, payment, extra = {}) {
 
     // Price box
     const lines = priceRows(booking);
-    const boxH = Math.max(150, 16 + lines.length * 19 + 10 + 22 + (payment ? 22 : 6) + 8);
+    const note = changeNote(booking);
+    const boxH = Math.max(150, 16 + lines.length * 19 + 10 + 22 + (payment ? 22 : 6) + (note ? 13 : 0) + 8);
     doc.roundedRect(M, y, W - 2 * M, boxH, 12).fillAndStroke("#fafafa", LINE);
     let py = y + 16;
     const row = (label, value, bold) => {
@@ -113,6 +123,7 @@ async function buildSlip(booking, payment, extra = {}) {
     if (payment) {
         const how = payment.method === "card" ? `${(payment.brand || "card").toUpperCase()} card ending ${payment.last4 || "----"}` : (payment.method || "online").toUpperCase();
         doc.fillColor(MUTE).font("Helvetica").fontSize(9).text(`Paid via ${how}  |  Ref: ${clean(payment.providerPaymentId || "-")}  |  ${tstr(payment.createdAt || new Date())}`, M + 18, py + 2, { width: W - 2 * M - 36 });
+        if (note) doc.text(note, M + 18, py + 15, { width: W - 2 * M - 36 });
     }
     y += boxH + 22;
 
@@ -159,8 +170,11 @@ async function buildInvoice(booking, payment, extra = {}) {
     doc.fillColor(INK).fontSize(16).text("TAX INVOICE", M, 44, { width: W - 2 * M, align: "right" });
     doc.fillColor(MUTE).font("Helvetica").fontSize(9.5)
         .text(`Invoice no: ${clean(no)}`, M, 66, { width: W - 2 * M, align: "right" })
-        .text(`Invoice date: ${dstr(payment && payment.createdAt || booking.createdAt || new Date())}`, { width: W - 2 * M, align: "right" })
+        .text(`Invoice date: ${istDay(payment && payment.createdAt || booking.createdAt || new Date())}`, { width: W - 2 * M, align: "right" })
         .text(`Booking: ${clean(booking.code)}`, { width: W - 2 * M, align: "right" });
+    // Other dates, another price: the same invoice number, with a note that this one replaces the earlier one
+    const moved = (booking.dateChanges || []).at(-1);
+    if (moved) doc.text(`Revised on ${istDay(moved.at)} (new dates)`, { width: W - 2 * M, align: "right" });
 
     let y = 120;
     doc.moveTo(M, y).lineTo(W - M, y).strokeColor(LINE).stroke();
@@ -212,6 +226,8 @@ async function buildInvoice(booking, payment, extra = {}) {
         const how = payment.method === "card" ? `${(payment.brand || "card").toUpperCase()} card ending ${payment.last4 || "----"}` : (payment.method || "online").toUpperCase();
         doc.fillColor(MUTE).font("Helvetica").fontSize(9).text(`Paid via ${how} · Ref ${clean(payment.providerPaymentId || "-")} · ${tstr(payment.createdAt || new Date())}`, M, y);
         y = doc.y + 6;
+        const note = changeNote(booking);
+        if (note) { doc.text(note, M, y); y = doc.y + 6; }
     }
     if (booking.status === "cancelled" && booking.cancel && booking.cancel.refundAmount) {
         doc.fillColor("#b42318").font("Helvetica-Bold").fontSize(9.5).text(`Booking cancelled. Refund of ${inr(booking.cancel.refundAmount)} issued against this invoice.`, M, y + 4);

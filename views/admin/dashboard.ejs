@@ -13,7 +13,7 @@
     <a class="hd-stat" href="#approvals"><span>Listings to approve</span><b><%= pendingListings.length %></b></a>
     <a class="hd-stat" href="#reports"><span>Open reports</span><b><%= stats.openReports %></b></a>
     <a class="hd-stat" href="/admin/support?status=open"><span>Support waiting</span><b><%= stats.supportOpen %></b><small><%= stats.supportUrgent %> urgent</small></a>
-    <a class="hd-stat" href="#refunds"><span>Failed refunds</span><b><%= failedRefunds.length %></b></a>
+    <a class="hd-stat" href="#refunds"><span>Failed refunds</span><b><%= failedRefunds.length + failedParts.length %></b></a>
   </div>
 
   <section class="ap-card" id="approvals">
@@ -81,7 +81,13 @@
 
   <section class="ap-card" id="refunds">
     <h3>Refunds needing attention</h3>
-    <% if (!failedRefunds.length) { %><p class="ap-mute">No failed refunds. All good.</p><% } %>
+    <% if (!failedRefunds.length && !failedParts.length) { %><p class="ap-mute">No failed refunds. All good.</p><% } %>
+    <% failedParts.forEach(x => { const b = x.booking; %>
+      <div class="ad-user">
+        <span><a href="/bookings/<%= b._id %>"><b><%= b.code %></b></a> · <%= b.guestName %><small><%= b.snapshot && b.snapshot.title %> · refund <%= inr(x.amount) %> (<%= x.kind === 'dates' ? 'cheaper dates' : x.kind === 'cancel' ? 'booking cancelled, second payment' : 'paid for dates that were gone' %>) · <%= fmtDateTime(x.updatedAt) %></small></span>
+        <% if (can('payments.view')) { %><a class="sx-link-btn" href="/admin/payments?q=<%= encodeURIComponent(b.code) %>">Open in Payments</a><% } %>
+      </div>
+    <% }) %>
     <% failedRefunds.forEach(b => { const c = b.cancel || {}; %>
       <div class="ad-user">
         <span><a href="/bookings/<%= b._id %>"><b><%= b.code %></b></a> · <%= b.guestName %><small><%= b.snapshot && b.snapshot.title %> · refund <%= inr(c.refundAmount || 0) %> of <%= inr(b.total) %> · cancelled <%= fmtDateTime(c.at) %></small></span>

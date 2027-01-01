@@ -155,19 +155,32 @@ const templates = {
     },
     datesChanged(b, m, link) {
         const rows = [["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["New check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["New check-out", dateStr(b.checkOut)],
-            ["Old dates", dateStr(m.fromCheckIn) + " to " + dateStr(m.fromCheckOut)], ["Extra to pay", "Nothing"]];
+            ["Old dates", dateStr(m.fromCheckIn) + " to " + dateStr(m.fromCheckOut)],
+            ...(m.diff > 0 ? [["Paid now", rupee(m.diff)], ["New total", rupee(b.total)]] : m.diff < 0 ? [["Goes back to you", rupee(-m.diff)], ["New total", rupee(b.total)]] : [["Extra to pay", "Nothing"]])];
+        const note = (m.diff < 0 ? "You get a separate email about the refund. " : "") + "Your new e-ticket is attached. The old one shows the old dates.";
         return {
             subject: `Your dates are changed: ${b.code}`,
-            text: `Your booking has new dates.\n\n${rowsText(rows)}\n\nYour new e-ticket is attached. The old one shows the old dates.\n\nDetails: ${link}`,
-            html: layout("Your booking has new dates", rowsTable(rows) + p("Your new e-ticket is attached. The old one shows the old dates."), { url: link, label: "View booking" })
+            text: `Your booking has new dates.\n\n${rowsText(rows)}\n\n${note}\n\nDetails: ${link}`,
+            html: layout("Your booking has new dates", rowsTable(rows) + p(note), { url: link, label: "View booking" })
         };
     },
     datesChangedHost(b, m, link) {
         const old = `${dateStr(m.fromCheckIn)} to ${dateStr(m.fromCheckOut)}`, now = `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`;
+        const earn = m.diff ? `Your earnings from this booking are now ${rupee(b.subtotal)}.` : "Your earnings stay the same.";
         return {
             subject: `Dates changed: ${b.snapshot && b.snapshot.title} (${b.code})`,
-            text: `${b.guestName} moved booking ${b.code}.\nOld dates: ${old}\nNew dates: ${now}\nThe old nights are open again for other guests. Your earnings stay the same.\n${link}`,
-            html: layout("A guest changed their dates", p(`<strong>${esc(b.guestName)}</strong> moved booking ${esc(b.code)} at <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`Old dates: ${old}<br>New dates: <strong>${now}</strong>`) + p("The old nights are open again for other guests. Your earnings stay the same."), { url: link, label: "View booking" })
+            text: `${b.guestName} moved booking ${b.code}.\nOld dates: ${old}\nNew dates: ${now}\nThe old nights are open again for other guests. ${earn}\n${link}`,
+            html: layout("A guest changed their dates", p(`<strong>${esc(b.guestName)}</strong> moved booking ${esc(b.code)} at <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`Old dates: ${old}<br>New dates: <strong>${now}</strong>`) + p("The old nights are open again for other guests. " + earn), { url: link, label: "View booking" })
+        };
+    },
+    // The guest paid for other dates, but the booking could not be moved any more
+    datesNotChanged(user, b, amount, link) {
+        const rows = [["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["Your dates", dateStr(b.checkIn) + " to " + dateStr(b.checkOut)], ["Goes back to you", rupee(amount)]];
+        const say = "The dates you paid for could not be booked any more, so your booking was not changed and this payment goes back to you in full. You get a separate email about the refund.";
+        return {
+            subject: `Your dates were not changed: ${b.code}`,
+            text: `Hello ${user.username}, ${say}\n\n${rowsText(rows)}\n\n${link}`,
+            html: layout("Your dates were not changed", p(`Hello ${esc(user.username)}, ${say}`) + rowsTable(rows), { url: link, label: "View booking" })
         };
     },
     bookingCancelled(b, who, link) {

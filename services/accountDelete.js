@@ -8,6 +8,7 @@ const Listing = require("../Models/listing.js");
 const Booking = require("../Models/booking.js");
 const Payment = require("../Models/payment.js");
 const RefundApproval = require("../Models/refundApproval.js");
+const RefundPart = require("../Models/refundPart.js");
 const Review = require("../Models/reviews.js");
 const Message = require("../Models/message.js");
 const Question = require("../Models/question.js");
@@ -34,12 +35,13 @@ const REFUND_OPEN = ["requested", "pending", "initiated", "processing", "failed"
 async function blockers(user) {
     const uid = user._id, now = new Date(), today = pricing.todayIST();
     const mine = await Booking.find({ guest: uid }).select("_id").lean(), ids = mine.map(b => b._id);
-    const [trips, stays, holds, hostHolds, refunds, approvals, payments] = await Promise.all([
+    const [trips, stays, holds, hostHolds, refunds, parts, approvals, payments] = await Promise.all([
         Booking.countDocuments({ guest: uid, status: "confirmed", checkOut: { $gt: today } }),
         Booking.countDocuments({ host: uid, status: "confirmed", checkOut: { $gt: today } }),
         Booking.countDocuments({ guest: uid, status: "pending_payment", holdExpiresAt: { $gt: now } }),
         Booking.countDocuments({ host: uid, status: "pending_payment", holdExpiresAt: { $gt: now } }),
         Booking.countDocuments({ guest: uid, "cancel.refundStatus": { $in: REFUND_OPEN } }),
+        RefundPart.countDocuments({ user: uid, status: { $ne: "processed" } }),   // the other refunds (services/refundParts.js)
         RefundApproval.countDocuments({ booking: { $in: ids }, status: { $in: ["pending", "approved"] } }),
         // Online payments the bank may still answer: money can arrive a little after the page was closed
         Payment.countDocuments({ user: uid, $or: [
@@ -56,7 +58,7 @@ async function blockers(user) {
     if (stays) out.push({ text: `Guests have booked your place (${s(stays, "1 booking", "bookings")}). Host or cancel ${stays === 1 ? "it" : "them"} first.`, link: "/host", label: "Host dashboard" });
     if (holds) out.push({ text: "A booking is waiting for your payment. Cancel it, or wait 15 minutes until it ends.", link: "/trips", label: "My trips" });
     if (hostHolds) out.push({ text: "Someone is paying for your place right now. Try again in 15 minutes.", link: "/host", label: "Host dashboard" });
-    if (refunds || approvals) out.push({ text: "A refund to you is not finished yet. We need your account to send it.", link: "/refunds", label: "My refunds" });
+    if (refunds || parts || approvals) out.push({ text: "A refund to you is not finished yet. We need your account to send it.", link: "/refunds", label: "My refunds" });
     if (payments) out.push({ text: "We are still checking a recent online payment. Try again tomorrow, or contact support if it stays like this.", link: "/payments", label: "My payments" });
     return out;
 }

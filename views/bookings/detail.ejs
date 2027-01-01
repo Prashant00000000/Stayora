@@ -28,6 +28,8 @@
     <div class="bd-success is-night"><span class="bd-tick"><i class="fa-solid fa-check"></i></span><div><strong>Booking confirmed!</strong><p>Your e-ticket is ready below. We also emailed it to you.</p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
   <% } %>
 
+  <%- include('dates-waiting', { b, m: waiting }) %>
+
   <div class="bd-grid">
     <div class="bd-main">
 
@@ -53,7 +55,7 @@
             <% } else { %><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/change-dates"><i class="fa-regular fa-calendar"></i> Change dates</a><% } %>
           </div>
         <% } %>
-        <% if (b.dateChanges && b.dateChanges.length) { const m = b.dateChanges[b.dateChanges.length - 1]; %><p class="bd-note"><i class="fa-solid fa-clock-rotate-left"></i> Dates changed on <%= fmtDateTime(m.at) %>. Before: <%= fmtDate(m.fromCheckIn) %> to <%= fmtDate(m.fromCheckOut) %>.</p><% } %>
+        <% if (b.dateChanges && b.dateChanges.length) { const m = b.dateChanges[b.dateChanges.length - 1]; %><p class="bd-note"><i class="fa-solid fa-clock-rotate-left"></i> Dates changed on <%= fmtDateTime(m.at) %>. Before: <%= fmtDate(m.fromCheckIn) %> to <%= fmtDate(m.fromCheckOut) %>.<% if (isGuest && m.diff) { %> <%= m.diff > 0 ? 'You paid ' + inr(m.diff) + ' more.' : inr(-m.diff) + ' went back to you.' %><% } %></p><% } %>
         <% if (b.note) { %><p class="bd-note"><i class="fa-regular fa-message"></i> <%= b.note %></p><% } %>
       </section>
 
@@ -95,6 +97,14 @@
           <p class="ap-mute bd-pay"><i class="fa-regular fa-credit-card"></i>
             Paid via <b><%= pay.method === 'card' ? ((pay.brand || 'card').toUpperCase() + ' card ending ' + (pay.last4 || '----')) : String(pay.method || 'online').toUpperCase() %></b>
             · Ref <code><%= pay.providerPaymentId || '-' %></code><% if (pay.provider === 'sandbox') { %> <span class="chip warn">Test payment</span><% } %></p>
+        <% } %>
+        <% if (money.length && pay) { %>
+          <p class="cd-label">How you paid</p>
+          <div class="ck-lines bd-money">
+            <div><span>Paid for the booking <small><%= fmtDateTime(pay.capturedAt || pay.createdAt) %></small></span><span><%= inr(pay.amount) %></span></div>
+            <% money.forEach(m => { %><div><span><%= m.amount > 0 ? 'Paid for new dates' : 'Back to you for cheaper dates' %> <small><%= fmtDateTime(m.at) %></small><% if (m.info) { %> <a href="/refunds#r-<%= m.id %>"><span class="chip <%= m.info.tone %>"><%= m.info.label %></span></a><% } %></span><span><%= m.amount < 0 ? '\u2212' : '' %><%= inr(Math.abs(m.amount)) %></span></div><% }) %>
+            <div class="total"><span>Paid in total</span><span><%= inr(money.reduce((n, m) => n + m.amount, pay.amount)) %></span></div>
+          </div>
         <% } %>
         <% if (!isGuest) { %><p class="ap-mute">Your earnings from this booking: <b><%= inr(b.subtotal) %></b></p><% } %>
       </section>

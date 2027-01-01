@@ -21,7 +21,8 @@
     </section>
   <% } %>
 
-  <% items.forEach(({ p, b, main, canRetry, refund, receipt }) => { %>
+  <% const KIND = { dates: 'cheaper dates', cancel: 'booking cancelled', unused: 'the new dates were gone' };
+     items.forEach(({ p, b, main, extra, back, canRetry, refund, receipt }) => { %>
     <section class="ap-card rf-card pm-card" id="p-<%= p._id %>">
       <div class="rf-head">
         <div>
@@ -34,7 +35,10 @@
         </div>
       </div>
 
-      <% if (p.duplicateOf || (p.refundReason && !main)) { %>
+      <% if (extra) { %><p class="pm-note pm-plain"><i class="fa-regular fa-calendar"></i> The difference for your new dates.</p>
+      <% } else if (p.move && !p.duplicateOf && back.length) { %><p class="pm-note"><i class="fa-solid fa-rotate-left"></i> These dates could not be booked any more, so this payment goes back to you in full. Your booking kept its dates.</p>
+      <% } else if (p.move && !p.duplicateOf) { %><p class="pm-note"><i class="fa-regular fa-calendar"></i> For other dates. Your booking changes only when this is paid.</p>
+      <% } else if (p.duplicateOf || (p.refundReason && !main)) { %>
         <p class="pm-note"><i class="fa-solid fa-rotate-left"></i> This booking was already paid, so this extra payment <%= p.status === 'refunded' ? 'was refunded to you' : 'is being refunded' %>.</p>
       <% } %>
 
@@ -45,18 +49,19 @@
         <div><dt>Transaction ID</dt><dd class="pm-id"><%= p.providerPaymentId || '—' %></dd></div>
         <div><dt>Order ID</dt><dd class="pm-id"><%= p.providerOrderId || '—' %></dd></div>
         <% if (refund) { %><div><dt>Refund</dt><dd><span class="chip <%= refund.tone %>"><%= refund.label %></span></dd></div><% } %>
-        <% (p.refunds || []).filter(r => !main).forEach(r => { %><div><dt>Refund ID</dt><dd class="pm-id"><%= r.providerRefundId %></dd></div><% }) %>
+        <% back.forEach(({ part, info }) => { %><div><dt>Back to you (<%= KIND[part.kind] %>)</dt><dd><%= inr(part.amount) %> <span class="chip <%= info.tone %>"><%= info.label %></span></dd></div><% }) %>
+        <% (p.refunds || []).filter(r => !main && !back.some(x => x.part.refundId === r.providerRefundId)).forEach(r => { %><div><dt>Refund ID</dt><dd class="pm-id"><%= r.providerRefundId %></dd></div><% }) %>
       </dl>
 
-      <% if (p.status === 'failed' && p.failureReason) { %><p class="pm-fail"><i class="fa-solid fa-circle-exclamation"></i> <%= p.failureReason %> No booking was confirmed with this payment.</p><% } %>
+      <% if (p.status === 'failed' && p.failureReason) { %><p class="pm-fail"><i class="fa-solid fa-circle-exclamation"></i> <%= p.failureReason %> <%= p.move ? 'Your booking kept its dates.' : 'No booking was confirmed with this payment.' %></p><% } %>
       <% if (['pending', 'authorized'].includes(p.status)) { %><p class="pm-note"><i class="fa-regular fa-clock"></i> Your bank approved this payment and we are waiting for it to complete. Please don't pay again: the booking updates by itself.</p><% } %>
       <% if (p.test) { %><p class="ap-mute pm-small">Test mode: a simulated payment. No real money was charged.</p><% } %>
 
       <div class="rf-actions">
-        <% if (canRetry) { %><a class="sx-btn" href="/bookings/<%= b._id %>/checkout"><i class="fa-solid fa-rotate-right"></i> Retry payment</a><% } %>
+        <% if (canRetry) { %><a class="sx-btn" href="/bookings/<%= b._id %><%= p.move ? '/change-dates/pay' : '/checkout' %>"><i class="fa-solid fa-rotate-right"></i> Retry payment</a><% } %>
         <% if (receipt) { %><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/invoice.pdf"><i class="fa-solid fa-file-arrow-down"></i> Download receipt</a><% } %>
       </div>
-      <p class="rf-links"><a href="/bookings/<%= b._id %>">Open booking</a><% if (refund) { %> · <a href="/refunds#b-<%= b._id %>">Track refund</a><% } %></p>
+      <p class="rf-links"><a href="/bookings/<%= b._id %>">Open booking</a><% if (refund) { %> · <a href="/refunds#b-<%= b._id %>">Track refund</a><% } else if (back.length) { %> · <a href="/refunds#<%= back[0].part.kind === 'cancel' ? 'b-' + b._id : 'r-' + back[0].part._id %>">Track refund</a><% } %></p>
     </section>
   <% }) %>
 

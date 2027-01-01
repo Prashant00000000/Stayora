@@ -3,14 +3,18 @@
   const b = booking, snap = b.snapshot || {};
   const _err = (typeof error !== 'undefined' && error) ? error : '';
   const sandbox = mode === 'sandbox';
+  // move: pay the difference for other dates of a booking that is already paid (services/dateChange.js)
+  const mv = (typeof move !== 'undefined' && move) || null, due = mv ? mv.diff : b.total;
+  const stay = mv ? { ...b.toObject(), ...mv.price, checkIn: mv.to.checkIn, checkOut: mv.to.checkOut, nights: mv.to.nights } : b;
 %>
 <div class="ap">
-  <a class="ap-back" href="/listings/<%= b.listing %>"><i class="fa-solid fa-chevron-left"></i> Back to listing</a>
-  <div class="sx-pagehead" data-tone="mountain"><div><h1>Confirm and pay</h1><p>Your dates are held for a few minutes while you pay.</p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
+  <% if (mv) { %><a class="ap-back" href="/bookings/<%= b._id %>/change-dates"><i class="fa-solid fa-chevron-left"></i> <%= t('Choose other dates') %></a>
+  <% } else { %><a class="ap-back" href="/listings/<%= b.listing %>"><i class="fa-solid fa-chevron-left"></i> <%= t('Back to listing') %></a><% } %>
+  <div class="sx-pagehead" data-tone="mountain"><div><h1><%= mv ? t('Pay for your new dates') : t('Confirm and pay') %></h1><p><%= mv ? t('Your booking keeps its old dates until you have paid the difference.') : t('Your dates are held for a few minutes while you pay.') %></p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
 
-  <div class="ck-hold" id="ckHold" data-ms="<%= msLeft %>" data-back="/listings/<%= b.listing %>">
+  <div class="ck-hold" id="ckHold" data-ms="<%= msLeft %>" data-back="<%= mv ? `/bookings/${b._id}/change-dates` : `/listings/${b.listing}` %>">
     <i class="fa-regular fa-clock"></i>
-    <span>Dates held for <b id="ckTimer">--:--</b></span>
+    <span><%= t('Dates held for') %> <b id="ckTimer">--:--</b></span>
     <span class="ck-bar"><span id="ckBarFill"></span></span>
   </div>
 
@@ -22,7 +26,7 @@
       <% if (_err) { %><p class="ck-err" role="alert"><i class="fa-solid fa-circle-exclamation"></i> <%= _err %></p><% } %>
 
       <% if (sandbox) { %>
-      <form method="POST" action="/bookings/<%= b._id %>/pay/sandbox" id="ckForm" novalidate autocomplete="off">
+      <form method="POST" action="/bookings/<%= b._id %><%= mv ? '/change-dates' : '' %>/pay/sandbox" id="ckForm" novalidate autocomplete="off">
         <input type="hidden" name="method" id="ckMethod" value="card">
         <h3>Pay with</h3>
         <div class="ck-tabs" role="tablist">
@@ -61,7 +65,7 @@
           </div>
         </div>
 
-        <button type="submit" class="sx-btn ck-submit" id="ckPay"><i class="fa-solid fa-lock"></i> Pay <%= inr(b.total) %></button>
+        <button type="submit" class="sx-btn ck-submit" id="ckPay"><i class="fa-solid fa-lock"></i> <%= t('Pay {n}', { n: inr(due) }) %></button>
         <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> Your card details are never stored on our servers.</p>
       </form>
 
@@ -80,13 +84,14 @@
         </div>
         <button type="button" class="sx-btn ck-submit" id="ckRzp" data-key="<%= order.keyId %>" data-order="<%= order.id %>" data-amount="<%= order.amountPaise %>"
                 data-name="<%= (currentUser && (currentUser.name || currentUser.username)) || '' %>" data-email="<%= (currentUser && currentUser.email) || '' %>"
-                data-verify="/bookings/<%= b._id %>/pay/razorpay" data-code="<%= b.code %>"><i class="fa-solid fa-lock"></i> Pay <%= inr(b.total) %></button>
+                data-verify="/bookings/<%= b._id %>/pay/razorpay" data-code="<%= b.code %>"<% if (mv) { %> data-move="1"<% } %>><i class="fa-solid fa-lock"></i> <%= t('Pay {n}', { n: inr(due) }) %></button>
         <p class="ck-err" id="ckRzpErr" role="alert" hidden></p>
         <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> Payments are processed by Razorpay. Stayora never sees or stores your card number, CVV, OTP or UPI PIN. Your booking is confirmed only after we verify the payment with Razorpay.</p>
         <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
       <% } %>
 
-      <form method="POST" action="/bookings/<%= b._id %>/cancel" class="ck-cancel"><button type="submit" class="sx-link-btn">Cancel this booking and release the dates</button></form>
+      <% if (mv) { %><form method="POST" action="/bookings/<%= b._id %>/change-dates/keep" class="ck-cancel"><button type="submit" class="sx-link-btn"><%= t('Keep my old dates') %></button></form>
+      <% } else { %><form method="POST" action="/bookings/<%= b._id %>/cancel" class="ck-cancel"><button type="submit" class="sx-link-btn"><%= t('Cancel this booking and release the dates') %></button></form><% } %>
     </section>
 
     <!-- RIGHT: summary -->
@@ -96,12 +101,14 @@
         <div><strong><%= snap.title %></strong><span><%= [snap.location, snap.country].filter(Boolean).join(', ') %></span></div>
       </div>
       <dl class="ck-facts">
-        <div><dt>Check-in</dt><dd><%= fmtDay(b.checkIn) %> <small>from 2 PM</small></dd></div>
-        <div><dt>Checkout</dt><dd><%= fmtDay(b.checkOut) %> <small>before 11 AM</small></dd></div>
-        <div><dt>Guests</dt><dd><%= b.guests %></dd></div>
+        <div><dt><%= t('Check-in') %></dt><dd><%= fmtDay(stay.checkIn) %> <small><%= t('from 2 PM') %></small></dd></div>
+        <div><dt><%= t('Checkout') %></dt><dd><%= fmtDay(stay.checkOut) %> <small><%= t('before 11 AM') %></small></dd></div>
+        <% if (mv) { %><div><dt><%= t('Before') %></dt><dd><%= t('{a} to {b}', { a: fmtDay(b.checkIn), b: fmtDay(b.checkOut) }) %></dd></div><% } %>
+        <div><dt><%= t('Guests') %></dt><dd><%= b.guests %></dd></div>
       </dl>
-      <%- include('price-lines', { b, totalLabel: 'Total (INR)' }) %>
-      <p class="ck-policy"><i class="fa-solid fa-rotate-left"></i> <b>Cancellation:</b> <%= CANCELLATION_POLICY %></p>
+      <%- include('price-lines', { b: stay, totalLabel: mv ? t('New price') : t('Total (INR)') }) %>
+      <% if (mv) { %><div class="ck-lines ck-due"><div><span><%= t('You already paid') %></span><span>&minus;<%= inr(b.total) %></span></div><div class="total"><span><%= t('To pay now') %></span><span><%= inr(due) %></span></div></div><% } %>
+      <p class="ck-policy"><i class="fa-solid fa-rotate-left"></i> <b><%= t('Cancellation:') %></b> <%= t(CANCELLATION_POLICY) %></p>
     </aside>
   </div>
 </div>

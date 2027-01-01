@@ -1,5 +1,5 @@
-// Integration tests: host calendar and earnings chart, shared lists, browser notifications, date changes that cost more or
-// less, host payouts. Run: npm run test:int (MongoDB running; its own database, never real data)
+// Integration tests: host calendar and earnings chart, shared lists, browser notifications.
+// Run: npm run test:int (MongoDB running; its own database, never real data)
 process.env.NODE_ENV = "test";
 process.env.SESSION_STORE = "memory";
 process.env.ADMIN_MFA = "off";
