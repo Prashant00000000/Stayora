@@ -22,6 +22,8 @@
   map.setView([22.5, 79], Math.max(4, map.getMinZoom()));
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, noWrap: true, attribution: "&copy; OpenStreetMap" }).addTo(map);
   window.addEventListener("resize", function () { smallest(); map.invalidateSize(); });
+  // The line of a trip lies above the other stays (600), the stays of the trip above their line
+  map.createPane("route").style.zIndex = 620; map.getPane("route").style.pointerEvents = "none"; map.createPane("stops").style.zIndex = 640;
 
   // ---------- state ----------
   var items = [], byId = {}, ready = false, lowest = 0, highest = 0;
@@ -82,13 +84,13 @@
   function put(key, latlng, html, title, make, press) {
     var had = drawn[key];
     if (had) { if (had.html !== html) { had.m.setIcon(make(html)); had.html = html; } had.keep = true; return; }
-    var m = L.marker(latlng, { icon: make(html), title: title, alt: title, keyboard: !!press, interactive: !!press, riseOnHover: true, zIndexOffset: !press ? -9000 : key.indexOf("trip") === 0 ? 5000 : 0 });
+    var m = L.marker(latlng, { icon: make(html), title: title, alt: title, keyboard: !!press, interactive: !!press, riseOnHover: true, zIndexOffset: press ? 0 : -9000, pane: key.indexOf("trip") === 0 ? "stops" : "markerPane" });
     if (press) m.on("click", press);
     drawn[key] = { m: m.addTo(pins), html: html, keep: true };
   }
   var icon = function (html) { return L.divIcon({ className: "ix-pin", html: html, iconSize: null }); };
   // Close to the edge of the world the pin hangs inwards, or half of its price would be cut off
-  var edge = function (it) { return it.lng > 165 ? " at-e" : it.lng < -145 ? " at-w" : ""; };
+  var edge = function (it) { return it.lng > 165 ? " at-e" : ""; };
   function draw() {
     var on = [], off = [], z = map.getZoom();
     items.forEach(function (it) { (fits(it) ? on : off).push(it); });
@@ -132,8 +134,9 @@
 
   // ---------- what is on the map, in words and as cards ----------
   var page = Array.prototype.slice.call(document.querySelectorAll(".ix > .lc-grid, .ix > .ix-pager, .ix > .sx-empty")), strip = $("mpStrip"), told = null;
+  var many = function (n, one, more) { return t(n === 1 ? one : more, { n: n }); };
   function tell(on) {
-    var f = filtering(), text = f ? t("{n} of {all} stays match", { n: on.length, all: items.length }) : sky() ? t("{n} stays have their lights on", { n: items.filter(isNight).length }) : t("{n} stays", { n: items.length });
+    var f = filtering(), text = f ? t("{n} of {all} stays match", { n: on.length, all: items.length }) : sky() ? many(items.filter(isNight).length, "1 stay has its lights on", "{n} stays have their lights on") : many(items.length, "1 stay", "{n} stays");
     if ($("mpSay").textContent !== text) $("mpSay").textContent = text;
     $("mpReset").hidden = !f;
     page.forEach(function (x) { x.hidden = f; });                       // the list below knows nothing of these filters
@@ -166,6 +169,7 @@
     tabs.forEach(function (b) { var me = b.dataset.tool === name; b.setAttribute("aria-expanded", me ? "true" : "false"); $("mp-" + b.dataset.tool).hidden = !me; if (me && b.scrollIntoView && name !== "sky") b.scrollIntoView({ block: "nearest", inline: "center" }); });
     if (name === "sky" || name === "weather") look(name);
     if (name !== "area") pen(false);
+    el.classList.toggle("is-planning", name === "trip");                // the other stays step back while a trip is planned
     pointing(false);
   }
   function look(name) {
@@ -298,17 +302,21 @@
   // 6. a trip: several stays one after the other. It lives in the address (#trip=...), so the link can be sent to friends.
   var trip = { from: el.dataset.from, stops: [] }, asked = 0, waiting = null, last = null, route = L.layerGroup().addTo(map);
   var MAX = 6;
+  var later = function (iso, n) { return new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); };
   function readTrip() {
     var m = /[#&]trip=(\d{4}-\d\d-\d\d)_([0-9a-f*;%2A3B]+)/i.exec(location.hash); if (!m) return false;
-    var stops = decodeURIComponent(m[2]).split(";").map(function (s) { var p = s.split("*"); return { id: p[0], nights: clamp(Number(p[1]) || 1, 1, 30) }; }).filter(function (s) { return /^[0-9a-f]{24}$/.test(s.id); }).slice(0, MAX);
+    var seen = {}, stops = m[2].replace(/%2A/gi, "*").replace(/%3B/gi, ";").split(";").map(function (s) { var p = s.split("*"); return { id: p[0], nights: clamp(Math.round(Number(p[1])) || 1, 1, 30) }; })
+      .filter(function (s) { var ok = /^[0-9a-f]{24}$/.test(s.id) && !seen[s.id]; seen[s.id] = true; return ok; }).slice(0, MAX);
     if (!stops.length) return false;
-    trip.stops = stops; trip.from = m[1] >= el.dataset.today ? m[1] : el.dataset.from; return true;
+    var real = !isNaN(Date.parse(m[1] + "T00:00:00Z")) && later(m[1], 0) === m[1];
+    trip.stops = stops; trip.from = real && m[1] >= el.dataset.today ? m[1] : el.dataset.from; return true;
   }
   function saveTrip() {
     var h = trip.stops.length ? "#trip=" + trip.from + "_" + trip.stops.map(function (s) { return s.id + "*" + s.nights; }).join(";") : "";
     history.replaceState(null, "", location.pathname + location.search + h);
   }
-  function changed() { saveTrip(); mark(); draw(); drawTrip(); clearTimeout(waiting); waiting = setTimeout(price, 220); }
+  // asked++: an answer that is still on its way belongs to the trip as it was before, so it is dropped
+  function changed() { asked++; saveTrip(); mark(); draw(); drawTrip(); clearTimeout(waiting); waiting = setTimeout(price, 220); }
   function price() {
     var my = ++asked; if (!trip.stops.length) { last = null; return drawTrip(); }
     fetch("/api/trip?from=" + trip.from + "&stops=" + trip.stops.map(function (s) { return s.id + "*" + s.nights; }).join(",") + "&guests=" + el.dataset.guests, { credentials: "same-origin", headers: { Accept: "application/json" } })
@@ -323,33 +331,34 @@
   }
   function lookAtTrip() {
     var pts = last.stops.filter(function (s) { return typeof s.lat === "number"; }).map(function (s) { return [s.lat, s.lng]; });
-    if (pts.length > 1) map.flyToBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 9, duration: 0.8 });
+    if (pts.length > 1) map.flyToBounds(L.latLngBounds(pts), { paddingTopLeft: [60, 46], paddingBottomRight: [60, 94], maxZoom: 9, duration: 0.8 });   // more room below, for the line of words
   }
   var dayText = function (iso) { return new Date(iso + "T00:00:00Z").toLocaleDateString(LOC, { day: "numeric", month: "short", timeZone: "UTC" }); };
   function drawTrip(error) {
-    var list = $("mpStops"), info = {}, stops = trip.stops;
+    var list = $("mpStops"), info = {}, stops = trip.stops, day = trip.from, nights = 0, known = !!last && last.stops.length === stops.length, guests = Number(el.dataset.guests);
     if (last) last.stops.forEach(function (s) { info[s.id] = s; });
     $("mpTripEmpty").hidden = stops.length > 0; $("mpTripFoot").hidden = !stops.length; $("mpFrom").value = trip.from;
     list.innerHTML = stops.map(function (s, n) {
-      var i = info[s.id] || {}, it = byId[s.id] || {}, fresh = i.nights === s.nights, name = esc(i.t || it.t || "…");
-      var url = "/listings/" + s.id + (i.checkIn ? "?checkIn=" + i.checkIn + "&checkOut=" + i.checkOut + (Number(el.dataset.guests) > 1 ? "&guests=" + el.dataset.guests : "") : "");
-      return '<li data-n="' + n + '"><em>' + (n + 1) + '</em><div class="mp-stop"><a href="' + url + '">' + name + "</a><small>" + (i.checkIn ? dayText(i.checkIn) + " " + esc(t("to")) + " " + dayText(i.checkOut) : "") + '</small></div>' +
+      var i = info[s.id] || {}, it = byId[s.id] || {}, name = esc(i.t || it.t || "…"), from = day, to = day = later(from, s.nights);
+      var fresh = i.checkIn === from && i.nights === s.nights; nights += s.nights; if (!fresh) known = false;   // a price of other dates is never shown
+      var url = "/listings/" + s.id + "?checkIn=" + from + "&checkOut=" + to + (guests > 1 ? "&guests=" + guests : "");
+      return '<li data-n="' + n + '"><em>' + (n + 1) + '</em><div class="mp-stop"><a href="' + url + '">' + name + "</a><small>" + dayText(from) + " " + esc(t("to")) + " " + dayText(to) + '</small></div>' +
         '<div class="mp-nights"><button type="button" data-do="less" aria-label="' + esc(t("One night less")) + '"' + (s.nights <= 1 ? " disabled" : "") + '>−</button><span>' + esc(s.nights === 1 ? t("1 night") : t("{n} nights", { n: s.nights })) + '</span><button type="button" data-do="more" aria-label="' + esc(t("One night more")) + '"' + (s.nights >= 30 ? " disabled" : "") + '>+</button></div>' +
-        '<div class="mp-cost' + (i.problem ? " is-bad" : "") + '">' + (i.problem ? esc(t(i.problem)) : i.total ? inr(i.total) : "…") + "</div>" +
+        '<div class="mp-cost' + (fresh && i.problem ? " is-bad" : "") + '">' + (!fresh ? "…" : i.problem ? esc(t(i.problem)) : inr(i.total)) + "</div>" +
         '<div class="mp-move"><button type="button" data-do="up" aria-label="' + esc(t("Earlier")) + '"' + (n ? "" : " disabled") + ">" + ico("chevron-left") + '</button><button type="button" data-do="out" aria-label="' + esc(t("Remove")) + '">' + ico("x") + "</button></div></li>";
     }).join("");
     // the line on the map, with the length of every leg
-    route.clearLayers();
+    route.clearLayers(); el.classList.toggle("has-trip", stops.length > 1);
     var pts = stops.map(function (s) { var i = info[s.id] || byId[s.id]; return i && typeof i.lat === "number" ? i : null; }).filter(Boolean), far = 0;
     for (var n = 1; n < pts.length; n++) {
       var a = pts[n - 1], b = pts[n], d = M.km(a.lat, a.lng, b.lat, b.lng); far += d;
-      L.polyline(curve(a, b), { className: "mp-route", interactive: false }).addTo(route);
+      L.polyline(curve(a, b), { className: "mp-route", interactive: false, pane: "route" }).addTo(route);
       var mid = curve(a, b)[12];
-      L.marker(mid, { icon: L.divIcon({ className: "mp-leg", html: "<span>" + Math.round(d).toLocaleString("en-IN") + " km</span>", iconSize: null }), interactive: false, keyboard: false }).addTo(route);
+      L.marker(mid, { icon: L.divIcon({ className: "mp-leg", html: "<span>" + Math.round(d).toLocaleString("en-IN") + " km</span>", iconSize: null }), interactive: false, keyboard: false, pane: "route", zIndexOffset: 5000 }).addTo(route);
     }
     var bad = last && last.stops.some(function (s) { return s.problem; });
-    $("mpTotal").textContent = error || (last ? inr(last.total) : "…");
-    $("mpTotalText").textContent = error ? "" : last ? t(bad ? "{n} nights, only the stays that are free" : "{n} nights, with fee and GST", { n: last.nights }) + (far ? " · " + t("{n} km in a straight line", { n: Math.round(far).toLocaleString("en-IN") }) : "") : "";
+    $("mpTotal").textContent = error || (known ? inr(last.total) : "…");
+    $("mpTotalText").textContent = error ? "" : (!known ? many(nights, "1 night", "{n} nights") : bad ? many(nights, "1 night, only the stays that are free", "{n} nights, only the stays that are free") : many(nights, "1 night, with fee and GST", "{n} nights, with fee and GST")) + (far ? " · " + t("{n} km in a straight line", { n: Math.round(far).toLocaleString("en-IN") }) : "");
   }
   function curve(a, b) {
     var out = [], A = map.project([a.lat, a.lng], 4), B = map.project([b.lat, b.lng], 4), up = 0.16;
