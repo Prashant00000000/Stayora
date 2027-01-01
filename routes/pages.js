@@ -77,7 +77,7 @@ const PAGES = {
         { c: "Property", q: "The property is not as described.", a: "Take photos, then open the booking and press Get help with this booking. Choose Problem with the property. If you are staying there now, it is treated as urgent." },
         { c: "Property", q: "The property is unavailable after I booked it.", a: "Contact support straight away from the booking page and choose Problem with the property. Because your stay is soon or has started, our team handles it first and helps you get a refund or another place." },
         // ---- Hosts
-        { c: "Hosts", q: "How can I contact my host?", a: "Open My trips, choose the booking and use the messages box on the booking page. Messages are open from booking until a little after your stay." },
+        { c: "Hosts", q: "How can I contact my host?", a: "Before booking: open the stay and press Ask the host. After booking: open My trips, choose the booking and use the messages box on the booking page. It stays open until a little after your stay." },
         { c: "Hosts", q: "My host is not replying or behaving badly.", a: "Open the booking and press Get help with this booking, then choose Problem with the host. For anything unsafe, choose Safety concern; it goes to the top of our queue." },
         // ---- Check-in
         { c: "Check-in", q: "How do I check in?", a: "Show your booking code or the QR code from your e-ticket to the host. The host scans or types it in to check you in." },
@@ -255,6 +255,7 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
+        { date: "January 2027", tag: "Messages", h: "Ask the host", p: "Not sure yet? Ask the host a question before you book, with your dates if you like. The answer comes to your messages and by email." },
         { date: "December 2026", tag: "Map", h: "A map that is alive", p: "See where it is night right now, what the weather is like in any month and how far a stay is from home. Slide a budget, draw an area, or join several stays into one trip and send the link to friends." },
         { date: "December 2026", tag: "Search", h: "Search with your dates", p: "Pick your dates and see only the stays that are free, with the full price for your trip. You can also ask for a pool, WiFi and more, and type words in any order, like goa beach." },
         { date: "December 2026", tag: "Reviews", h: "Photos in reviews", p: `After a stay you can add up to ${MAX_REVIEW_PHOTOS} of your own photos to your review, also to one you posted earlier. Click a photo to see it large.` },

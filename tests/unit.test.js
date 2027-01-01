@@ -671,3 +671,16 @@ describe("map tools: sun, distance, weather, drawing, trip", () => {
     for (const bad of [undefined, "", { $gt: "" }, id, id + "*0", id + "*1.5", id + "*999", id + "*2*3", "x*2", Array(MAX_STOPS + 1).fill(id + "*1").join()]) assert.equal(parseStops(bad), null, String(bad));
   });
 });
+
+describe("ask the host: no contact details before booking", () => {
+  const Q = require("../routes/questions.js");
+  it("finds phone numbers, emails and links", () => {
+    for (const s of ["call 9876543210", "+91 98765 43210", "098765-43210", "me@mail.com", "see https://x.y", "www.pay.in", "wa.me/91", "my-site.com please", "+44 20 7946 0958"]) assert.ok(Q.hasContact(s), s);
+  });
+  it("leaves normal questions alone", () => {
+    for (const s of ["Is it free.In July we are 4", "We pay 1,00,000 or 25000?", "From 2027-02-14 to 2027-02-18", "12-02-2027 14-02-2027", "Pin code 403702, room 12", "Is 10:30 ok? 5 adults, 2 kids...", "क्या पार्किंग है?"]) assert.ok(!Q.hasContact(s), s);
+  });
+  it("dates are both or none", () => {
+    assert.equal(Q.datesFrom({}), null); assert.ok(Q.datesFrom({ checkIn: "2027-01-01" }).error); assert.ok(Q.datesFrom({ checkIn: "x", checkOut: "y" }).error); assert.equal(Q.datesFrom({ checkIn: { $gt: "" } }), null);
+  });
+});

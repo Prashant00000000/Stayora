@@ -133,7 +133,7 @@ function answer(intent, { user, bookings = [], now = new Date() } = {}) {
         case "host": {
             if (!user) return need("Log in to message your host.");
             const b = mine.find(x => x.status === "confirmed") || mine[0];
-            if (!b) { lines.push("You can message a host after you book their place."); break; }
+            if (!b) { lines.push("Open a stay and press Ask the host. You can write to the host before you book."); actions.push(link("Find a stay", "/listings")); break; }
             lines.push(`You can message the host of ${title(b)} directly from the booking page. They usually reply within 24 hours.`);
             actions.push(link("Message host", `/bookings/${b._id}#chat`));
             break;

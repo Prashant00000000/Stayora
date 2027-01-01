@@ -1,0 +1,25 @@
+<% layout('layouts/boilerplate') %>
+<% const _dates = q.checkIn ? fmtDate(q.checkIn) + ' – ' + fmtDate(q.checkOut) : ''; const _book = l ? '/listings/' + l._id + (q.checkIn && stay ? '?checkIn=' + q.checkIn + '&checkOut=' + q.checkOut + '&guests=' + (q.guests || 1) : '') : ''; %>
+<div class="ap ap-narrow qa">
+  <a class="qa-back" href="/inbox"><i class="fa-solid fa-arrow-left"></i> <%= t('All messages') %></a>
+  <section class="ap-card qa-stay">
+    <% if (q.image) { %><img src="<%= q.image %>" alt="" data-img-fallback="invisible"><% } %>
+    <div><b><% if (l) { %><a href="<%= _book %>"><%= q.title %></a><% } else { %><%= q.title %><% } %></b>
+      <small><% if (_dates) { %><%= _dates %> · <% } %><%= q.guests === 1 || !q.guests ? t('1 guest') : t('{n} guests', { n: q.guests }) %></small>
+      <% if (stay) { %><small class="qa-<%= stay.free ? 'free' : 'full' %>"><%= stay.free ? t('Free on these dates: {price} with fee and GST', { price: inr(stay.total) }) : t('Not free on these dates') %></small><% } %></div>
+    <% if (isGuest && l) { %><a class="sx-btn" href="<%= _book %>#booking"><%= stay && stay.free ? t('Book these dates') : t('See dates') %></a><% } %>
+  </section>
+  <section class="ap-card bd-chat" id="chat" data-url="/questions/<%= q._id %>/messages">
+    <div class="qa-host"><span class="qa-av" aria-hidden="true"><%= otherName.charAt(0).toUpperCase() %><%- avatarImg(other, 52) %></span><div><h1><%= otherName %></h1><p class="ap-mute"><%= isHost ? t('Guest, asks before booking') : t('Host of this stay') %></p></div>
+      <% if (isHost) { %><form method="POST" action="/questions/<%= q._id %>/close"><% if (q.closedAt) { %><input type="hidden" name="open" value="1"><button class="sx-btn sx-btn-ghost" type="submit"><%= t('Open again') %></button><% } else { %><button class="sx-btn sx-btn-ghost" type="submit" data-confirm="<%= t("Close this conversation? This guest can't write to you about this stay any more.") %>"><%= t('Close') %></button><% } %></form><% } %></div>
+    <div class="bd-thread" id="chatThread" aria-live="polite"><p class="ap-mute bd-chat-empty" id="chatEmpty"><%= t('Loading…') %></p></div>
+    <% if (open) { %>
+      <form class="bd-chat-form" id="chatForm" method="POST" action="/questions/<%= q._id %>/messages">
+        <textarea name="body" id="chatBody" rows="2" maxlength="1000" required placeholder="<%= t('Write a message…') %>" aria-label="<%= t('Message') %>"></textarea>
+        <button class="sx-btn" type="submit" id="chatSend"><i class="fa-solid fa-paper-plane"></i><span class="sr-only"><%= t('Send') %></span></button>
+      </form>
+      <p class="ap-mute bd-chat-hint"><%= t('Phone numbers, emails and links can be shared after booking. Always pay on Stayora.') %></p>
+    <% } else if (isGuest || isHost) { %><p class="ap-mute"><%= t(why) %></p><% } %>
+  </section>
+</div>
+<script src="<%= asset('/js/chat.js') %>" defer></script>

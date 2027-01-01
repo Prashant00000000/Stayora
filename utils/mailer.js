@@ -230,6 +230,16 @@ const templates = {
                 `<blockquote style="margin:0 0 14px;padding:12px 16px;background:#f7f7f7;border-radius:10px;color:#333;white-space:pre-wrap">${esc(short)}</blockquote>`, { url: link, label: "Reply" })
         };
     },
+    // A question before booking, or the host's answer to it
+    question(q, fromName, body, link, toHost) {
+        const short = String(body || "").slice(0, 300), head = toHost ? `${fromName} has a question about your place` : `${fromName} answered your question`;
+        return {
+            subject: `${head}: ${q.title}`,
+            text: `${fromName} wrote about ${q.title}:\n\n${short}\n\nReply: ${link}`,
+            html: layout(head, p(`About <strong>${esc(q.title)}</strong>${q.checkIn ? ` · ${esc(q.checkIn)} to ${esc(q.checkOut)}` : ""}`) +
+                `<blockquote style="margin:0 0 14px;padding:12px 16px;background:#f7f7f7;border-radius:10px;color:#333;white-space:pre-wrap">${esc(short)}</blockquote>`, { url: link, label: "Reply" })
+        };
+    },
     // Wishlist ki listing sasti hui
     priceDrop(listing, oldPrice, link) {
         return {

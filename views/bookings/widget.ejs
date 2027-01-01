@@ -71,6 +71,9 @@
   </form>
   <% } %>
 </div>
+<% if (_bookable && !(listing.owner && listing.owner.disabled) && !['pending', 'rejected'].includes(listing.approval)) { %>
+<a class="bw-ask" id="bwAsk" href="/listings/<%= listing._id %>/ask" rel="nofollow"><i class="fa-regular fa-comments"></i> <span><b><%= t('Not sure yet?') %></b> <%= t('Ask the host') %></span></a>
+<% } %>
 <% if (_bookable) { %>
 <div class="bw-reach" id="bwReach" hidden>
   <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small><%= t('/ night') %></small></p>

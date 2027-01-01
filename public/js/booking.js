@@ -138,6 +138,10 @@
     .then(init)
     .catch(function () { say("Couldn't load the calendar. Please refresh the page.", false); });
 
+  // "Ask the host" takes the chosen dates along
+  var ask = $("bwAsk");
+  if (ask) ask.addEventListener("click", function () { ask.href = "/listings/" + encodeURIComponent(LID) + "/ask?guests=" + guests.value + (inEl.value && outEl.value ? "&checkIn=" + inEl.value + "&checkOut=" + outEl.value : ""); });
+
   guests.addEventListener("change", function () { if (inEl.value && outEl.value) quote(); });
   function applyCoupon() {
     coupon.value = (coupon.value || "").toUpperCase().replace(/\s+/g, "");
