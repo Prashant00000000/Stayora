@@ -1,0 +1,11 @@
+<%# "Notifications on this device": public/js/push.js finds out if they are on and does the work. Hidden until it knows. -%>
+<div class="pn" data-push hidden
+  data-on="<%= t('Notifications are on for this device.') %>" data-off="<%= t('Get bookings, messages and refunds on this device, also when Stayora is closed.') %>"
+  data-blocked="<%= t('You blocked notifications for this site. Click the icon next to the web address, allow notifications, and reload the page.') %>"
+  data-none="<%= t("This browser can't show notifications. On an iPhone, first add Stayora to your Home Screen and open it from there.") %>"
+  data-wait="<%= t('One moment…') %>" data-sent="<%= t('Sent. It should appear in a few seconds.') %>" data-failed="<%= t("That didn't work. Please try again.") %>">
+  <span class="pn-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
+  <p class="pn-text" role="status" aria-live="polite" data-push-text></p>
+  <div class="pn-act"><button class="sx-btn" type="button" data-push-on hidden><%= t('Turn on') %></button><button class="sx-btn sx-btn-ghost" type="button" data-push-test hidden><%= t('Send a test') %></button><button class="sl-plain" type="button" data-push-off hidden><%= t('Turn off') %></button></div>
+</div>
+<script src="<%= asset('/js/push.js') %>" defer></script>

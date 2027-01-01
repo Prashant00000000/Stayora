@@ -220,3 +220,102 @@ describe("shared lists", () => {
     await guest.post(`/lists/${id}/delete`); assert.equal(await list(), null);
   });
 });
+
+describe("notifications on the phone or computer (web push)", () => {
+  const crypto = require("node:crypto"), push = require("../services/push.js"), PushDevice = require("../Models/pushDevice.js"), LoginSession = require("../Models/loginSession.js"), { notify } = require("../services/notify.js");
+  const post = push.net.post, sent = [];
+  let answer = 201, a, b, aU, n0 = 0;
+  /** A pretend browser: its own key pair, so the test can open what it is sent. */
+  const browser = (host = "fcm.googleapis.com") => {
+    const e = crypto.createECDH("prime256v1"); e.generateKeys(); const auth = crypto.randomBytes(16);
+    return { e, auth, sub: { endpoint: `https://${host}/send/${crypto.randomBytes(12).toString("hex")}`, keys: { p256dh: e.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } } };
+  };
+  const open = (br, buf) => {
+    const salt = buf.subarray(0, 16), idlen = buf[20], theirs = buf.subarray(21, 21 + idlen), ct = buf.subarray(21 + idlen), h = (k, s, i, l) => Buffer.from(crypto.hkdfSync("sha256", k, s, i, l));
+    const ikm = h(br.e.computeSecret(theirs), br.auth, Buffer.concat([Buffer.from("WebPush: info\0"), br.e.getPublicKey(), theirs]), 32);
+    const d = crypto.createDecipheriv("aes-128-gcm", h(ikm, salt, "Content-Encoding: aes128gcm\0", 16), h(ikm, salt, "Content-Encoding: nonce\0", 12)); d.setAuthTag(ct.subarray(-16));
+    return JSON.parse(Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]).subarray(0, -1).toString("utf8"));
+  };
+  const J = (c, path, body) => c.post(path, JSON.stringify(body), { accept: "application/json", "x-requested-with": "fetch" });
+  before(async () => {
+    push.net.post = async (url, init) => { sent.push({ url, init }); return { status: answer }; };
+    await PushDevice.init(); a = client(); b = client(); aU = await signup(a, "pusher");
+  });
+  after(() => { push.net.post = post; });
+
+  it("encrypts exactly like the example in the standard (RFC 8291, appendix A)", () => {
+    const B = (s) => Buffer.from(s, "base64url");
+    const out = push.seal("When I grow up, I want to be a watermelon", { p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", auth: "BTBZMqHH6r4Tts7J_aSIgg" },
+      { salt: B("DGv6ra1nlYgDCS1FRnbzlw"), key: B("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw") });
+    assert.equal(out.toString("base64url"), "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");
+  });
+
+  it("takes only real push services and real keys", async () => {
+    const ok = browser();
+    for (const host of ["updates.push.services.mozilla.com", "wns2-pn1p.notify.windows.com", "web.push.apple.com"]) assert.ok(push.readSubscription(browser(host).sub), host);
+    const bad = ["http://fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "https://a:b@fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.com/x", "https://evil.com/fcm.googleapis.com", "https://127.0.0.1/x", "https://169.254.169.254/latest", "file:///etc/passwd", "x", ""];
+    for (const endpoint of bad) assert.equal((await J(a, "/push/subscribe", { ...ok.sub, endpoint })).status, 400, endpoint);
+    for (const keys of [{}, { p256dh: "AAAA", auth: ok.sub.keys.auth }, { ...ok.sub.keys, auth: "AA" }, { ...ok.sub.keys, p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64url") }]) assert.equal((await J(a, "/push/subscribe", { ...ok.sub, keys })).status, 400);
+    assert.equal((await J(anon, "/push/subscribe", ok.sub)).status, 401); assert.equal(await PushDevice.countDocuments(), 0);
+  });
+
+  const mineB = browser();
+  it("a new bell reaches the browser: encrypted, signed with our key, once", async () => {
+    assert.equal((await J(a, "/push/subscribe", mineB.sub)).status, 200);
+    assert.equal((await (await J(a, "/push/state", { endpoint: mineB.sub.endpoint })).json()).on, true);
+    const row = await PushDevice.findOne().lean(); assert.ok(!JSON.stringify(row).includes(mineB.sub.endpoint) && !JSON.stringify(row).includes(mineB.sub.keys.auth), "stored encrypted");
+    const ev = { kind: "booking", title: "Booking confirmed", body: "STY-AAAAAA · हिल", link: "/bookings/1" };
+    await Promise.all([notify(aU._id, "push:1", ev), notify(aU._id, "push:1", ev)]); assert.equal(sent.length, 1, "the same event is sent once");
+    const { url, init } = sent[0]; assert.equal(url, mineB.sub.endpoint);
+    const d = open(mineB, Buffer.from(init.body)); assert.equal(d.title, ev.title); assert.equal(d.body, ev.body); assert.equal(d.link, ev.link);
+    const bell = await Notification.findOne({ user: aU._id, key: "push:1" }).lean(); assert.equal(d.id, String(bell._id));
+    assert.ok(!Buffer.from(init.body).includes(Buffer.from("Booking confirmed")));
+    const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(init.headers.Authorization), [h, p, s] = jwt.split("."), raw = Buffer.from(k, "base64url"), key = (await (await a.get("/push/key", { accept: "application/json" })).json()).key;
+    assert.equal(k, key); const pub = crypto.createPublicKey({ key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33).toString("base64url") }, format: "jwk" });
+    assert.ok(crypto.verify("sha256", Buffer.from(h + "." + p), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url")));
+    const claims = JSON.parse(Buffer.from(p, "base64url").toString()); assert.equal(claims.aud, "https://fcm.googleapis.com"); assert.ok(claims.exp * 1000 > Date.now() && claims.exp * 1000 < Date.now() + 24 * 3600e3); assert.ok(!claims.sub.includes("pusher"));
+    assert.ok(!JSON.stringify(await require("../Models/setting.js").findOne({ key: "push-keys" }).lean()).includes('"d":'), "the private key is stored encrypted");
+    sent.length = 0;
+  });
+
+  it("stops when the login ends, and goes on after a new login in that browser", async () => {
+    const ping = async () => { sent.length = 0; await notify(aU._id, "push:s" + (++n0), { title: "Hi" }); return sent.length; };
+    assert.equal(await ping(), 1);
+    await a.post("/logout"); assert.equal(await ping(), 0, "nothing after logging out");
+    assert.equal(loc(await a.post("/login", { username: "pusher", password: "Blue-Train-7pm!" })), "/listings"); assert.equal(await ping(), 1, "same browser, logged in again");
+    const other = client(); await other.post("/login", { username: "pusher", password: "Blue-Train-7pm!" }); await other.post("/account/sessions/end-others"); assert.equal(await ping(), 0, "logged out from another device");
+    await a.get("/login"); await a.post("/login", { username: "pusher", password: "Blue-Train-7pm!" }); assert.equal(await ping(), 1, "logged in again there");
+    await User.updateOne({ _id: aU._id }, { disabled: true }); assert.equal(await ping(), 0, "a paused account gets nothing"); await User.updateOne({ _id: aU._id }, { disabled: false });
+  });
+
+  it("the next person in the same browser doesn't get the other one's notifications", async () => {
+    const bU = await signup(b, "pushb"); assert.equal((await (await J(b, "/push/state", { endpoint: mineB.sub.endpoint })).json()).on, false);
+    await J(b, "/push/unsubscribe", { endpoint: mineB.sub.endpoint }); assert.equal(await PushDevice.countDocuments({ user: aU._id }), 1, "can't turn off somebody else's");
+    await J(b, "/push/subscribe", mineB.sub); sent.length = 0;
+    await notify(aU._id, "push:x", { title: "For A" }); assert.equal(sent.length, 0); await notify(bU._id, "push:x", { title: "For B" }); assert.equal(open(mineB, Buffer.from(sent[0].init.body)).title, "For B");
+    await J(b, "/push/unsubscribe", { endpoint: mineB.sub.endpoint }); assert.equal(await PushDevice.countDocuments(), 0);
+  });
+
+  it("forgets a browser that took its permission back, keeps one that only failed", async () => {
+    await J(a, "/push/subscribe", browser().sub);
+    answer = 500; await notify(aU._id, "push:f1", { title: "x" }); assert.equal((await PushDevice.findOne()).fails, 1);
+    push.net.post = async () => { throw new Error("offline"); }; assert.equal(await notify(aU._id, "push:f2", { title: "x" }), true, "the bell is there anyway"); assert.equal((await PushDevice.findOne()).fails, 2);
+    push.net.post = async (url, init) => { sent.push({ url, init }); return { status: answer }; };
+    answer = 410; await notify(aU._id, "push:f3", { title: "x" }); assert.equal(await PushDevice.countDocuments(), 0); answer = 201;
+  });
+
+  it("chat messages come too, the test button works, and a user has at most 10 browsers", async () => {
+    const br = browser(); await J(host, "/push/subscribe", br.sub); sent.length = 0;
+    const bk = await paidBooking(stay, guestU, 120, 2);
+    await guest.post(`/bookings/${bk._id}/messages`, { body: "Is the heater working?" });
+    const d = open(br, Buffer.from(sent[0].init.body)); assert.equal(d.title, "Message from tguest"); assert.equal(d.body, "Is the heater working?"); assert.equal(d.link, `/bookings/${bk._id}#chat`);
+    sent.length = 0; const r = await guest.post(`/listings/${c0()}/ask`, { body: "Is there a lift?", guests: "1" }); const q = loc(r);
+    assert.equal(sent.length, 1, "a first question: one, not two"); await guest.post(`${q}/messages`, { body: "And parking?" }); assert.equal(sent.length, 2); assert.equal(open(br, Buffer.from(sent[1].init.body)).body, "And parking?");
+    sent.length = 0; assert.equal((await J(host, "/push/test", { endpoint: br.sub.endpoint })).status, 200); assert.equal(sent.length, 1); assert.equal((await J(guest, "/push/test", { endpoint: br.sub.endpoint })).status, 502);
+    for (let i = 0; i < 11; i++) await J(a, "/push/subscribe", browser().sub); assert.equal(await PushDevice.countDocuments({ user: aU._id }), push.MAX_DEVICES);
+    assert.equal((await require("../services/accountDelete.js").remove(await User.findById(aU._id))).ok, true); assert.equal(await PushDevice.countDocuments({ user: aU._id }), 0);
+    for (const p of ["/notifications", "/profile"]) assert.match(await text(host.get(p)), /data-push /);
+  });
+  const c0 = () => otherStay; let otherStay;
+  before(async () => { otherStay = (await makeStay(hostU._id, { title: "Lift House" }))._id; });
+});

@@ -11,6 +11,7 @@ const RefundApproval = require("../Models/refundApproval.js");
 const Review = require("../Models/reviews.js");
 const Message = require("../Models/message.js");
 const Question = require("../Models/question.js");
+const PushDevice = require("../Models/pushDevice.js");
 const SharedList = require("../Models/sharedList.js");
 const Notification = require("../Models/notification.js");
 const SavedSearch = require("../Models/savedSearch.js");
@@ -103,6 +104,7 @@ async function remove(user) {
             SupportTicket.deleteMany({ user: uid }),
             Notification.deleteMany({ user: uid }),
             SavedSearch.deleteMany({ user: uid }),
+            PushDevice.deleteMany({ user: uid }),
             Passkey.deleteMany({ user: uid }),
             u.emailVerified ? ContactMessage.deleteMany({ email: u.email }) : null
         ]);

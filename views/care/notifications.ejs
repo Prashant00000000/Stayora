@@ -1,14 +1,15 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap ap-narrow">
   <div class="sx-pagehead nt-head" data-tone="city">
-    <div><h1>Notifications</h1><p>Updates about your bookings, refunds and support requests.</p></div>
+    <div><h1><%= t('Notifications') %></h1><p><%= t('Updates about your bookings, refunds and support requests.') %></p></div>
     <% if (list.some(n => !n.readAt)) { %>
-      <form method="POST" action="/notifications/read-all"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-check-double"></i> Mark all as read</button></form>
+      <form method="POST" action="/notifications/read-all"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-check-double"></i> <%= t('Mark all as read') %></button></form>
     <% } %>
   <%- include('../includes/house', { key: 'city' }) %>
   </div>
+  <%- include('../includes/push-card') %>
   <% if (!list.length) { %>
-    <section class="ap-card rf-empty"><i class="fa-regular fa-bell" aria-hidden="true"></i><h3>You're all caught up</h3><p class="ap-mute">When something changes with a booking, refund or support request, you'll see it here.</p></section>
+    <section class="ap-card rf-empty"><i class="fa-regular fa-bell" aria-hidden="true"></i><h3><%= t("You're all caught up") %></h3><p class="ap-mute"><%= t("When something changes with a booking, refund or support request, you'll see it here.") %></p></section>
   <% } else { %>
     <section class="ap-card nt-list">
       <% const ICON = { booking: 'fa-suitcase-rolling', refund: 'fa-receipt', support: 'fa-life-ring', listing: 'fa-house', payment: 'fa-credit-card', account: 'fa-user' }; %>

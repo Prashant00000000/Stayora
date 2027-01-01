@@ -11,7 +11,7 @@ const bookingService = require("../services/bookingService.js");
 const { notify } = require("../services/notify.js");
 const { coverOf, sized } = require("../utils/photos.js");
 const { sendMail, templates } = require("../utils/mailer.js");
-const { readBody, shape, baseUrl, EMAIL_GAP_MS } = require("./messages.js");
+const { readBody, shape, pushMessage, baseUrl, EMAIL_GAP_MS } = require("./messages.js");
 
 const NEW_PER_DAY = 10;      // new conversations one guest can start in 24 hours
 const IN_A_ROW = 3;          // messages without an answer
@@ -64,8 +64,9 @@ module.exports = function ({ Listing, Booking, User, wrapAsync, Expresserror, is
         const recent = await Message.exists({ question: q._id, from: req.user._id, createdAt: { $gt: new Date(Date.now() - EMAIL_GAP_MS) } });
         const m = await Message.create({ question: q._id, from: req.user._id, to, body });
         const from = nameOf(req.user), path = `/questions/${q._id}`;
-        await notify(to, `question:${q._id}:${isGuest ? "asked" : "answered"}`, { kind: "listing", title: isGuest ? `${from} has a question` : "The host answered you", body: q.title, link: path })
+        const bell = await notify(to, `question:${q._id}:${isGuest ? "asked" : "answered"}`, { kind: "listing", title: isGuest ? `${from} has a question` : "The host answered you", body: q.title, link: path })
             .catch(e => console.error("[question bell]", e.message));
+        if (!bell) await pushMessage(to, from, body, path + "#chat");      // the first one of each side already went out with the bell
         if (!recent) {
             await User.findById(to).select("email").lean()
                 .then(u => u && u.email && sendMail({ to: u.email, ...templates.question(q, from, body, baseUrl(req) + path, isGuest) }))

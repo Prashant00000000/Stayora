@@ -230,7 +230,8 @@
 
       <!-- Email alerts -->
       <section class="ap-card" id="alerts">
-        <h3>Email alerts</h3>
+        <h3>Alerts</h3>
+        <%- include('../includes/push-card') %>
         <form method="POST" action="/account/alerts" class="pf-toggle">
           <input type="hidden" name="priceAlerts" value="<%= u.priceAlerts === false ? '1' : '0' %>">
           <p><b>Price drops on your wishlist:</b> <%= u.priceAlerts === false ? 'off' : 'on' %>. We email you when a place you saved gets cheaper.</p>

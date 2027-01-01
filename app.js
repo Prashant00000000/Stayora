@@ -1368,6 +1368,7 @@ app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, 
 
 // Wishlist
 app.use(require("./routes/trip.js")({ Listing, wrapAsync, makeLimiter, VISIBLE }));
+app.use(require("./routes/push.js")({ isLoggedIn, wrapAsync, makeLimiter }));
 app.use(require("./routes/sharedLists.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, fetchCards }));
 app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
 

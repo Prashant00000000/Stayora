@@ -57,6 +57,9 @@ function deviceId(req, res) {
     return id;
 }
 
+/** This browser, as a hash (the cookie itself is never stored). */
+const browserHash = (req, res) => sha("device:" + deviceId(req, res));
+
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
 // ---------- security log ----------
@@ -119,7 +122,8 @@ async function startSession(req, res, user, method, { mfa = false } = {}) {
     // feature arrived) is the starting point, not "new".
     let newDevice = false;
     try {
-        const h = sha("device:" + deviceId(req, res));
+        const h = browserHash(req, res);
+        await require("./push.js").relink(user._id, h, ls._id);       // notifications that were on in this browser go on
         const u = await User.findById(user._id).select("+knownDevices").lean();
         const known = (u && u.knownDevices) || [];
         if (!known.includes(h)) {
@@ -210,5 +214,5 @@ const recentEvents = (userId, limit = 15) => SecurityEvent.find({ user: userId }
 
 module.exports = {
     log, notify, startSession, saveSession, checkSession, endCurrent, revoke, revokeOthers, listSessions,
-    recentAuth, requireRecentAuth, recentEvents, maskIp, deviceOf, deviceId, limitsFor, LIMITS, REAUTH_MS, DEVICE_COOKIE, METHOD_LABEL
+    recentAuth, requireRecentAuth, recentEvents, maskIp, deviceOf, deviceId, browserHash, limitsFor, LIMITS, REAUTH_MS, DEVICE_COOKIE, METHOD_LABEL
 };
