@@ -1355,6 +1355,8 @@ app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, w
 
 // Guest <-> host messages + inbox
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
+// "Ask the host": questions before a booking
+app.use(require("./routes/questions.js")({ Listing, Booking, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter, VISIBLE }));
 
 // Help & support tickets (user <-> Stayora), admin bulk reply, announcements
 const supportRouter = require("./routes/support.js")({ User, Listing, Booking, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter, safePath });

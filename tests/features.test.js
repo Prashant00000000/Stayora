@@ -2472,3 +2472,98 @@ describe("map tools: weather on the pins and the trip", () => {
     assert.match(await (await c.get("/listings?view=map")).text(), /मौसम/);
   });
 });
+
+describe("ask the host before booking", () => {
+  const Question = require("../Models/question.js"), Notification = require("../Models/notification.js");
+  let stay, qid, asker = client(), askerU;
+  const ask = (c, body, more = {}) => c.post(`/listings/${stay}/ask`, { body, guests: "2", ...more });
+  const write = (c, body) => c.post(`/questions/${qid}/messages`, { body }, FETCH);
+  before(async () => {
+    askerU = await signup(asker, "qasker");
+    stay = String((await Listing.create({ title: "Question Hill House", description: "Made for the question test", price: 2000, location: "Coorg", country: "India", guests: 3, owner: hostU._id }))._id);
+  });
+
+  it("the stay page has the button, but not for its own host; the badge is earned", async () => {
+    const link = `/listings/${stay}/ask`, page = await (await anon.get(`/listings/${stay}`)).text();
+    assert.ok(page.includes(link)); assert.ok(!/Stayora pick|Guest favourite/.test(page));
+    assert.ok(!(await (await host.get(`/listings/${stay}`)).text()).includes(link));
+    const l = await Listing.findById(stay), rs = await Review.create([5, 5, 4].map((rating, i) => ({ rating, comment: "Lovely place " + i, name: "G" + i })));
+    l.reviews = rs.map(r => r._id); await l.save();
+    assert.match(await (await anon.get(`/listings/${stay}`)).text(), /Guest favourite/);
+  });
+
+  it("needs a login and a verified email", async () => {
+    assert.equal(loc(await anon.get(`/listings/${stay}/ask`)), "/login");
+    await User.updateOne({ _id: askerU._id }, { emailVerified: false });
+    assert.equal(loc(await asker.get(`/listings/${stay}/ask`)), "/profile#verify"); assert.equal(loc(await ask(asker, "Hello?")), "/profile#verify");
+    await User.updateOne({ _id: askerU._id }, { emailVerified: true });
+    assert.equal((await asker.get(`/listings/${stay}/ask`)).status, 200);
+    assert.equal(await Question.countDocuments(), 0);
+  });
+
+  it("refuses bad questions and keeps what was typed", async () => {
+    for (const [body, more, why] of [["Call me on 98765 43210", {}, /after booking/], ["  ", {}, /Write a message/], ["Is it quiet?", { checkIn: day(5) }, /both dates/], ["Is it quiet?", { guests: "9" }, /up to 3 guests/], ["Is it quiet?", { checkIn: day(-9), checkOut: day(-7) }, /past/]]) {
+      const r = await ask(asker, body, more), html = await r.text();
+      assert.equal(r.status, 400, body); assert.match(html, why); if (body.trim()) assert.ok(html.includes(body));
+    }
+    assert.equal(await Question.countDocuments(), 0);
+    assert.equal(loc(await ask(host, "Me?")), "/inbox", "not your own place");
+  });
+
+  it("sends once, even with two clicks; host gets badge, bell and one email", async () => {
+    const mails = mailsTo("fhost@example.com", /has a question/).length, when = { checkIn: day(70), checkOut: day(72) };
+    const rs = await Promise.all([ask(asker, "Is there <b>parking</b>?", when), ask(asker, "Is there <b>parking</b>?", when)]);
+    const q = await Question.findOne({ guest: askerU._id }).lean(); qid = String(q._id);
+    assert.ok(rs.some(r => loc(r) === `/questions/${qid}`)); assert.equal(await Question.countDocuments(), 1);
+    assert.equal(await Message.countDocuments({ question: qid }), 1); assert.equal(mailsTo("fhost@example.com", /has a question/).length - mails, 1);
+    assert.equal(await Notification.countDocuments({ user: hostU._id, link: `/questions/${qid}` }), 1);
+    const inbox = await (await host.get("/inbox")).text(); assert.ok(inbox.includes(`/questions/${qid}`) && inbox.includes("Before booking") && inbox.includes("Question Hill House") && !inbox.includes("<b>parking"));
+    const page = await (await host.get(`/questions/${qid}`)).text(); assert.match(page, /Free on these dates/);
+    assert.equal(loc(await asker.get(`/listings/${stay}/ask`)), `/questions/${qid}`, "the same conversation goes on");
+  });
+
+  it("only the two of them can write, an admin can only read, others see nothing", async () => {
+    for (const c of [guest2, guest]) { assert.equal((await c.get(`/questions/${qid}`)).status, 404); assert.equal((await c.get(`/questions/${qid}/messages`, FETCH)).status, 404); assert.equal((await write(c, "hi")).status, 404); assert.equal((await c.post(`/questions/${qid}/close`, {})).status, 404); }
+    assert.equal((await anon.get(`/questions/${qid}/messages`, FETCH)).status, 401);
+    const boss = client(), b = await signup(boss, "qadmin"); await User.updateOne({ _id: b._id }, { role: "admin" });
+    assert.equal((await boss.get(`/questions/${qid}`)).status, 200); assert.equal((await write(boss, "hi")).status, 403);
+    assert.equal((await asker.post(`/questions/${qid}/close`, {})).status, 403);
+    assert.equal((await asker.get("/questions/xyz")).status, 404);
+  });
+
+  it("three messages in a row, then the host's turn; contact details stay out", async () => {
+    assert.equal((await write(asker, "And a garden?")).status, 200); assert.equal((await write(asker, "And a kitchen?")).status, 200);
+    assert.equal((await write(asker, "Hello??")).status, 429);
+    assert.equal((await write(host, "Mail me: a@b.com")).status, 400);
+    const mails = mailsTo("qasker@example.com", /answered your question/).length;
+    assert.equal((await write(host, "Yes, parking is free.")).status, 200);
+    assert.equal(mailsTo("qasker@example.com", /answered your question/).length - mails, 1);
+    assert.equal(await Notification.countDocuments({ user: askerU._id, title: "The host answered you" }), 1);
+    const j = await (await asker.get(`/questions/${qid}/messages`, FETCH)).json(); assert.equal(j.messages.at(-1).body, "Yes, parking is free."); assert.equal(j.open, true);
+    assert.equal(await Message.countDocuments({ to: askerU._id, readAt: null }), 0);
+    assert.equal((await write(asker, "Thank you!")).status, 200);
+  });
+
+  it("the host can close and open it; a hidden stay closes it too", async () => {
+    await host.post(`/questions/${qid}/close`, {}); assert.equal((await write(asker, "Hey")).status, 409);
+    assert.match(await (await asker.get(`/questions/${qid}`)).text(), /closed this conversation/);
+    await host.post(`/questions/${qid}/close`, { open: "1" }); assert.equal((await write(asker, "Hey")).status, 200);
+    await Listing.updateOne({ _id: stay }, { hidden: true });
+    assert.equal((await write(asker, "Hey")).status, 409); assert.equal((await guest2.get(`/listings/${stay}/ask`)).status, 404); assert.equal((await asker.get(`/questions/${qid}`)).status, 200);
+    await Listing.updateOne({ _id: stay }, { hidden: false });
+  });
+
+  it("a guest with a booking goes to the booking's chat; a day has a limit", async () => {
+    const b = await Booking.create({ code: "STY-QASK0001", listing: stay, host: hostU._id, guest: guest2U._id, guestName: "g", guestEmail: "g@example.com", checkIn: day(90), checkOut: day(92), nights: 2, guests: 1, pricePerNight: 2000, subtotal: 4000, serviceFee: 0, taxRate: 0, tax: 0, total: 4000, status: "confirmed", paymentStatus: "paid" });
+    assert.equal(loc(await guest2.get(`/listings/${stay}/ask`)), `/bookings/${b._id}#chat`); await Booking.deleteOne({ _id: b._id });
+    const { NEW_PER_DAY } = require("../routes/questions.js");
+    await Question.insertMany(Array.from({ length: NEW_PER_DAY }, () => ({ listing: new mongoose.Types.ObjectId(), guest: guest2U._id, host: hostU._id, title: "x" })));
+    const r = await ask(guest2, "One more?"); assert.equal(r.status, 400); assert.match(await r.text(), /tomorrow/);
+    await Question.deleteMany({ guest: guest2U._id });
+  });
+
+  it("deleting the account takes the conversation along", async () => {
+    assert.equal((await require("../services/accountDelete.js").remove(await User.findById(askerU._id))).ok, true);
+    assert.equal(await Question.countDocuments({ _id: qid }), 0); assert.equal(await Message.countDocuments({ question: qid }), 0);
+  });
+});

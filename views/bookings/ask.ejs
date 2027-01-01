@@ -1,0 +1,26 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const _hostName = host.name || host.username;
+  const _ideas = ['Is early check-in possible?', 'Is there parking?', 'Are pets allowed?', 'Is the place good for children?', 'How far is the nearest station?', 'Is the WiFi good enough for work?'];
+%>
+<div class="ap ap-narrow qa">
+  <a class="qa-back" href="/listings/<%= l._id %>"><i class="fa-solid fa-arrow-left"></i> <%= t('Back to the stay') %></a>
+  <section class="ap-card qa-stay">
+    <% if (image) { %><img src="<%= image %>" alt="" data-img-fallback="invisible"><% } %>
+    <div><b><%= l.title %></b><small><%= l.location %>, <%= l.country %></small><small><b><%= inr(l.price) %></b> <%= t('/ night') %></small></div>
+  </section>
+  <form method="POST" action="/listings/<%= l._id %>/ask" class="ap-card ap-form" data-busy="<%= t('Sending…') %>">
+    <div class="qa-host"><span class="qa-av" aria-hidden="true"><%= _hostName.charAt(0).toUpperCase() %><%- avatarImg(host, 52) %></span><div><h1><%= t('Ask {host}', { host: _hostName }) %></h1><p class="ap-mute"><%= t('Ask anything before you book. It is free and holds no dates.') %></p></div></div>
+    <% if (error) { %><p class="qa-err" role="alert"><%= t(error) %></p><% } %>
+    <div class="qa-ideas" role="group" aria-label="<%= t('Common questions') %>"><% _ideas.forEach(x => { %><button type="button" data-idea="<%= t(x) %>"><%= t(x) %></button><% }) %></div>
+    <label><%= t('Your question') %><textarea name="body" id="qaBody" required maxlength="1000" rows="5" placeholder="<%= t('Hi! I would like to know…') %>"><%= values.body %></textarea></label>
+    <div class="qa-when">
+      <label><%= t('Check-in') %> <small><%= t('(optional)') %></small><input type="date" name="checkIn" min="<%= today %>" value="<%= values.checkIn || '' %>"></label>
+      <label><%= t('Checkout') %> <small><%= t('(optional)') %></small><input type="date" name="checkOut" min="<%= today %>" value="<%= values.checkOut || '' %>"></label>
+      <label><%= t('Guests') %><select name="guests"><% for (let g = 1; g <= (l.guests || 2); g++) { %><option value="<%= g %>"<%= values.guests === g ? ' selected' : '' %>><%= g %></option><% } %></select></label>
+    </div>
+    <p class="ap-mute"><i class="fa-solid fa-lock"></i> <%= t('Phone numbers, emails and links can be shared after booking. Always pay on Stayora.') %></p>
+    <button class="sx-btn" type="submit"><i class="fa-regular fa-paper-plane"></i> <%= t('Send question') %></button>
+  </form>
+</div>
+<script src="<%= asset('/js/question.js') %>" defer></script>
