@@ -59,12 +59,15 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) 
 
 test("the map obeys the search words and the chosen area", async ({ page }) => {
     const errors = await open(page);
-    await expect(say(page)).toContainText(/^\d of|^[0-5] stays/);
+    await expect(say(page)).toHaveText(/^(1 stay has its|[0-5] stays have their) lights on$/);
     await page.click("[data-tool=weather]");
     await expect(say(page)).toHaveText("5 stays");
     await page.goto("/listings?view=map&bbox=14,73,16,75&q=zapmap");
     await page.click("[data-tool=weather]");
     await expect(say(page)).toHaveText("2 stays");
+    await page.goto("/listings?view=map&q=zapmap+paris");
+    await page.click("[data-tool=weather]");
+    await expect(say(page), "one stay is not \"1 stays\"").toHaveText("1 stay");
     expect(errors).toEqual([]);
 });
 
@@ -127,9 +130,18 @@ test("plan a trip: add from the map, change the nights, open the shared link, go
     await expect(page.locator("#mpTotal")).toHaveText(/^₹[\d,]+$/);
     const one = await page.locator("#mpTotal").innerText();
     await page.getByRole("button", { name: "One night more" }).last().click();
+    await expect(page.locator("#mpTotal")).toHaveText(/^₹[\d,]+$/);
     await expect(page.locator("#mpTotal")).not.toHaveText(one);
     const total = await page.locator("#mpTotal").innerText();
     await expect(page.locator(".mp-pin.in-trip")).toHaveCount(2);
+    // The line lies above the circles of the other stays, the stays of the trip above the line, and they can be pressed
+    await expect(page.locator(".leaflet-route-pane path.mp-route")).toHaveCount(1);
+    await expect(page.locator(".leaflet-stops-pane .in-trip")).toHaveCount(2);
+    const layer = (name) => page.locator(`.leaflet-${name}-pane`).evaluate((e) => Number(getComputedStyle(e).zIndex));
+    expect(await layer("route")).toBeGreaterThan(await layer("marker"));
+    expect(await layer("stops")).toBeGreaterThan(await layer("route"));
+    await page.locator(".mp-pin.in-trip").first().click();
+    await expect(page.locator(".leaflet-popup [data-trip]")).toHaveText("In your trip");
 
     const friend = await (await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: { width: 390, height: 844 } })).newPage();
     const theirs = await open(friend, new URL(page.url()).hash);
@@ -140,4 +152,45 @@ test("plan a trip: add from the map, change the nights, open the shared link, go
     await friend.waitForURL((u) => u.pathname === "/listings/" + ids["Map Snow Hut"] && u.searchParams.get("checkIn") === from);
     await friend.context().close();
     expect([...errors, ...theirs]).toEqual([]);
+});
+
+test("a slow answer never brings back an older price, and never loses a stay that was just added", async ({ page }) => {
+    const from = isoIn(60), snow = ids["Map Snow Hut"], pink = ids["Map Pink House"], total = page.locator("#mpTotal");
+    await open(page, `#trip=${from}_${snow}*2`);
+    await expect(total).toHaveText(/^₹[\d,]+$/);
+    let slow = true;
+    await page.route("**/api/trip?*", async (route) => {
+        if (!slow) return route.continue();
+        slow = false;
+        const answer = await route.fetch();
+        await new Promise((go) => setTimeout(go, 1500));
+        await route.fulfill({ response: answer });
+    });
+    const asked = page.waitForRequest(/\/api\/trip/);
+    await page.getByRole("button", { name: "One night more" }).click();
+    await expect(total, "the price of the old dates is gone at once").toHaveText("…", { timeout: 1000 });
+    await expect(page.locator("#mpStops small"), "the new dates are there at once").toContainText(String(Number(isoIn(63).slice(8))));
+    await asked;
+    await page.locator(".mp-pin", { hasText: "3,000" }).dispatchEvent("click");
+    await page.locator(".leaflet-popup [data-trip]").click();
+    const right = await (await page.request.get(`/api/trip?from=${from}&stops=${snow}*3,${pink}*2`)).json();
+    await expect(total).toHaveText("₹" + right.total.toLocaleString("en-IN"));
+    await page.waitForTimeout(1700);                             // by now the slow answer has arrived too
+    await expect(page.locator("#mpStops li")).toHaveCount(2);
+    await expect(total).toHaveText("₹" + right.total.toLocaleString("en-IN"));
+    slow = true;                                                 // the same when a stay is taken out
+    await page.getByRole("button", { name: "Remove", exact: true }).last().click();
+    await expect(total, "the total does not count a stay that is gone").toHaveText("…", { timeout: 1000 });
+    await expect(total).toHaveText("₹" + right.stops[0].total.toLocaleString("en-IN"));
+});
+
+test("a broken or odd trip link still opens the map", async ({ page }) => {
+    const snow = ids["Map Snow Hut"];
+    for (const [hash, stops] of [["#trip=2027-13-45_" + snow + "*2", 1], ["#trip=" + isoIn(60) + "_" + snow + "%2A2%3B" + snow + "%2A3", 1], ["#trip=" + isoIn(60) + "_" + snow + "*2;%2", 1], ["#trip=" + isoIn(60) + "_abc*2", 0]]) {
+        await page.goto("about:blank");
+        const errors = await open(page, hash);
+        await expect(page.locator("#mpStops li"), hash).toHaveCount(stops);
+        if (stops) await expect(page.locator("#mpTotal"), hash).toHaveText(/^₹[\d,]+$/);
+        expect(errors, hash).toEqual([]);
+    }
 });
