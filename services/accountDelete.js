@@ -11,6 +11,7 @@ const RefundApproval = require("../Models/refundApproval.js");
 const Review = require("../Models/reviews.js");
 const Message = require("../Models/message.js");
 const Question = require("../Models/question.js");
+const SharedList = require("../Models/sharedList.js");
 const Notification = require("../Models/notification.js");
 const SavedSearch = require("../Models/savedSearch.js");
 const SupportTicket = require("../Models/supportTicket.js");
@@ -97,6 +98,8 @@ async function remove(user) {
         await Promise.all([
             Message.deleteMany({ $or: [{ from: uid }, { to: uid }] }),
             Question.deleteMany({ $or: [{ guest: uid }, { host: uid }] }),
+            SharedList.deleteMany({ owner: uid }),
+            SharedList.updateMany({ members: uid }, { $pull: { members: uid, "stays.$[].votes": uid } }),
             SupportTicket.deleteMany({ user: uid }),
             Notification.deleteMany({ user: uid }),
             SavedSearch.deleteMany({ user: uid }),

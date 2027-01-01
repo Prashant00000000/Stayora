@@ -1,0 +1,11 @@
+<% layout('layouts/boilerplate') %>
+<div class="ap ap-narrow">
+  <section class="ap-card sl-join">
+    <span class="qa-av" aria-hidden="true"><%= ownerName.charAt(0).toUpperCase() %><%- avatarImg(owner, 52) %></span>
+    <h1><%= list.name %></h1>
+    <p><%= t('{name} invites you to plan a trip together. You will both see, add and vote for stays on this list.', { name: ownerName }) %></p>
+    <p class="ap-mute"><%= t('The others on the list will see your name and photo, never your email.') %></p>
+    <% if (full) { %><p class="qa-err"><%= t('This list is full.') %></p><% } else { %>
+    <form method="POST" action="/lists/join/<%= list.token %>"><button class="sx-btn" type="submit"><i class="fa-solid fa-user-plus"></i> <%= t('Join this list') %></button></form><% } %>
+  </section>
+</div>

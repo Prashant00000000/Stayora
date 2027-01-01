@@ -1,0 +1,26 @@
+<%
+  const _loc = lang === 'hi' ? 'hi-IN' : 'en-IN';
+  const _mon = (d, o) => new Date(d).toLocaleDateString(_loc, Object.assign({ timeZone: 'UTC' }, o));
+  const _max = Math.max(...months.map(m => m.earned), 0);
+  // Round top of the scale: 1, 2, 2.5 or 5 times a power of ten
+  const _p = Math.pow(10, Math.floor(Math.log10(_max || 1))), _top = [1, 2, 2.5, 5, 10].map(x => x * _p).find(x => x >= _max) || 1;
+  const _short = (n) => n >= 1e7 ? '₹' + +(n / 1e7).toFixed(1) + ' Cr' : n >= 1e5 ? '₹' + +(n / 1e5).toFixed(1) + ' L' : n >= 1000 ? '₹' + +(n / 1000).toFixed(1) + 'k' : '₹' + Math.round(n);
+  const _stays = (n) => n === 1 ? t('1 stay') : t('{n} stays', { n });
+%>
+<section class="ap-card hc" id="earnings">
+  <h3><%= t('Earnings by month') %></h3>
+  <p class="ap-mute"><%= t('Room charges by check-in month, without fees and GST. The last two months are bookings still to come.') %></p>
+  <% if (!_max) { %><p class="hc-none"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> <%= t('Your earnings will show here after your first booking.') %></p><% } else { %>
+  <div class="hc-plot" aria-hidden="true">
+    <% [1, .5, 0].forEach(f => { %><span class="hc-grid" style="bottom:<%= f * 100 %>%"><%= _short(_top * f) %></span><% }) %>
+    <div class="hc-bars">
+      <% months.forEach(m => { const _say = m.now || m.earned === _max; %><div class="hc-col<%= m.ahead ? ' ahead' : '' %>" tabindex="-1"><i style="height:<%= (m.earned / _top * 100).toFixed(2) %>%"><% if (_say && m.earned) { %><b><%= _short(m.earned) %></b><% } %></i><span class="hc-tip"><b><%= inr(m.earned) %></b><%= _mon(m.date, { month: 'long', year: 'numeric' }) %> · <%= _stays(m.stays) %></span></div><% }) %>
+    </div>
+  </div>
+  <div class="hc-x" aria-hidden="true"><% months.forEach(m => { %><span<%- m.now ? ' class="now"' : '' %>><%= _mon(m.date, { month: 'short' }) %></span><% }) %></div>
+  <details class="hc-table"><summary><%= t('Show as a table') %></summary>
+    <table><thead><tr><th scope="col"><%= t('Month') %></th><th scope="col"><%= t('Stays') %></th><th scope="col"><%= t('Earnings') %></th></tr></thead>
+    <tbody><% months.forEach(m => { %><tr><th scope="row"><%= _mon(m.date, { month: 'long', year: 'numeric' }) %></th><td><%= m.stays %></td><td><%= inr(m.earned) %></td></tr><% }) %></tbody></table>
+  </details>
+  <% } %>
+</section>

@@ -1350,7 +1350,7 @@ app.use(require("./routes/reviewReply.js")({ User, Listing, Review, wrapAsync, E
 app.use(require("./routes/reviewPhotos.js")({ Listing, Review, wrapAsync, Expresserror, isLoggedIn, makeLimiter, wantsJson }));
 
 // Host dashboard + Admin panel
-app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
+app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }));
 app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
 
 // Guest <-> host messages + inbox
@@ -1368,6 +1368,7 @@ app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, 
 
 // Wishlist
 app.use(require("./routes/trip.js")({ Listing, wrapAsync, makeLimiter, VISIBLE }));
+app.use(require("./routes/sharedLists.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, fetchCards }));
 app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
 
 // Footer pages (Help, Safety, Contact, Privacy, Terms ...)

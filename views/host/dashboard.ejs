@@ -1,6 +1,6 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/inbox"><i class="fa-regular fa-comments"></i> Messages</a><a class="sx-btn sx-btn-ghost" href="/host/bookings.csv"><i class="fa-solid fa-file-csv"></i> Earnings (CSV)</a><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/host/calendar"><i class="fa-regular fa-calendar"></i> Calendar</a><a class="sx-btn sx-btn-ghost" href="/inbox"><i class="fa-regular fa-comments"></i> Messages</a><a class="sx-btn sx-btn-ghost" href="/host/bookings.csv"><i class="fa-solid fa-file-csv"></i> Earnings (CSV)</a><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
 
   <div class="hd-stats">
     <div class="hd-stat"><span>Total earned</span><b><%= inr(stats.earned) %></b><small>excl. fees and GST</small></div>
@@ -8,6 +8,8 @@
     <div class="hd-stat"><span>Upcoming</span><b><%= stats.upcoming %></b><small><%= stats.inHouse %> in house now</small></div>
     <div class="hd-stat"><span>Occupancy (30d)</span><b><%= stats.occupancy %>%</b><small><%= stats.listings %> listing<%= stats.listings === 1 ? '' : 's' %></small></div>
   </div>
+
+  <%- include('earnings-chart', { months }) %>
 
   <section class="ap-card" id="verify">
     <h3>Check in a guest</h3>
@@ -53,7 +55,7 @@
           <a href="/listings/<%= l._id %>"><b><%= l.title %></b></a>
           <% if (l.approval === 'pending') { %><span class="hd-appr hd-appr-wait"><i class="fa-solid fa-hourglass-half"></i> Request pending</span><% } else if (l.approval === 'rejected') { %><span class="hd-appr hd-appr-no"><i class="fa-solid fa-circle-xmark"></i> Not approved<% if (l.rejectReason) { %>: <%= l.rejectReason %><% } %></span><% } %>
           <span class="ap-mute"><%= l.location %> · <%= inr(l.price) %>/night</span>
-          <a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>/edit">Edit</a>
+          <span class="hd-lbtn"><a class="sx-btn sx-btn-ghost" href="/host/calendar?listing=<%= l._id %>"><i class="fa-regular fa-calendar"></i> Calendar</a><a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>/edit">Edit</a></span>
         </div>
         <form method="POST" action="/host/listings/<%= l._id %>/block" class="ap-inline">
           <label>Block from <input type="date" name="from" min="<%= todayISO %>" required></label>

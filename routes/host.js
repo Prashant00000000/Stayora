@@ -6,21 +6,10 @@ const pricing = require("../utils/pricing.js");
 const svc = require("../services/bookingService.js");
 const { sendCsv } = require("../utils/csv.js");
 
-// Host ki kamai = room charges (subtotal) jo host ke paas rehte hain:
-//   confirmed booking                          -> poora subtotal
-//   guest ne der se cancel kiya (paisa ruka)   -> subtotal x (100 - refundPercent)%   (0% refund = poora, 50% = aadha)
-//   host/admin/system cancel (100% refund), poora refund ho chuka, ya kabhi paid hi nahi -> 0
-// "paid" / "partially_refunded" hi gine jaate hain: "refunded" (poora wapas) aur "unpaid" nahi.
-const EARNING = { $or: [{ status: "confirmed" }, { status: "cancelled", "cancel.byRole": "guest", paymentStatus: { $in: ["paid", "partially_refunded"] } }] };
-const HOST_SHARE = {
-    $cond: [
-        { $eq: ["$status", "confirmed"] },
-        "$subtotal",
-        { $round: [{ $multiply: ["$subtotal", { $divide: [{ $subtract: [100, { $ifNull: ["$cancel.refundPercent", 0] }] }, 100] }] }, 0] }
-    ]
-};
+const { EARNING, HOST_SHARE, hostShare, byMonth } = require("../services/hostMoney.js");
+const hostCalendar = require("../services/hostCalendar.js");
 
-module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }) {
+module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }) {
     const router = express.Router();
     const parse = (schema, src) => schema.validate(src, { abortEarly: true, stripUnknown: true });
 
@@ -38,14 +27,15 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         const reviewIds = listings.flatMap(l => l.reviews || []), open = { _id: { $in: reviewIds }, "reply.text": { $exists: false } };
         const reviewWork = reviewIds.length ? Promise.all([Review.find(open).sort({ createdAt: -1 }).limit(5).lean(), Review.countDocuments(open)]) : [[], 0];
 
-        const [bookings, totals, month, booked30, blocked, [toAnswer, toAnswerCount]] = await Promise.all([
+        const [bookings, totals, month, booked30, blocked, [toAnswer, toAnswerCount], months] = await Promise.all([
             Booking.find({ host: uid, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(100).lean(),
             Booking.aggregate([{ $match: { host: uid, ...EARNING } }, { $group: { _id: null, earned: { $sum: HOST_SHARE }, count: { $sum: { $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0] } } } }]),
             Booking.aggregate([{ $match: { host: uid, ...EARNING, checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: HOST_SHARE } } }]),
             // expireAt: null = sirf paid (permanent) raatein; 15 minute ke payment hold wali raatein occupancy nahi hain
             ids.length ? BookingNight.countDocuments({ listing: { $in: ids }, booking: { $ne: null }, blocked: { $ne: true }, expireAt: null, night: { $gte: today, $lt: in30 } }) : 0,
             ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : [],
-            reviewWork
+            reviewWork,
+            byMonth(uid, today)
         ]);
         for (const r of toAnswer) r.on = listings.find(l => (l.reviews || []).some(x => String(x) === String(r._id)));
 
@@ -60,7 +50,7 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         for (const n of blocked) (blockedBy[String(n.listing)] = blockedBy[String(n.listing)] || []).push(pricing.toISO(n.night));
 
         res.render("host/dashboard.ejs", {
-            pageTitle: "Host dashboard", listings, upcoming, past, cancelled, blockedBy, toAnswer, toAnswerCount, hasReviews: reviewIds.length > 0, todayISO: pricing.toISO(today),
+            pageTitle: "Host dashboard", listings, upcoming, past, cancelled, blockedBy, toAnswer, toAnswerCount, hasReviews: reviewIds.length > 0, months, todayISO: pricing.toISO(today),
             stats: {
                 listings: listings.length,
                 earned: (totals[0] && totals[0].earned) || 0,
@@ -76,12 +66,10 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
     router.get("/host/bookings.csv", isLoggedIn, wrapAsync(async (req, res) => {
         const rows = await Booking.find({ host: req.user._id, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(20000).lean();
         const now = new Date();
-        const earned = (b) => b.status === "confirmed" ? b.subtotal
-            : (b.cancel && b.cancel.byRole === "guest" && ["paid", "partially_refunded"].includes(b.paymentStatus)) ? Math.round(b.subtotal * (100 - (b.cancel.refundPercent || 0)) / 100) : 0;
         sendCsv(res, `stayora-host-earnings-${pricing.toISO(now)}.csv`,
             ["Booking code", "Listing", "Guest", "Check-in", "Checkout", "Nights", "Guests", "Status", "Room charges", "Your earnings", "Booked on"],
             rows.map(b => [b.code, b.snapshot && b.snapshot.title, b.guestName, pricing.toISO(b.checkIn), pricing.toISO(b.checkOut), b.nights, b.guests,
-                pricing.stageOf(b, now), b.subtotal, earned(b), b.createdAt]));
+                pricing.stageOf(b, now), b.subtotal, hostShare(b), b.createdAt]));
     }));
 
     // Booking code se guest dhundo (host apni hi listing ki booking dekh sakta hai)
@@ -102,15 +90,26 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         return l;
     }
 
+    // Calendar: one listing, one month. Closing and opening nights uses the two routes below.
+    router.get("/host/calendar", isLoggedIn, wrapAsync(async (req, res) => {
+        const listings = await Listing.find({ owner: req.user._id }).select("title price weekendPrice").sort({ createdAt: -1 }).lean();
+        const l = listings.find(x => String(x._id) === req.query.listing) || listings[0];
+        const text = typeof req.query.month === "string" ? req.query.month : "";
+        res.render("host/calendar.ejs", { pageTitle: "Calendar", listings, l, cal: l ? await hostCalendar.month(l, text) : null, todayISO: pricing.toISO(pricing.todayIST()) });
+    }));
+
+    // Where to go after closing or opening nights: back to the calendar when the form came from there
+    const backTo = (req) => (typeof req.body.next === "string" && req.body.next.startsWith("/host/calendar?")) ? safePath(req.body.next) : "/host#listings";
+
     // Dates band karo (maintenance/personal use). Booked raatein band nahi hoti, baaki ho jati hain.
     router.post("/host/listings/:id/block", isLoggedIn, wrapAsync(async (req, res) => {
         const l = await ownedListing(req);
         const { error, value } = parse(V.block, req.body);
         const from = !error && pricing.parseISODate(value.from), to = !error && pricing.parseISODate(value.to);
-        if (!from || !to || to < from) { setFlash(req, "error", "Choose a valid date range."); return res.redirect("/host#listings"); }
-        if (from < pricing.todayIST()) { setFlash(req, "error", "You can't block dates in the past."); return res.redirect("/host#listings"); }
+        if (!from || !to || to < from) { setFlash(req, "error", "Choose a valid date range."); return res.redirect(backTo(req)); }
+        if (from < pricing.todayIST()) { setFlash(req, "error", "You can't block dates in the past."); return res.redirect(backTo(req)); }
         const n = pricing.nightsBetween(from, to) + 1;
-        if (n > 90) { setFlash(req, "error", "You can block at most 90 nights at a time."); return res.redirect("/host#listings"); }
+        if (n > 90) { setFlash(req, "error", "You can block at most 90 nights at a time."); return res.redirect(backTo(req)); }
 
         const nights = pricing.enumerateNights(from, n);
         // Khatam ho chuke payment holds (jo TTL ne abhi nahi hataye) pehle saaf karo, warna upsert unhe "booked" samajh
@@ -121,17 +120,17 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         })), { ordered: false });
         const added = r.upsertedCount || 0;
         setFlash(req, "success", added === n ? `Blocked ${added} night${added > 1 ? "s" : ""}.` : `Blocked ${added} night${added === 1 ? "" : "s"}. ${n - added} were already booked or blocked.`);
-        res.redirect("/host#listings");
+        res.redirect(backTo(req));
     }));
 
     router.post("/host/listings/:id/unblock", isLoggedIn, wrapAsync(async (req, res) => {
         const l = await ownedListing(req);
         const { error, value } = parse(V.unblock, req.body);
         const night = !error && pricing.parseISODate(value.night);
-        if (!night) { setFlash(req, "error", "Invalid date."); return res.redirect("/host#listings"); }
+        if (!night) { setFlash(req, "error", "Invalid date."); return res.redirect(backTo(req)); }
         await BookingNight.deleteOne({ listing: l._id, night, blocked: true });   // sirf host ke block ki hui raat, kisi guest ki booking nahi
         setFlash(req, "success", "Date opened again.");
-        res.redirect("/host#listings");
+        res.redirect(backTo(req));
     }));
 
     return router;
