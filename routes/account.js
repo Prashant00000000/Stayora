@@ -5,7 +5,8 @@ const V = require("../utils/validators.js");
 const Passkey = require("../Models/passkey.js");
 const { sha256, randomToken, encrypt, decrypt, makeOtp, hashOtp, safeEqual } = require("../utils/crypto.js");
 const { sendMail, templates, smtpOn } = require("../utils/mailer.js");
-const { sendSms, normalizePhone, smsDevMode } = require("../utils/sms.js");
+const { sendSms, smsReady, smsAlerts, normalizePhone, smsDevMode } = require("../utils/sms.js");
+const { takeSms } = require("../services/smsLimit.js");
 const QRCode = require("qrcode");
 const totp = require("../utils/totp.js");
 const passwords = require("../utils/password.js");
@@ -136,7 +137,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         res.render("users/profile.ejs", {
             pageTitle: "Your profile", me: u,
             pendingPhone: pendingPhone ? pendingPhone.replace(/\d(?=\d{4})/g, "•") : "",
-            devVerifyLink, devOtp: pendingPhone ? devOtp : null, myPasskeys, recoveryLeft, viaPasskey,
+            smsReady: smsReady(), smsAlerts: smsAlerts(), devVerifyLink, devOtp: pendingPhone ? devOtp : null, myPasskeys, recoveryLeft, viaPasskey,
             sessions, events, thisSession: req.session.lsid || null, methodLabel: security.METHOD_LABEL
         });
     }));
@@ -194,6 +195,7 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
 
     // ---------- Phone + OTP ----------
     router.post("/profile/phone", isLoggedIn, otpLimiter, wrapAsync(async (req, res) => {
+        if (!smsReady()) { setFlash(req, "error", "Phone verification isn't available right now."); return res.redirect("/profile#phone"); }
         const { error, value } = bodyOf(V.phone, req);
         const number = error ? null : normalizePhone(value.phone);
         if (!number) { setFlash(req, "error", "Please enter a valid mobile number (10 digits for India, or with country code)."); return res.redirect("/profile#phone"); }
@@ -203,6 +205,13 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
             setFlash(req, "error", "Please wait a few seconds before asking for another code.");
             return res.redirect("/profile#phone");
         }
+        if (!smsDevMode()) {
+            const place = await takeSms(u._id);
+            if (place !== "ok") {
+                setFlash(req, "error", place === "user" ? "You have asked for too many codes today. Please try again tomorrow." : "We can't send more codes today. Please try again tomorrow.");
+                return res.redirect("/profile#phone");
+            }
+        }
         const otp = makeOtp();
         await User.updateOne({ _id: u._id }, { $set: {
             phonePendingEnc: encrypt(number), phoneOtpHash: hashOtp(String(u._id), otp),
@@ -210,7 +219,9 @@ module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, setFlash
         } });
         const r = await sendSms(number, `Your Stayora verification code is ${otp}. It is valid for 10 minutes. Do not share it with anyone.`, { otp });
         if (!r.ok) {
-            setFlash(req, "error", r.error === "sms_not_configured" ? "Phone verification isn't available right now." : "We couldn't send the SMS right now. Please try again in a bit.");
+            // Nothing was sent, so the page must not ask for a code
+            await User.updateOne({ _id: u._id }, { $unset: { phonePendingEnc: 1, phoneOtpHash: 1, phoneOtpExpires: 1 } });
+            setFlash(req, "error", r.error === "india_only" ? "We can only send codes to Indian mobile numbers right now." : "We couldn't send the SMS right now. Please try again in a bit." + (req.user.role === "admin" ? ` (${r.error})` : ""));
             return res.redirect("/profile#phone");
         }
         if (smsDevMode() && r.dev) req.session.devOtp = otp;   // sirf development mein

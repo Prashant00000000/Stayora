@@ -972,6 +972,50 @@ describe("continue with Google (OAuth with state + PKCE)", () => {
   });
 });
 
+describe("mobile number by SMS code", () => {
+  const Setting = require("../Models/setting.js");
+  const realFetch = global.fetch, sent = []; let refuse = false, c, id;
+  const again = () => User.updateOne({ _id: id }, { $unset: { phoneOtpSentAt: 1 } });   // skip the 45 seconds
+  const ask = async (phone = "98765 43210") => { await again(); await c.post("/profile/phone", { phone }); return (await c.get("/profile")).text(); };
+  before(async () => {
+    c = client(); await signup(c, "smsuser"); id = (await User.findOne({ username: "smsuser" }))._id;
+    process.env.SMS_PROVIDER = "fast2sms"; process.env.FAST2SMS_KEY = "k"; process.env.SMS_DAILY_MAX = "6";
+    global.fetch = /** @type {any} */ ((url, o) => {
+      if (!String(url).startsWith("https://www.fast2sms.com/")) return realFetch(url, o);
+      sent.push(JSON.parse(o.body)); return Promise.resolve(new Response(JSON.stringify(refuse ? { return: false, status_code: 416 } : { return: true })));
+    });
+  });
+  after(async () => { global.fetch = realFetch; process.env.SMS_PROVIDER = "console"; delete process.env.FAST2SMS_KEY; delete process.env.SMS_DAILY_MAX; await Setting.deleteOne({ key: "sms-today" }); });
+
+  it("without keys the page says so and shows no form", async () => {
+    delete process.env.FAST2SMS_KEY;
+    const html = await ask(); process.env.FAST2SMS_KEY = "k";
+    assert.match(html, /Phone verification isn&#39;t available right now/); assert.ok(!html.includes('action="/profile/phone"')); assert.equal(sent.length, 0);
+  });
+  it("a refused SMS: the page doesn't ask for a code nobody got", async () => {
+    refuse = true; const html = await ask(); refuse = false;
+    assert.match(html, /couldn&#39;t send the SMS/); assert.ok(!html.includes("416"), "the reason is only for admins"); assert.ok(!html.includes('name="otp"'));
+  });
+  it("the code from the SMS verifies the number, a wrong one doesn't", async () => {
+    const html = await ask(); assert.match(html, /name="otp"/); assert.ok(!html.includes("9876543210"));
+    const msg = sent[sent.length - 1], code = /code is (\d{6})/.exec(msg.message)[1];
+    assert.equal(msg.numbers, "9876543210"); assert.ok(!html.includes(code), "the code is never on the page");
+    await c.post("/profile/phone/verify", { otp: code === "111111" ? "222222" : "111111" }); assert.equal((await User.findById(id)).phoneVerified, false);
+    await c.post("/profile/phone/verify", { otp: code });
+    const u = await User.findById(id); assert.equal(u.phoneVerified, true); assert.equal(u.phoneLast4, "3210");
+  });
+  it("5 codes a day for one person and a limit for the whole site, also for requests at the same moment", async () => {
+    const { takeSms } = require("../services/smsLimit.js");
+    await Setting.deleteOne({ key: "sms-today" });
+    const me = await Promise.all(Array.from({ length: 9 }, () => takeSms(id)));
+    assert.equal(me.filter(x => x === "ok").length, 5); assert.ok(me.filter(x => x !== "ok").every(x => x === "user"));
+    const n = sent.length; assert.match(await ask(), /too many codes today/); assert.equal(sent.length, n);
+    const others = await Promise.all(["a", "b", "c"].map(x => takeSms(x)));
+    assert.equal(others.filter(x => x === "ok").length, 1); assert.equal(others.filter(x => x === "site").length, 2);
+    assert.equal(await takeSms(id, new Date(Date.now() + 864e5)), "ok", "a new day starts empty");
+  });
+});
+
 describe("forgot password: recovery codes and passkeys", () => {
   const crypto = require("crypto");
   const Passkey = require("../Models/passkey.js");
