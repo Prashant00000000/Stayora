@@ -1,0 +1,46 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const _loc = lang === 'hi' ? 'hi-IN' : 'en-IN';
+  const _fmt = (d, o) => new Date(d).toLocaleDateString(_loc, Object.assign({ timeZone: 'UTC' }, o));
+  const _url = (m, hash) => '/host/calendar?listing=' + l._id + '&month=' + m + (hash || '');
+  const _k = (n) => n >= 1e5 ? '₹' + +(n / 1e5).toFixed(1) + 'L' : n >= 1000 ? '₹' + +(n / 1000).toFixed(1) + 'k' : '₹' + n;
+  const _says = { open: 'Open', booked: 'Booked', held: 'Being paid', closed: 'Closed' };
+%>
+<div class="ap">
+  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1><%= t('Calendar') %></h1><p><%= t('See every night at a glance, and close or open dates.') %></p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/host"><i class="fa-solid fa-arrow-left"></i> <%= t('Host dashboard') %></a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+<% if (!l) { %>
+  <div class="sx-empty"><i class="fa-regular fa-calendar"></i><strong><%= t("You haven't listed a property yet.") %></strong><a class="sx-btn" href="/listings/new"><%= t('New listing') %></a></div>
+<% } else { const _next = _url(cal.key); %>
+  <section class="ap-card cal">
+    <form class="cal-pick" method="GET" action="/host/calendar"><input type="hidden" name="month" value="<%= cal.key %>">
+      <label><%= t('Listing') %><select name="listing" id="calListing"><% listings.forEach(x => { %><option value="<%= x._id %>"<%= String(x._id) === String(l._id) ? ' selected' : '' %>><%= x.title %></option><% }) %></select></label>
+      <noscript><button class="sx-btn sx-btn-ghost" type="submit"><%= t('Show') %></button></noscript>
+    </form>
+    <div class="cal-head">
+      <% if (cal.prev) { %><a class="cal-nav" href="<%= _url(cal.prev) %>" aria-label="<%= t('Previous month') %>"><i class="fa-solid fa-chevron-left"></i></a><% } else { %><span class="cal-nav off"></span><% } %>
+      <h2><%= _fmt(cal.at, { month: 'long', year: 'numeric' }) %></h2>
+      <% if (cal.next) { %><a class="cal-nav" href="<%= _url(cal.next) %>" aria-label="<%= t('Next month') %>"><i class="fa-solid fa-chevron-right"></i></a><% } else { %><span class="cal-nav off"></span><% } %>
+    </div>
+    <p class="cal-sum"><b><%= cal.share %>%</b> <%= t('booked') %> · <%= t('{a} nights booked, {b} open, {c} closed', { a: cal.count.booked, b: cal.count.open, c: cal.count.closed }) %></p>
+    <div class="cal-grid" id="calGrid">
+      <% for (let d = 1; d <= 7; d++) { %><span class="cal-dow"><%= _fmt(Date.UTC(2024, 0, d), { weekday: 'short' }) %></span><% } %>
+      <% for (let b = 0; b < cal.blanks; b++) { %><span class="cal-gap"></span><% } %>
+      <% cal.cells.forEach(c => { const _cls = 'cal-day ' + c.state + (c.past ? ' past' : '') + (c.today ? ' today' : ''), _name = _fmt(c.iso, { day: 'numeric', month: 'long' }) + ': ' + t(_says[c.state]); %>
+        <% if (c.booking) { %><a class="<%= _cls %>" href="/bookings/<%= c.booking._id %>" aria-label="<%= _name %>, <%= c.booking.guestName %>" title="<%= c.booking.guestName %> · <%= c.booking.code %>"><b><%= c.day %></b><small><%= c.booking.guestName %></small></a>
+        <% } else if (c.state === 'closed' && !c.past) { %><form method="POST" action="/host/listings/<%= l._id %>/unblock"><input type="hidden" name="night" value="<%= c.iso %>"><input type="hidden" name="next" value="<%= _next %>"><button class="<%= _cls %>" type="submit" aria-label="<%= _name %>. <%= t('Open this night') %>" title="<%= t('Open this night') %>"><b><%= c.day %></b><small class="lg"><%= t('Closed') %></small></button></form>
+        <% } else if (c.state === 'open' && !c.past) { %><button class="<%= _cls %>" type="button" data-night="<%= c.iso %>" aria-pressed="false" aria-label="<%= _name %>, <%= inr(c.price) %>"><b><%= c.day %></b><small class="lg"><%= inr(c.price) %></small><small class="sm"><%= _k(c.price) %></small></button>
+        <% } else { %><span class="<%= _cls %>"><b><%= c.day %></b><small><%= c.state === 'open' ? '' : t(_says[c.state]) %></small></span><% } %>
+      <% }) %>
+    </div>
+    <p class="cal-key"><span class="open"><%= t('Open') %></span><span class="booked"><%= t('Booked') %></span><span class="held"><%= t('Being paid') %></span><span class="closed"><%= t('Closed') %></span></p>
+    <form class="ap-inline cal-close" id="calClose" method="POST" action="/host/listings/<%= l._id %>/block">
+      <input type="hidden" name="next" value="<%= _next %>">
+      <label><%= t('First night') %><input type="date" name="from" min="<%= todayISO %>" required></label>
+      <label><%= t('Last night') %><input type="date" name="to" min="<%= todayISO %>" required></label>
+      <button class="sx-btn" type="submit"><i class="fa-solid fa-lock"></i> <%= t('Close these nights') %></button>
+    </form>
+    <p class="ap-mute cal-hint"><%= t('Tap an open night, then the last night, and press the button. Tap a closed night to open it again. Booked nights never change.') %></p>
+  </section>
+<% } %>
+</div>
+<script src="<%= asset('/js/host-calendar.js') %>" defer></script>

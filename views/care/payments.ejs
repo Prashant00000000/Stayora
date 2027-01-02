@@ -1,64 +1,69 @@
 <% layout('layouts/boilerplate') %>
 <%
   const methodText = (p) => {
-    const m = { card: 'Card', upi: 'UPI', netbanking: 'Netbanking', wallet: 'Wallet' }[p.method] || 'Not known yet';
+    const m = t({ card: 'Card', upi: 'UPI', netbanking: 'Netbanking', wallet: 'Wallet' }[p.method] || 'Not known yet');
     const brand = p.brand && !['upi', 'netbanking', 'wallet', 'card', 'other'].includes(p.brand) ? ' · ' + p.brand.charAt(0).toUpperCase() + p.brand.slice(1) : '';
-    return m + brand + (p.last4 ? ' ending ' + p.last4 : '');
+    return m + brand + (p.last4 ? ' ' + t('ending {n}', { n: p.last4 }) : '');
   };
 %>
 <div class="ap ap-narrow">
   <div class="sx-pagehead" data-tone="budget"><div>
-    <h1>Your payments</h1>
-    <p>Every payment you made or tried on Stayora, with what our payment provider confirmed.</p>
+    <h1><%= t('Your payments') %></h1>
+    <p><%= t('Every payment you made or tried on Stayora, with what our payment provider confirmed.') %></p>
   </div><%- include('../includes/house', { key: 'budget' }) %></div>
 
   <% if (!items.length) { %>
     <section class="ap-card rf-empty">
       <i class="fa-regular fa-credit-card" aria-hidden="true"></i>
-      <h3>No payments yet</h3>
-      <p class="ap-mute">When you pay for a booking, it appears here with its receipt.</p>
-      <a class="sx-btn sx-btn-ghost" href="/listings">Find a stay</a>
+      <h3><%= t('No payments yet') %></h3>
+      <p class="ap-mute"><%= t('When you pay for a booking, it appears here with its receipt.') %></p>
+      <a class="sx-btn sx-btn-ghost" href="/listings"><%= t('Find a stay') %></a>
     </section>
   <% } %>
 
-  <% items.forEach(({ p, b, main, canRetry, refund, receipt }) => { %>
+  <% const KIND = { dates: 'cheaper dates', cancel: 'booking cancelled', unused: 'the new dates were gone' };
+     items.forEach(({ p, b, main, extra, back, canRetry, refund, receipt }) => { %>
     <section class="ap-card rf-card pm-card" id="p-<%= p._id %>">
       <div class="rf-head">
         <div>
-          <h3><%= (b.snapshot && b.snapshot.title) || 'Your stay' %></h3>
-          <small class="ap-mute">Booking <b><%= b.code %></b> · <%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %></small>
+          <h3><%= (b.snapshot && b.snapshot.title) || t('Your stay') %></h3>
+          <small class="ap-mute"><%= t('Booking') %> <b><%= b.code %></b> · <%= fmtDate(b.checkIn) %> <%= t('to') %> <%= fmtDate(b.checkOut) %></small>
         </div>
         <div class="pm-chips">
-          <% if (p.test) { %><span class="chip warn" title="No real money moved">Test mode</span><% } %>
-          <span class="chip <%= TONE[p.status] || 'done' %>"><%= LABEL[p.status] || p.status %></span>
+          <% if (p.test) { %><span class="chip warn" title="<%= t('No real money moved') %>"><%= t('Test mode') %></span><% } %>
+          <span class="chip <%= TONE[p.status] || 'done' %>"><%= t(LABEL[p.status] || p.status) %></span>
         </div>
       </div>
 
-      <% if (p.duplicateOf || (p.refundReason && !main)) { %>
-        <p class="pm-note"><i class="fa-solid fa-rotate-left"></i> This booking was already paid, so this extra payment <%= p.status === 'refunded' ? 'was refunded to you' : 'is being refunded' %>.</p>
+      <% if (extra) { %><p class="pm-note pm-plain"><i class="fa-regular fa-calendar"></i> <%= t('The difference for your new dates.') %></p>
+      <% } else if (p.move && !p.duplicateOf && back.length) { %><p class="pm-note"><i class="fa-solid fa-rotate-left"></i> <%= t('These dates could not be booked any more, so this payment goes back to you in full. Your booking kept its dates.') %></p>
+      <% } else if (p.move && !p.duplicateOf) { %><p class="pm-note"><i class="fa-regular fa-calendar"></i> <%= t('For other dates. Your booking changes only when this is paid.') %></p>
+      <% } else if (p.duplicateOf || (p.refundReason && !main)) { %>
+        <p class="pm-note"><i class="fa-solid fa-rotate-left"></i> <%= p.status === 'refunded' ? t('This booking was already paid, so this extra payment was refunded to you.') : t('This booking was already paid, so this extra payment is being refunded.') %></p>
       <% } %>
 
       <dl class="rf-grid">
-        <div><dt>Amount</dt><dd><%= inr(p.amount) %></dd></div>
-        <div><dt>Date</dt><dd><%= fmtDateTime(p.capturedAt || p.createdAt) %></dd></div>
-        <div><dt>Method</dt><dd><%= methodText(p) %></dd></div>
-        <div><dt>Transaction ID</dt><dd class="pm-id"><%= p.providerPaymentId || '—' %></dd></div>
-        <div><dt>Order ID</dt><dd class="pm-id"><%= p.providerOrderId || '—' %></dd></div>
-        <% if (refund) { %><div><dt>Refund</dt><dd><span class="chip <%= refund.tone %>"><%= refund.label %></span></dd></div><% } %>
-        <% (p.refunds || []).filter(r => !main).forEach(r => { %><div><dt>Refund ID</dt><dd class="pm-id"><%= r.providerRefundId %></dd></div><% }) %>
+        <div><dt><%= t('Amount') %></dt><dd><%= inr(p.amount) %></dd></div>
+        <div><dt><%= t('Date') %></dt><dd><%= fmtDateTime(p.capturedAt || p.createdAt) %></dd></div>
+        <div><dt><%= t('Method') %></dt><dd><%= methodText(p) %></dd></div>
+        <div><dt><%= t('Transaction ID') %></dt><dd class="pm-id"><%= p.providerPaymentId || '—' %></dd></div>
+        <div><dt><%= t('Order ID') %></dt><dd class="pm-id"><%= p.providerOrderId || '—' %></dd></div>
+        <% if (refund) { %><div><dt><%= t('Refund') %></dt><dd><span class="chip <%= refund.tone %>"><%= t(refund.label) %></span></dd></div><% } %>
+        <% back.forEach(({ part, info }) => { %><div><dt><%= t('Back to you') %> (<%= t(KIND[part.kind]) %>)</dt><dd><%= inr(part.amount) %> <span class="chip <%= info.tone %>"><%= t(info.label) %></span></dd></div><% }) %>
+        <% (p.refunds || []).filter(r => !main && !back.some(x => x.part.refundId === r.providerRefundId)).forEach(r => { %><div><dt><%= t('Refund ID') %></dt><dd class="pm-id"><%= r.providerRefundId %></dd></div><% }) %>
       </dl>
 
-      <% if (p.status === 'failed' && p.failureReason) { %><p class="pm-fail"><i class="fa-solid fa-circle-exclamation"></i> <%= p.failureReason %> No booking was confirmed with this payment.</p><% } %>
-      <% if (['pending', 'authorized'].includes(p.status)) { %><p class="pm-note"><i class="fa-regular fa-clock"></i> Your bank approved this payment and we are waiting for it to complete. Please don't pay again: the booking updates by itself.</p><% } %>
-      <% if (p.test) { %><p class="ap-mute pm-small">Test mode: a simulated payment. No real money was charged.</p><% } %>
+      <% if (p.status === 'failed' && p.failureReason) { %><p class="pm-fail"><i class="fa-solid fa-circle-exclamation"></i> <%= t(p.failureReason) %> <%= p.move ? t('Your booking kept its dates.') : t('No booking was confirmed with this payment.') %></p><% } %>
+      <% if (['pending', 'authorized'].includes(p.status)) { %><p class="pm-note"><i class="fa-regular fa-clock"></i> <%= t("Your bank approved this payment and we are waiting for it to complete. Please don't pay again: the booking updates by itself.") %></p><% } %>
+      <% if (p.test) { %><p class="ap-mute pm-small"><%= t('Test mode: a simulated payment. No real money was charged.') %></p><% } %>
 
       <div class="rf-actions">
-        <% if (canRetry) { %><a class="sx-btn" href="/bookings/<%= b._id %>/checkout"><i class="fa-solid fa-rotate-right"></i> Retry payment</a><% } %>
-        <% if (receipt) { %><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/invoice.pdf"><i class="fa-solid fa-file-arrow-down"></i> Download receipt</a><% } %>
+        <% if (canRetry) { %><a class="sx-btn" href="/bookings/<%= b._id %><%= p.move ? '/change-dates/pay' : '/checkout' %>"><i class="fa-solid fa-rotate-right"></i> <%= t('Retry payment') %></a><% } %>
+        <% if (receipt) { %><a class="sx-btn sx-btn-ghost" href="/bookings/<%= b._id %>/invoice.pdf"><i class="fa-solid fa-file-arrow-down"></i> <%= t('Download receipt') %></a><% } %>
       </div>
-      <p class="rf-links"><a href="/bookings/<%= b._id %>">Open booking</a><% if (refund) { %> · <a href="/refunds#b-<%= b._id %>">Track refund</a><% } %></p>
+      <p class="rf-links"><a href="/bookings/<%= b._id %>"><%= t('Open booking') %></a><% if (refund) { %> · <a href="/refunds#b-<%= b._id %>"><%= t('Track refund') %></a><% } else if (back.length) { %> · <a href="/refunds#<%= back[0].part.kind === 'cancel' ? 'b-' + b._id : 'r-' + back[0].part._id %>"><%= t('Track refund') %></a><% } %></p>
     </section>
   <% }) %>
 
-  <p class="ap-mute rf-foot"><i class="fa-solid fa-lock"></i> Stayora never asks for your card number, CVV, OTP or UPI PIN, and never stores them.</p>
+  <p class="ap-mute rf-foot"><i class="fa-solid fa-lock"></i> <%= t('Stayora never asks for your card number, CVV, OTP or UPI PIN, and never stores them.') %></p>
 </div>

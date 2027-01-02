@@ -35,7 +35,6 @@ const PROVIDER_DAYS = { razorpay: "Razorpay says normal refunds usually reach yo
 const LATE_DAYS = 10;   // initiated but not processed after this many days: an admin looks at it
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:" + (process.env.PORT || 8080)).replace(/\/$/, "");
-const linkOf = (b) => `${baseUrl()}/refunds#b-${b._id}`;
 
 // Which statuses a gateway update may replace (it never goes backwards: a late "pending" can't undo "processed")
 const FROM = {
@@ -69,8 +68,9 @@ async function start(bookingId, { amount, paymentId, full }) {
             if (r) console.warn("[refund] retry found the earlier refund at the gateway, not sending again:", b.code, r.id);
         }
         if (!r) r = await payments.refund({ provider: pay.provider, paymentId: pay.providerPaymentId, amountRupees: amount, receipt: `${b.code}-R`, testPayment: !!pay.test });
-        await Payment.updateOne({ _id: pay._id, "refunds.providerRefundId": { $ne: r.id } }, { status: full ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status, reason: (b.cancel && b.cancel.reason) || "Booking cancelled" } } });
-        const set = { "cancel.refundId": r.id, "cancel.refundTest": !!r.test, "cancel.refundInitiatedAt": now, "cancel.refundUpdatedAt": now, "cancel.refundAmount": amount,
+        const before = (pay.refunds || []).filter(x => x.status !== "failed").reduce((n, x) => n + x.amount, 0);   // cheaper dates, earlier
+        await Payment.updateOne({ _id: pay._id, "refunds.providerRefundId": { $ne: r.id } }, { status: full || before + amount >= pay.amount ? "refunded" : "partial_refund", $push: { refunds: { providerRefundId: r.id, amount, status: r.status, reason: (b.cancel && b.cancel.reason) || "Booking cancelled" } } });
+        const set = { "cancel.refundId": r.id, "cancel.refundTest": !!r.test, "cancel.refundInitiatedAt": now, "cancel.refundUpdatedAt": now, "cancel.refundAmount": amount + others(b),
             paymentStatus: full ? "refunded" : "partially_refunded" };
         if (r.arn) set["cancel.refundArn"] = r.arn;
         if (r.status === "processed") { set["cancel.refundStatus"] = "processed"; set["cancel.refundProcessedAt"] = now; }
@@ -85,6 +85,13 @@ async function start(bookingId, { amount, paymentId, full }) {
         return fail(b, e.message);
     }
 }
+
+/** What goes back on other payments than the booking's first one (the guest had paid extra for new dates). */
+const others = (b) => ((b.cancel && b.cancel.others) || []).reduce((n, x) => n + x.amount, 0);
+const mainAmount = (b) => ((b.cancel && b.cancel.refundAmount) || 0) - others(b);
+
+/** Send a failed refund of a cancelled booking again (Admin). The parts on other payments have their own button. */
+const retry = (b) => start(b._id, { amount: mainAmount(b), paymentId: b.payment, full: b.cancel.refundAmount >= b.total });
 
 async function fail(b, why) {
     const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "requested" },
@@ -109,6 +116,7 @@ async function applyGateway(r) {
     } else if (r.arn) {
         await Booking.updateOne({ "cancel.refundId": r.id, "cancel.refundArn": { $exists: false } }, { $set: { "cancel.refundArn": r.arn } });
     }
+    if (!upd) await require("./refundParts.js").apply(r);   // not a booking's main refund: maybe one of the others
     return upd;
 }
 const toOurs = (s) => s === "processed" ? "processed" : s === "failed" ? "failed" : "initiated";
@@ -126,13 +134,26 @@ async function check(b) {
         } catch (e) { error = "We couldn't reach the payment provider just now. Please try again in a few minutes."; }
     }
     await Booking.updateOne({ _id: b._id }, { $set: { "cancel.refundCheckedAt": new Date() } });
-    return { booking: changed || await Booking.findById(b._id).lean(), asked, error };
+    const parts = require("./refundParts.js");
+    const [now] = await parts.attach([changed ? changed.toObject() : await Booking.findById(b._id).lean()]);
+    for (const p of (now.refundParts || []).filter(x => ["initiated", "attention"].includes(x.status))) {
+        try { if (await parts.check(p)) asked = true; } catch (e) { error = "We couldn't reach the payment provider just now. Please try again in a few minutes."; }
+    }
+    return { booking: (await parts.attach([now]))[0], asked, error };
+}
+
+// Paid in more than one payment, so refunded in more than one: together they are as far as the slowest one
+const SLOWEST = ["failed", "attention", "requested", "pending", "initiated", "processing", "processed", "credited"];
+function overall(b) {
+    const main = (b.cancel && b.cancel.refundStatus) || "none";
+    const all = [main, ...(b.refundParts || []).map(p => p.status === "due" ? "requested" : p.status)];
+    return all.length > 1 ? SLOWEST.find(s => all.includes(s)) || main : main;
 }
 
 // What to tell the guest about this refund right now (used by the refunds page and "check now")
 function explain(b, now = new Date()) {
     const c = b.cancel || {};
-    const st = c.refundStatus || "none";
+    const st = overall(b);
     const days = (d) => d ? Math.floor((+now - +new Date(d)) / 86400000) : 0;
     const out = { status: st, label: LABELS[st] || st, tone: TONE[st] || "done", test: !!c.refundTest, timeline: "", next: "", canComplain: false };
     if (c.refundTest) out.timeline = "Test mode: this was a simulated payment and refund. No real money was charged or returned.";
@@ -146,10 +167,14 @@ function explain(b, now = new Date()) {
     return out;
 }
 
-// Email + bell, once per booking and status
+// Email + bell, once per booking and status. b can also be another refund in the shape of a booking (refundParts.asBooking).
+// Each message names the money of its own refund: that is what the guest finds on the bank statement.
 async function tell(b) {
     const st = b.cancel && b.cancel.refundStatus;
     if (!["initiated", "processed", "failed", "attention"].includes(st)) return;
+    b = { ...(b.toObject ? b.toObject() : b) };
+    b.cancel = { ...b.cancel, refundAmount: mainAmount(b) };
+    const link = b.part && b.kind !== "cancel" ? `/refunds#r-${b.part}` : `/refunds#b-${b._id}`;
     const amount = "₹" + Number(b.cancel.refundAmount || 0).toLocaleString("en-IN");
     const t = {
         initiated: ["Refund initiated", `Your refund of ${amount} for booking ${b.code} was accepted by the payment provider.`],
@@ -157,11 +182,11 @@ async function tell(b) {
         failed: ["Refund needs our help", `The refund of ${amount} for ${b.code} did not go through. Our team is fixing it.`],
         attention: ["We're checking your refund", `Your refund for ${b.code} is taking longer than expected. Our team is checking it.`]
     }[st];
-    const fresh = await notify(b.guest, `refund:${b._id}:${st}:${b.cancel.refundId || ""}`, { kind: "refund", title: t[0], body: t[1], link: `/refunds#b-${b._id}` });
+    const fresh = await notify(b.guest, `refund:${b._id}:${st}:${b.cancel.refundId || b.part || ""}`, { kind: "refund", title: t[0], body: t[1], link });
     if (!fresh) return;   // already told about this exact status
     const [user, pay] = await Promise.all([User.findById(b.guest).select("username email").lean(), b.payment ? Payment.findById(b.payment).select("providerPaymentId").lean() : null]);
     const to = (user && user.email) || b.guestEmail;
-    if (to) await sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), linkOf(b), pay && pay.providerPaymentId) }).catch(e => console.error("[refund mail]", e.message));
+    if (to) await sendMail({ to, ...templates.refundUpdate(user || { username: b.guestName || "there" }, b, explain(b), baseUrl() + link, pay && pay.providerPaymentId) }).catch(e => console.error("[refund mail]", e.message));
 }
 
 // Daily: refunds stuck in "initiated" for too long go to an admin (and the guest is told we are checking)
@@ -177,4 +202,4 @@ async function sweepLate(now = new Date()) {
     return n;
 }
 
-module.exports = { LABELS, TONE, LATE_DAYS, start, applyGateway, check, explain, sweepLate, tell };
+module.exports = { LABELS, TONE, LATE_DAYS, start, retry, others, mainAmount, applyGateway, check, explain, sweepLate, tell };

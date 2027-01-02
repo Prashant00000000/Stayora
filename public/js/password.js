@@ -1,14 +1,15 @@
 // Live password checklist under a "new password" box. Same rules as utils/password.js (the server checks them again).
 // Use: <input type="password" data-pw-rules data-pw-user="#usernameInput" data-pw-email="#emailInput" data-pw-confirm="#confirmInput">
 (function () {
+  var T = window.stayoraT || function (s) { return s; };
   var RULES = [
-    { id: "length", text: "10 to 64 characters", test: function (p) { return p.length >= 10 && p.length <= 64; } },
-    { id: "upper", text: "An uppercase letter (A-Z)", test: function (p) { return /[A-Z]/.test(p); } },
-    { id: "lower", text: "A lowercase letter (a-z)", test: function (p) { return /[a-z]/.test(p); } },
-    { id: "number", text: "A number (0-9)", test: function (p) { return /[0-9]/.test(p); } },
-    { id: "symbol", text: "A symbol, like ! @ # $ % & *", test: function (p) { return /[^A-Za-z0-9\s]/.test(p); } },
-    { id: "spaces", text: "No spaces at the start or end", test: function (p) { return p.length > 0 && p === p.trim(); } },
-    { id: "personal", text: "Doesn't contain your username or email", test: null }
+    { id: "length", text: T("10 to 64 characters"), test: function (p) { return p.length >= 10 && p.length <= 64; } },
+    { id: "upper", text: T("An uppercase letter (A-Z)"), test: function (p) { return /[A-Z]/.test(p); } },
+    { id: "lower", text: T("A lowercase letter (a-z)"), test: function (p) { return /[a-z]/.test(p); } },
+    { id: "number", text: T("A number (0-9)"), test: function (p) { return /[0-9]/.test(p); } },
+    { id: "symbol", text: T("A symbol, like ! @ # $ % & *"), test: function (p) { return /[^A-Za-z0-9\s]/.test(p); } },
+    { id: "spaces", text: T("No spaces at the start or end"), test: function (p) { return p.length > 0 && p === p.trim(); } },
+    { id: "personal", text: T("Doesn't contain your username or email"), test: null }
   ];
 
   function val(sel) { var el = sel && document.querySelector(sel); return el ? String(el.value || "").toLowerCase().trim() : ""; }
@@ -26,7 +27,7 @@
       list.appendChild(li);
     });
     var done = document.createElement("p"); done.className = "pw-done"; done.hidden = true;
-    done.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Strong password. All requirements met.';
+    done.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ' + T("Strong password. All requirements met.");
     var match = null;
     box.appendChild(bar); box.appendChild(list); box.appendChild(done);
     // Put the checklist right after the field wrapper (or the input itself)
@@ -56,12 +57,12 @@
       bar.firstChild.style.width = Math.round((ok / RULES.length) * 100) + "%";
       bar.setAttribute("data-level", all ? "4" : ok >= 5 ? "3" : ok >= 3 ? "2" : p ? "1" : "0");
       done.hidden = !all;
-      input.setCustomValidity(all ? "" : "Please meet all the password requirements");
+      input.setCustomValidity(all ? "" : T("Please meet all the password requirements"));
       if (match) {
         var c = confirm.value || "";
         match.hidden = !c;
         match.className = "pw-match " + (c && c === p ? "ok" : "bad");
-        match.textContent = c && c === p ? "Passwords match" : "Passwords don't match yet";
+        match.textContent = c && c === p ? T("Passwords match") : T("Passwords don't match yet");
       }
       return all;
     }

@@ -14,8 +14,10 @@
 //   * Retries back off (15 min, 30, 1 h, 2 h ... at most 12 h) and stop after MAX_ATTEMPTS; then an admin is told.
 const Payment = require("../Models/payment.js");
 const Booking = require("../Models/booking.js");
+const RefundPart = require("../Models/refundPart.js");
 const payments = require("./payments.js");
 const refunds = require("./refunds.js");
+const refundParts = require("./refundParts.js");
 const svc = require("./bookingService.js");
 const { settleRazorpay } = require("./settlement.js");
 const monitor = require("../utils/monitor.js");
@@ -94,6 +96,8 @@ async function checkOrder(p0, { now, gateway, out }) {
         await Payment.updateOne({ _id: p._id, status: { $in: ["created", "pending", "failed"] } }, { $set: { status: "authorized" } });
         return later(p, "The bank authorized a payment but Razorpay has not captured it", out, { uncertain: true, now });
     }
+    // For other dates (services/dateChange.js): the booking itself is fine, only this payment is open
+    if (p.move) return later(p, "Nothing paid for the new dates yet", out, { now });
     const b = await Booking.findById(p.booking).select("status payment").lean();
     if (!b) { out.resolved++; return resolve(p, "The booking no longer exists and nothing was captured."); }
     if (b.status === "confirmed" && String(b.payment || "") !== idOf(p)) { out.resolved++; return resolve(p, "The booking was paid with another payment; nothing was captured on this order."); }
@@ -107,12 +111,14 @@ async function checkOrder(p0, { now, gateway, out }) {
 async function attachPaid(p, out) {
     const b = await Booking.findById(p.booking).select("status payment code cancel").lean();
     if (!b || String(b.payment || "") === idOf(p)) return;
-    const refundTried = b.cancel && b.cancel.refundStatus && b.cancel.refundStatus !== "none";
+    // Paid for other dates: used, or sent back in full. A refund that was saved already is followed in runRefunds.
+    if (p.move && await RefundPart.exists({ payment: p._id, kind: "unused" })) return;
+    const refundTried = !p.move && b.cancel && b.cancel.refundStatus && b.cancel.refundStatus !== "none";
     if (b.status === "cancelled" && refundTried) return;
     out.checked++;
     const r = await svc.confirmPaid(b._id, p);
     out.resolved++;
-    const what = r && r.refunded ? "refunded (dates were gone)" : r && r.duplicate ? "refunded as a duplicate" : r && r.already ? "already settled" : "confirmed";
+    const what = r && r.moved ? "used for the new dates" : r && r.refunded ? "refunded (dates were gone)" : r && r.duplicate ? "refunded as a duplicate" : r && r.already ? "already settled" : "confirmed";
     if (r && !r.already) out.confirmed++;
     await monitor.event("reconcile", `Captured payment ${p.providerPaymentId || idOf(p)} for ${b.code} was not attached to its booking: ${what}.`, { meta: { payment: idOf(p) } });
 }
@@ -157,8 +163,9 @@ async function runPayments({ now = new Date(), gateway = payments, limit = 50 } 
     const paid = await Payment.aggregate([
         { $match: { status: "paid", duplicateOf: { $exists: false }, refundClaimedAt: { $exists: false }, failureReason: { $exists: false },
             updatedAt: { $lt: new Date(+now - STALE), $gt: new Date(+now - MAX_AGE) } } },
-        { $lookup: { from: Booking.collection.name, localField: "booking", foreignField: "_id", as: "b", pipeline: [{ $project: { payment: 1 } }] } },
-        { $match: { $expr: { $ne: [{ $first: "$b.payment" }, "$_id"] } } },
+        { $lookup: { from: Booking.collection.name, localField: "booking", foreignField: "_id", as: "b", pipeline: [{ $project: { payment: 1, extraPayments: 1 } }] } },
+        // Also fine: a payment for new dates that the booking has (booking.extraPayments)
+        { $match: { $expr: { $and: [{ $ne: [{ $first: "$b.payment" }, "$_id"] }, { $not: [{ $in: ["$_id", { $ifNull: [{ $first: "$b.extraPayments" }, []] }] }] }] } } },
         { $project: { b: 0 } },
         { $sort: { updatedAt: 1 } },
         { $limit: limit }
@@ -193,7 +200,7 @@ async function settleRequested(b, { now, gateway, out }) {
     if (found) {
         const st = OURS(found.status);
         const set = { "cancel.refundStatus": st, "cancel.refundId": found.id, "cancel.refundTest": !!found.test, "cancel.refundUpdatedAt": now, "cancel.refundInitiatedAt": b.cancel.refundRequestedAt || now,
-            paymentStatus: Number(found.amountPaise) >= Math.round(b.total * 100) ? "refunded" : "partially_refunded" };
+            paymentStatus: Number(found.amountPaise) >= Math.round((b.total - refunds.others(b)) * 100) ? "refunded" : "partially_refunded" };
         if (st === "processed") set["cancel.refundProcessedAt"] = now;
         if (found.arn) set["cancel.refundArn"] = found.arn;
         const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "requested" }, { $set: set }, { returnDocument: "after" });
@@ -220,6 +227,18 @@ async function runRefunds({ now = new Date(), gateway = payments, limit = 50 } =
     for (const b of stuck) {
         try { await settleRequested(b, { now, gateway, out }); } catch (e) { out.errors++; await monitor.capture(e, { area: "reconcile", meta: { booking: idOf(b) } }); }
     }
+    // The server stopped right after a cancellation, before its refund was even started: no money was sent. An admin sends it.
+    const never = await Booking.find({ status: "cancelled", paymentStatus: "paid", "cancel.refundStatus": "none", "cancel.refundAmount": { $gt: 0 }, "cancel.at": { $lt: new Date(+now - REFUND_STUCK), $gt: new Date(+now - MAX_AGE) } }).select("_id").limit(limit).lean();
+    for (const b of never) {
+        const upd = await Booking.findOneAndUpdate({ _id: b._id, "cancel.refundStatus": "none" }, { $set: { "cancel.refundStatus": "failed", "cancel.refundUpdatedAt": now, "cancel.refundError": "The refund was never started, so no money was sent. It can be sent safely from Admin > Payments." } }, { returnDocument: "after" });
+        if (!upd) continue;
+        out.checked++; out.discrepancies++;
+        await monitor.event("reconcile", `Refund for ${upd.code} was never started; marked failed for an admin to send.`, { level: "warning", meta: { booking: idOf(upd) } });
+        await refunds.tell(upd);
+    }
+    // The other refunds: cheaper dates, extra payments of cancelled bookings, payments for dates that were gone
+    try { await refundParts.sweep({ now, gateway, out, stuck: REFUND_STUCK, poll: REFUND_POLL, limit }); }
+    catch (e) { out.errors++; await monitor.capture(e, { area: "reconcile" }); }
     // Refunds still with the bank: ask once a day (the 10-day "attention" sweep stays in refunds.sweepLate)
     if (gateway.MODE === "razorpay") {
         const waiting = await Booking.find({ "cancel.refundStatus": { $in: ["initiated", "attention"] }, "cancel.refundId": { $exists: true },
@@ -243,8 +262,9 @@ async function unresolved() {
         Booking.find({ $or: [{ "cancel.refundStatus": { $in: ["failed", "attention"] } }, { "cancel.refundStatus": "requested", "cancel.refundUpdatedAt": { $lt: new Date(Date.now() - REFUND_STUCK) } }] })
             .sort({ "cancel.refundUpdatedAt": -1 }).limit(50).select("code guestName total cancel paymentStatus").lean()
     ]);
+    const parts = await RefundPart.find({ $or: [{ status: { $in: ["failed", "attention"] } }, { status: { $in: ["due", "requested"] }, updatedAt: { $lt: new Date(Date.now() - REFUND_STUCK) } }] }).sort({ updatedAt: -1 }).limit(50).populate("booking", "code guestName").lean();
     const dupes = await Payment.find({ status: "paid", duplicateOf: { $exists: true }, refundClaimedAt: { $exists: false }, failureReason: { $exists: true } }).limit(50).lean();
-    return { payments: pays, refunds: refundsOpen, duplicates: dupes };
+    return { payments: pays, refunds: refundsOpen, parts, duplicates: dupes };
 }
 
 // An admin looked at a discrepancy and settled it by hand (with a note, kept on the payment and in the log)

@@ -116,7 +116,7 @@ describe("pdf slip", () => {
 describe("templates render", () => {
   const views = path.join(__dirname, "..", "views");
   const L = { inr: n => "₹" + n, fmtDate: d => String(d), fmtDay: d => String(d), fmtDateTime: d => String(d), STAGES: { confirmed: { label: "Confirmed", cls: "ok" } }, currentUser: { _id: "u", username: "bh", role: "admin", emailVerified: false }, flash: null, devVerifyLink: "/x", pageTitle: "t" };
-  const render = (f, data) => new Promise((res, rej) => ejs.renderFile(path.join(views, f), { ...L, ...data }, { views: [views] }, (e, h) => e ? rej(e) : res(h)));
+  const render = (f, data) => new Promise((res, rej) => ejs.renderFile(path.join(views, f), { t: (s) => s, ...L, ...data }, { views: [views] }, (e, h) => e ? rej(e) : res(h)));
   const bk = { _id: "b1", code: "STY-AB12CD", listing: "l1", checkIn: new Date(), checkOut: new Date(), nights: 2, guests: 2, guestName: "G", pricePerNight: 1000, subtotal: 2000, serviceFee: 160, tax: 240, taxRate: 0.12, total: 2400, paymentStatus: "paid", status: "confirmed", snapshot: { title: "T", location: "L", country: "C" }, createdAt: new Date() };
   // layout() ejs-mate ke bina nahi chalta, isliye yahan sirf body fragment compile check
   for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "bookings/inbox.ejs", "bookings/price-lines.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "users/twofa.ejs", "users/login2fa.ejs", "listings/saved.ejs", "listings/index.ejs", "listings/show.ejs", "home.ejs", "includes/verify-banner.ejs", "includes/navbar.ejs", "includes/footer.ejs"]) {
@@ -669,6 +669,42 @@ describe("map tools: sun, distance, weather, drawing, trip", () => {
     const id = "a".repeat(24);
     assert.deepEqual(parseStops(`${id}*3,${id}*1`), [{ id, nights: 3 }, { id, nights: 1 }]);
     for (const bad of [undefined, "", { $gt: "" }, id, id + "*0", id + "*1.5", id + "*999", id + "*2*3", "x*2", Array(MAX_STOPS + 1).fill(id + "*1").join()]) assert.equal(parseStops(bad), null, String(bad));
+  });
+});
+
+describe("Hindi", () => {
+  const fs = require("fs"), path = require("path"), vm = require("vm");
+  const i18n = require("../utils/i18n.js"), { PAGES, MESSAGES } = require("../utils/i18n-pages.js");
+  const root = path.join(__dirname, ".."), hi = i18n.translator("hi");
+  const files = (dir, end) => fs.readdirSync(path.join(root, dir), { recursive: true }).map(String).filter(f => f.endsWith(end)).map(f => path.join(root, dir, f));
+  const texts = (file, fn) => [...fs.readFileSync(file, "utf8").matchAll(new RegExp("\\b(?:" + fn + ")\\(\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*')\\s*([,)])", "g"))].map(m => vm.runInNewContext(m[1]));
+  const holes = (s) => [...new Set(s.match(/\{\w+\}/g) || [])].sort().join();
+  it("every text on a page has a Hindi entry", () => {
+    const all = files("views", ".ejs").flatMap(f => texts(f, "t").map(k => [path.basename(f), k]));
+    assert.ok(all.length > 500, "found " + all.length);
+    assert.deepEqual(all.filter(([, k]) => !i18n.HI[k]), []);
+  });
+  it("every text of the browser scripts has a Hindi entry", () => {
+    const box = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(root, "public/js/hi.js"), "utf8"), box);
+    const all = [...files("public/js", ".js"), path.join(root, "views/listings/show.ejs")].flatMap(f => texts(f, "T|stayoraT").map(k => [path.basename(f), k])).filter(([f, k]) => f !== "hi.js" && /[A-Za-z]/.test(k) && k !== "English");   // "English": a comment in ask.js
+    assert.ok(all.length > 50, "found " + all.length);
+    assert.deepEqual(all.filter(([, k]) => !box.window.stayoraHi[k]), []);
+    for (const [k, v] of Object.entries(box.window.stayoraHi)) if (typeof v === "string") assert.equal(holes(v), holes(k), k);
+  });
+  it("the values in a text are the same in both languages", () => {
+    for (const [k, v] of Object.entries({ ...PAGES, ...MESSAGES })) assert.equal(holes(v), holes(k), k);
+  });
+  it("messages made on the server are translated whole or not at all", () => {
+    assert.equal(hi("Logged out of 3 other devices."), "3 और डिवाइस लॉग आउट किए।");
+    assert.equal(hi("₹9,000 did not arrive. Please check your bank details."), "₹9,000 नहीं पहुँचे। कृपया अपनी बैंक जानकारी जाँचें।");
+    assert.equal(hi("₹9,000 did not arrive. Something nobody translated."), "₹9,000 did not arrive. Something nobody translated.");
+    assert.ok(/^अब 18 मार्च से 2 अप्रैल/.test(hi("now 18 Mar to 2 Apr")), hi("now 18 Mar to 2 Apr"));
+    assert.equal(i18n.translator("en")("Logged out of 3 other devices."), "Logged out of 3 other devices.");
+  });
+  it("dates and counts follow the language", () => {
+    const d = new Date("2027-03-05T00:00:00Z"), h = i18n.formats("hi"), e = i18n.formats("en");
+    assert.match(h.fmtDate(d), /मार्च/); assert.match(e.fmtDate(d), /Mar/);
+    assert.equal(h.nightsText(2), "2 रातें"); assert.equal(e.nightsText(1), "1 night");
   });
 });
 

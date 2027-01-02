@@ -19,6 +19,7 @@ const STATUS_TONE = { created: "done", pending: "warn", authorized: "warn", paid
 const paymentSchema = new Schema({
     booking:  { type: Schema.Types.ObjectId, ref: "Booking", required: true, index: true },
     user:     { type: Schema.Types.ObjectId, ref: "User", required: true },
+    move:     { type: Schema.Types.ObjectId, ref: "DateMove" },                // pays the difference for other dates, not the booking itself
     provider: { type: String, enum: ["razorpay", "sandbox"], required: true },
     test:     { type: Boolean, default: true },                               // test-mode payment: no real money
     providerOrderId:   { type: String, index: true },

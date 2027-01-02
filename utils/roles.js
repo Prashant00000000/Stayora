@@ -3,7 +3,7 @@
 //
 // A user is an admin when role === "admin". Which admin pages and actions they get depends on adminRole:
 //   super       everything, including giving and taking admin roles and the security log
-//   finance     payments, refunds (and approving large refunds), reconciliation, booking exports
+//   finance     payments, refunds (and approving large refunds), host payouts, reconciliation, booking exports
 //   support     support tickets and call requests, warnings to users, reports on reviews and listings
 //   operations  listing approvals, hiding listings, demo flags, reports, announcements, coupons, booking exports
 //
@@ -19,6 +19,7 @@ const PERMISSIONS = {
     "refunds.issue":       ["super", "finance"],
     "refunds.approve":     ["super", "finance"],
     "reconcile.run":       ["super", "finance"],
+    "payouts.manage":      ["super", "finance"],                            // what hosts are owed, their bank details, payouts
     "bookings.export":     ["super", "finance", "operations"],
     "listings.review":     ["super", "operations"],
     "listings.moderate":   ["super", "operations"],                         // hide / unhide / demo flag

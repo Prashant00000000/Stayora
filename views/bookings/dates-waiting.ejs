@@ -1,0 +1,11 @@
+<%# A change to more expensive dates that waits for its payment. b: the booking, m: services/dateChange.js waiting(b), or null -%>
+<% if (m) { const _min = Math.max(1, Math.ceil((new Date(m.holdExpiresAt) - Date.now()) / 60000)); %>
+<div class="ap-note ap-note-warn cd-wait">
+  <i class="fa-regular fa-clock"></i>
+  <div><strong><%= t('Your new dates are not booked yet') %></strong>
+    <p><%= t('{a} to {b}', { a: fmtDate(m.to.checkIn), b: fmtDate(m.to.checkOut) }) %>. <%= _min === 1 ? t('We hold them for one more minute, until you have paid {n}.', { n: inr(m.diff) }) : t('We hold them for {m} more minutes, until you have paid {n}.', { m: _min, n: inr(m.diff) }) %></p>
+    <div class="cd-wait-act"><a class="sx-btn" href="/bookings/<%= b._id %>/change-dates/pay"><%= t('Pay {n}', { n: inr(m.diff) }) %></a>
+      <form method="POST" action="/bookings/<%= b._id %>/change-dates/keep"><button class="sx-btn sx-btn-ghost" type="submit"><%= t('Keep my old dates') %></button></form></div>
+  </div>
+</div>
+<% } %>

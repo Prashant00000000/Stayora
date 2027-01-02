@@ -48,9 +48,24 @@ async function withLock(name, ttlMs, fn) {
     }
 }
 
-const lastRuns = () => JobLock.find().lean();
+/**
+ * One at a time for the same name. Others wait for their turn, at most waitMs, then get { busy: true }.
+ * Nothing stays in the database afterwards. Like above: the work itself must still be safe when two run at once.
+ */
+async function inTurn(name, fn, { ttlMs = 30000, waitMs = 8000 } = {}) {
+    const _id = "turn:" + name, end = Date.now() + waitMs;
+    let owner;
+    while (!(owner = await acquire(_id, ttlMs))) {
+        if (Date.now() >= end) return { busy: true };
+        await new Promise(ok => setTimeout(ok, 50 + Math.random() * 100));
+    }
+    try { return await fn(); }
+    finally { await JobLock.deleteOne({ _id, owner }).catch(() => { }); }
+}
+
+const lastRuns = () => JobLock.find({ _id: { $not: /^turn:/ } }).lean();
 
 // Just record that a job ran (for jobs that don't need a lease, like the cron entry point itself)
 const markRun = (name, now = new Date()) => JobLock.updateOne({ _id: name }, { $set: { lastStartedAt: now, lastFinishedAt: now } }, { upsert: true });
 
-module.exports = { acquire, release, withLock, lastRuns, markRun, JobLock };
+module.exports = { acquire, release, withLock, inTurn, lastRuns, markRun, JobLock };

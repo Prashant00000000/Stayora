@@ -1,0 +1,37 @@
+<% layout('layouts/boilerplate') %>
+<% const _wish = new Set(wishIds); %>
+<div class="ix sl">
+  <div class="sx-pagehead" data-tone="beach"><div><a class="qa-back" href="/wishlist#together"><i class="fa-solid fa-arrow-left"></i> <%= t('Wishlist') %></a><h1><%= list.name %></h1><p><%= listings.length === 1 ? t('1 stay') : t('{n} stays', { n: listings.length }) %> · <%= people.length === 1 ? t('1 person') : t('{n} people', { n: people.length }) %></p></div><%- include('../includes/house', { key: 'beach' }) %></div>
+
+  <section class="ap-card sl-top">
+    <div class="sl-invite">
+      <h3><%= t('Invite friends') %></h3>
+      <p class="ap-mute"><%= t('Anyone with this link can join the list after logging in.') %></p>
+      <div class="sl-link"><input id="slLink" type="text" readonly value="<%= invite %>" aria-label="<%= t('Invite link') %>"><button class="sx-btn" type="button" id="slCopy" data-done="<%= t('Copied') %>" data-title="<%= list.name %>"><i class="fa-regular fa-copy"></i> <span><%= t('Copy link') %></span></button></div>
+      <% if (isOwner) { %><form method="POST" action="/lists/<%= list._id %>/link"><button class="sl-plain" type="submit" data-confirm="<%= t('Make a new link? The old one stops working.') %>"><%= t('Make a new link') %></button></form><% } %>
+    </div>
+    <div class="sl-people"><h3><%= t('On this list') %></h3>
+      <ul><% people.forEach(p => { %><li><span class="qa-av" aria-hidden="true"><%= p.name.charAt(0).toUpperCase() %><%- avatarImg(p.user, 36) %></span><b><%= p.name %></b><small><%= p.me ? t('You') : '' %><%= p.me && p.owner ? ' · ' : '' %><%= p.owner ? t('Made the list') : '' %></small>
+        <% if (!p.owner && (p.me || isOwner)) { %><form method="POST" action="/lists/<%= list._id %>/members/<%= p.id %>/remove"><button class="sl-plain" type="submit" data-confirm="<%= p.me ? t('Leave this list?') : t('Take {name} off this list?', { name: p.name }) %>"><%= p.me ? t('Leave') : t('Remove') %></button></form><% } %></li><% }) %></ul>
+    </div>
+  </section>
+
+  <% if (listings.length) { %>
+  <div class="lc-grid">
+    <% listings.forEach((l, n) => { %><div class="sl-item" id="s<%= l._id %>">
+      <%- include('../includes/listing-card', { l, wished: _wish.has(String(l._id)), nextPath: '/lists/' + list._id, eager: n === 0 }) %>
+      <div class="sl-bar">
+        <form method="POST" action="/lists/<%= list._id %>/stays/<%= l._id %>/vote"><button class="sl-vote<%= l.voted ? ' on' : '' %>" type="submit" aria-pressed="<%= l.voted %>" title="<%= l.voters %>"><i class="fa-<%= l.voted ? 'solid' : 'regular' %> fa-thumbs-up"></i> <%= l.votes === 1 ? t('1 vote') : t('{n} votes', { n: l.votes }) %></button></form>
+        <small><%= t('Added by {name}', { name: l.by }) %></small>
+        <% if (l.canRemove) { %><form method="POST" action="/lists/<%= list._id %>/stays/<%= l._id %>/remove"><button class="sl-plain" type="submit" aria-label="<%= t('Remove from this list') %>: <%= l.title %>"><%= t('Remove') %></button></form><% } %>
+      </div></div><% }) %>
+  </div>
+  <% } else { %><div class="sx-empty"><i class="fa-regular fa-heart"></i><strong><%= t('No stays here yet') %></strong><span><%= t('Save stays with the heart, then add them to this list below.') %></span><a class="sx-btn" href="/listings"><%= t('Explore stays') %></a></div><% } %>
+
+  <section class="ap-card sl-add"><h3><%= t('Add from your wishlist') %></h3>
+    <% if (!more.length) { %><p class="ap-mute"><%= t('Everything you saved is on the list. Tap the heart on more stays, and they show up here.') %></p><% } else { %>
+    <div class="sl-more"><% more.forEach(x => { const _p = photosOf(x)[0]; %><form method="POST" action="/lists/<%= list._id %>/add"><input type="hidden" name="listing" value="<%= x._id %>"><button type="submit"><% if (_p) { %><img src="<%= sized(_p.url, 320) %>" alt="" loading="lazy" data-img-fallback="invisible"><% } %><span><b><%= x.title %></b><small><%= x.location %></small></span><i class="fa-solid fa-plus" aria-hidden="true"></i><span class="sr-only"><%= t('Add') %></span></button></form><% }) %></div><% } %>
+  </section>
+  <% if (isOwner) { %><form class="sl-del" method="POST" action="/lists/<%= list._id %>/delete"><button class="sl-plain" type="submit" data-confirm="<%= t('Delete this list for everybody?') %>"><i class="fa-regular fa-trash-can"></i> <%= t('Delete this list') %></button></form><% } %>
+</div>
+<script src="<%= asset('/js/shared-list.js') %>" defer></script>

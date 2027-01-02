@@ -201,9 +201,8 @@ app.locals.photoLabel = photoUtil.labelOf;
 app.locals.inr = (n) => "\u20B9" + (Number(n) || 0).toLocaleString("en-IN");
 // First and last day the calendar of the search offers
 app.locals.searchDays = () => ({ today: pricing.toISO(pricing.todayIST()), max: pricing.toISO(pricing.addDays(pricing.todayIST(), pricing.RULES.MAX_ADVANCE_DAYS)) });
-app.locals.fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
-app.locals.fmtDay = (d) => d ? new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
-app.locals.fmtDateTime = (d) => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+Object.assign(app.locals, i18n.formats("en"));   // fmtDate, fmtDay, fmtDateTime, nightsText...; in Hindi for a page in Hindi (below)
+app.locals.thisYear = () => pricing.todayIST().getUTCFullYear();   // footer
 app.locals.CANCELLATION_POLICY = pricing.cancellationPolicyText();   // utils/pricing.js ke RULES se
 // Bhasha: har request apni (cookie se) set karti hai; ye default un pages ke liye jo middleware se pehle error dein
 app.locals.t = i18n.translator("en");
@@ -335,6 +334,11 @@ app.use((req, res, next) => {
     res.locals.lang = i18n.langOf(req);
     res.locals.currentPath = req.method === "GET" ? safePath(req.originalUrl.slice(0, 500)) : "/";
     res.locals.t = i18n.translator(res.locals.lang);
+    if (res.locals.lang !== "en" && !/^\/admin(\/|$)/.test(req.path)) Object.assign(res.locals, i18n.formats(res.locals.lang));   // the admin pages are in English
+    if (res.locals.lang !== "en") {   // short messages that a page shows after a fetch
+        const json = res.json.bind(res), tr = (v) => typeof v === "string" ? res.locals.t(v) : v;
+        res.json = (body) => json(body && typeof body === "object" && (body.message || body.couponError) ? { ...body, message: tr(body.message), couponError: tr(body.couponError) } : body);
+    }
     res.locals.siteUrl = seo.baseUrl(req);
     // Admin ki nayi warning (jo user ne abhi "I understand" nahi kiya)
     const ws = (req.user && req.user.warnings) || [];
@@ -1350,8 +1354,9 @@ app.use(require("./routes/reviewReply.js")({ User, Listing, Review, wrapAsync, E
 app.use(require("./routes/reviewPhotos.js")({ Listing, Review, wrapAsync, Expresserror, isLoggedIn, makeLimiter, wantsJson }));
 
 // Host dashboard + Admin panel
-app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash }));
+app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }));
 app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
+app.use(require("./routes/payouts.js")({ wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter }));   // after admin.js: its /admin checks and log run first
 
 // Guest <-> host messages + inbox
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
@@ -1368,6 +1373,8 @@ app.use(require("./routes/extras.js")({ Listing, User, wrapAsync, Expresserror, 
 
 // Wishlist
 app.use(require("./routes/trip.js")({ Listing, wrapAsync, makeLimiter, VISIBLE }));
+app.use(require("./routes/push.js")({ isLoggedIn, wrapAsync, makeLimiter }));
+app.use(require("./routes/sharedLists.js")({ Listing, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter, fetchCards }));
 app.use(require("./routes/wishlist.js")({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }));
 
 // Footer pages (Help, Safety, Contact, Privacy, Terms ...)

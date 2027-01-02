@@ -41,9 +41,11 @@ const bookingSchema = new Schema({
     demo: { type: Boolean },                                                  // booked on a sample (demo) listing: always a test payment, never real money
     holdExpiresAt: { type: Date },                                            // payment ke liye dates kab tak rukti hain
     payment: { type: Schema.Types.ObjectId, ref: "Payment" },
+    extraPayments: { type: [{ type: Schema.Types.ObjectId, ref: "Payment" }], default: undefined },   // paid later, for dates that cost more
 
-    // Every time the guest moved the booking to other dates (services/dateChange.js)
-    dateChanges: { type: [{ _id: false, at: Date, fromCheckIn: Date, fromCheckOut: Date, toCheckIn: Date, toCheckOut: Date }], default: undefined },
+    // Every time the guest moved the booking to other dates (services/dateChange.js). diff: what the new dates cost more (or less, below 0).
+    // total is always what the guest has paid in the end: all payments minus what went back.
+    dateChanges: { type: [{ _id: false, at: Date, fromCheckIn: Date, fromCheckOut: Date, toCheckIn: Date, toCheckOut: Date, diff: Number, move: { type: Schema.Types.ObjectId, ref: "DateMove" } }], default: undefined },
 
     checkedInAt: { type: Date },
     checkedInBy: { type: Schema.Types.ObjectId, ref: "User" },
@@ -55,6 +57,8 @@ const bookingSchema = new Schema({
         reason: { type: String, maxlength: 300 },
         refundPercent: Number,
         refundAmount: Number,
+        // Paid extra for new dates: these parts of refundAmount go back on extraPayments (Models/refundPart.js). The fields below are about the first payment
+        others: { type: [{ _id: false, payment: { type: Schema.Types.ObjectId, ref: "Payment" }, amount: Number }], default: undefined },
         // none = no refund due. The rest follow the payment gateway: "initiated" only after the gateway accepted the
         // refund, "processed" only when the gateway says so. Never set from what the browser sends.
         refundStatus: { type: String, enum: ["none", "not_eligible", "requested", "pending", "initiated", "processing", "processed", "credited", "failed", "attention"], default: "none" },

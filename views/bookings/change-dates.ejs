@@ -1,50 +1,58 @@
 <% layout('layouts/boilerplate') %>
 <%
-  const b = booking, snap = b.snapshot || {}, n = (k) => k + ' night' + (k > 1 ? 's' : '');
+  const b = booking, snap = b.snapshot || {}, n = (k) => k === 1 ? t('1 night') : t('{n} nights', { n: k });
   // "6 to 9 Jan", "30 Jan to 2 Feb"; the year only when it isn't the year of the booking
-  const part = (d, o) => new Date(d).toLocaleDateString('en-IN', { ...o, timeZone: 'UTC' });
+  const part = (d, o) => new Date(d).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { ...o, timeZone: 'UTC' });
   const short = (a, z) => {
     const m = [a, z].map(d => part(d, { month: 'short' })), y = part(z, { year: 'numeric' });
-    return part(a, { day: 'numeric' }) + (m[0] === m[1] ? '' : ' ' + m[0]) + ' to ' + part(z, { day: 'numeric' }) + ' ' + m[1] + (y === part(b.checkIn, { year: 'numeric' }) ? '' : ' ' + y);
+    return t('{a} to {b}', { a: part(a, { day: 'numeric' }) + (m[0] === m[1] ? '' : ' ' + m[0]), b: part(z, { day: 'numeric' }) + ' ' + m[1] + (y === part(b.checkIn, { year: 'numeric' }) ? '' : ' ' + y) });
+  };
+  const gap = (d) => d ? (d > 0 ? '+' : '−') + inr(Math.abs(d)) : t('Same price');
+  // Words for public/js/change-dates.js
+  const say = {
+    loc: lang === 'hi' ? 'hi-IN' : 'en-IN', range: t('{a} to {b}'), one: t('1 night'), more: t('{n} nights'), pick: t('Pick dates'), pickNew: t('Pick new dates'), pickOut: t('Pick your checkout'), checking: t('Checking…'),
+    other: t('Pick other dates'), go: t('Change dates'), goPay: t('Pay {n} and change dates'), goBack: t('Change dates, get {n} back'), toPay: t('To pay'), toGet: t('You get back'), paid: t('You already paid {n}'),
+    total: t('New price {a}. You already paid {b}.'), again: t('Please try again.'), fail: t("Couldn't check these dates. Please try again."), noCal: t("Couldn't load the calendar. Please refresh the page."), first: t('Please choose your new dates first.'), booked: t('Booked'), now: t('Your dates now')
   };
 %>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
 <div class="ap">
-  <a class="ap-back" href="/bookings/<%= b._id %>"><i class="fa-solid fa-chevron-left"></i> Back to booking</a>
-  <div class="sx-pagehead" data-tone="mountain"><div><h1>Change dates</h1><p><%= snap.title %></p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
+  <a class="ap-back" href="/bookings/<%= b._id %>"><i class="fa-solid fa-chevron-left"></i> <%= t('Back to booking') %></a>
+  <div class="sx-pagehead" data-tone="mountain"><div><h1><%= t('Change dates') %></h1><p><%= snap.title %></p></div><%- include('../includes/house', { key: 'mountain' }) %></div>
+  <%- include('dates-waiting', { b, m: waiting }) %>
 
-  <div class="cd-grid" id="cd" data-url="/bookings/<%= b._id %>/change-dates/quote" data-taken="<%= JSON.stringify(taken) %>" data-today="<%= today %>" data-max="<%= maxDate %>" data-in="<%= curIn %>" data-out="<%= curOut %>">
+  <div class="cd-grid" id="cd" data-url="/bookings/<%= b._id %>/change-dates/quote" data-taken="<%= JSON.stringify(taken) %>" data-today="<%= today %>" data-max="<%= maxDate %>" data-in="<%= curIn %>" data-out="<%= curOut %>" data-paid="<%= b.total %>" data-say="<%= JSON.stringify(say) %>">
     <section class="ap-card">
-      <h3>Pick your new dates</h3>
-      <p class="ap-mute">They have to cost the same as your booking, so you don't pay anything extra.</p>
+      <h3><%= t('Pick your new dates') %></h3>
+      <p class="ap-mute"><%= t('They may cost more or less than your booking. You pay only the difference, or it goes back to you.') %></p>
       <% if (fits.length) { %>
-        <p class="cd-label" id="cdFits">Free at the same price</p>
+        <p class="cd-label" id="cdFits"><%= t('Free, and close to your dates') %></p>
         <div class="cd-fits" role="group" aria-labelledby="cdFits">
-          <% fits.forEach(f => { %><button type="button" class="cd-fit" aria-pressed="false" data-in="<%= f.in %>" data-out="<%= f.out %>"><%= short(f.in, f.out) %></button><% }) %>
+          <% fits.forEach(f => { %><button type="button" class="cd-fit" aria-pressed="false" data-in="<%= f.in %>" data-out="<%= f.out %>"><%= short(f.in, f.out) %> <small class="<%= f.diff > 0 ? '' : 'good' %>"><%= gap(f.diff) %></small></button><% }) %>
         </div>
-        <p class="cd-label">Or choose in the calendar</p>
+        <p class="cd-label"><%= t('Or choose in the calendar') %></p>
       <% } else { %>
-        <div class="ap-note ap-note-warn"><i class="fa-solid fa-circle-info"></i><div>We found no other free <%= n(b.nights) %> at the same price. You can still try other dates below, or cancel for a full refund and book again.</div></div>
+        <div class="ap-note ap-note-warn"><i class="fa-solid fa-circle-info"></i><div><%= t('We found no other free {nights}. You can still try other dates below, or cancel for a full refund and book again.', { nights: n(b.nights) }) %></div></div>
       <% } %>
       <div class="cd-cal" id="cdCal"><input type="text" id="cdRange" class="bw-hidden-input" readonly tabindex="-1" aria-hidden="true"></div>
-      <p class="cd-key"><span class="now">Your dates now</span><span class="off">Booked</span></p>
+      <p class="cd-key"><span class="now"><%= t('Your dates now') %></span><span class="off"><%= t('Booked') %></span></p>
     </section>
 
     <aside class="ap-card cd-side">
       <div class="cd-sum">
-        <h3>Your change</h3>
+        <h3><%= t('Your change') %></h3>
         <dl>
-          <div><dt>Now</dt><dd><%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %><small><%= n(b.nights) %></small></dd></div>
-          <div class="new"><dt>New</dt><dd id="cdNew">Pick dates<small id="cdNights"></small></dd></div>
-          <div><dt>To pay</dt><dd><%= inr(0) %><small>You already paid <%= inr(b.total) %></small></dd></div>
+          <div><dt><%= t('Now') %></dt><dd><%= t('{a} to {b}', { a: fmtDate(b.checkIn), b: fmtDate(b.checkOut) }) %><small><%= n(b.nights) %></small></dd></div>
+          <div class="new"><dt><%= t('New') %></dt><dd id="cdNew"><%= say.pick %><small id="cdNights"></small></dd></div>
+          <div id="cdMoney"><dt id="cdPayLabel"><%= say.toPay %></dt><dd><span id="cdPay"><%= inr(0) %></span><small id="cdPayNote"><%= t('You already paid {n}', { n: inr(b.total) }) %></small></dd></div>
         </dl>
-        <p class="ap-mute">Your booking stays as it is until you press the button. You can change the dates <%= left === 1 ? 'one more time' : left + ' more times' %>.</p>
+        <p class="ap-mute"><%= t('Your booking stays as it is until the change is done.') %> <%= left === 1 ? t('You can change the dates one more time.') : t('You can change the dates {n} more times.', { n: left }) %></p>
       </div>
       <div class="cd-act">
         <p class="cd-msg" id="cdMsg" role="status" aria-live="polite" hidden></p>
         <form method="POST" action="/bookings/<%= b._id %>/change-dates" id="cdForm">
-          <input type="hidden" name="checkIn" id="cdIn"><input type="hidden" name="checkOut" id="cdOut">
-          <button class="sx-btn" type="submit" id="cdGo" disabled><i class="fa-regular fa-calendar-check"></i> <span id="cdGoTxt">Pick new dates</span></button>
+          <input type="hidden" name="checkIn" id="cdIn"><input type="hidden" name="checkOut" id="cdOut"><input type="hidden" name="diff" id="cdDiff" value="0">
+          <button class="sx-btn" type="submit" id="cdGo" disabled><i class="fa-regular fa-calendar-check"></i> <span id="cdGoTxt"><%= say.pickNew %></span></button>
         </form>
       </div>
     </aside>

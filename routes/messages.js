@@ -7,6 +7,8 @@ const Message = require("../Models/message.js");
 const Question = require("../Models/question.js");
 const pricing = require("../utils/pricing.js");
 const { sendMail, templates } = require("../utils/mailer.js");
+const push = require("../services/push.js");
+const { afterResponse } = require("../utils/afterResponse.js");
 
 const bodySchema = Joi.object({
     body: Joi.string().trim().min(1).max(1000).required().messages({ "string.empty": "Write a message first", "string.max": "A message can be at most 1,000 characters", "any.required": "Write a message first" })
@@ -23,6 +25,8 @@ function readBody(src) {
     const body = clean(value.body);
     return body ? { body, error: "" } : { body, error: "Write a message first" };
 }
+/** A chat message on the phone: a newer one of the same conversation takes the place of the last. */
+const pushMessage = (to, fromName, body, link) => afterResponse("push", () => push.send(to, { title: `Message from ${fromName}`, body: body.slice(0, 160), link, tag: "chat:" + link }, { soon: true }));
 const shape = (m, uid) => ({ id: String(m._id), mine: String(m.from) === uid, body: m.body, at: m.createdAt, read: !!m.readAt });
 
 // Kya is booking par abhi baat ho sakti hai?
@@ -73,10 +77,11 @@ module.exports = function ({ Booking, User, wrapAsync, Expresserror, isLoggedIn,
         const recent = await Message.exists({ booking: b._id, from: req.user._id, to: other, createdAt: { $gt: new Date(Date.now() - EMAIL_GAP_MS) } });
         const m = await Message.create({ booking: b._id, from: req.user._id, to: other, body });
 
+        const fromName = isGuest ? (b.guestName || req.user.username) : (req.user.name || req.user.username);
+        await pushMessage(other, fromName, body, back);
         if (!recent) {
             await User.findById(other).select("email").lean().then(u => {
                 if (!u || !u.email) return;
-                const fromName = isGuest ? (b.guestName || req.user.username) : (req.user.name || req.user.username);
                 return sendMail({ to: u.email, ...templates.newMessage(b, fromName, body, `${baseUrl(req)}/bookings/${b._id}#chat`) });
             }).catch(e => console.error("[message mail]", e.message));
         }
@@ -123,5 +128,6 @@ module.exports = function ({ Booking, User, wrapAsync, Expresserror, isLoggedIn,
 module.exports.canChat = canChat;
 module.exports.readBody = readBody;
 module.exports.shape = shape;
+module.exports.pushMessage = pushMessage;
 module.exports.baseUrl = baseUrl;
 module.exports.EMAIL_GAP_MS = EMAIL_GAP_MS;

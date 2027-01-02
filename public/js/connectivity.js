@@ -15,6 +15,7 @@
 // sessionStorage. Payment pages are not touched (their own scripts handle errors).
 (function () {
     "use strict";
+    var T = window.stayoraT || function (s) { return s; };
     if (window.__stayoraConn) return;   // loaded twice: keep the first
 
     var HEALTH = "/healthz";
@@ -22,12 +23,12 @@
     var BACK_MS = 4000;                  // how long "back online" stays
     var RETRY_MS = [5000, 10000, 20000, 40000, 60000];
     var MSG = {
-        offline: "You're offline. Check your internet connection. Some Stayora features may be temporarily unavailable.",
-        server: "Stayora can't be reached right now. Your internet connection is working, and we'll keep checking.",
-        back: "You're back online! You can continue using Stayora.",
-        serverBack: "Stayora is reachable again. You can continue using Stayora.",
-        heldOffline: "You're offline, so this wasn't sent. Your entries are still here. Send it again when you're back online.",
-        heldServer: "Stayora can't be reached right now, so this wasn't sent. Your entries are still here. Try again in a moment."
+        offline: T("You're offline. Check your internet connection. Some Stayora features may be temporarily unavailable."),
+        server: T("Stayora can't be reached right now. Your internet connection is working, and we'll keep checking."),
+        back: T("You're back online! You can continue using Stayora."),
+        serverBack: T("Stayora is reachable again. You can continue using Stayora."),
+        heldOffline: T("You're offline, so this wasn't sent. Your entries are still here. Send it again when you're back online."),
+        heldServer: T("Stayora can't be reached right now, so this wasn't sent. Your entries are still here. Try again in a moment.")
     };
     var ICON = { offline: "fa-wifi", server: "fa-server", ok: "fa-circle-check" };
 
@@ -50,7 +51,7 @@
         retryBtn = document.createElement("button");
         retryBtn.type = "button";
         retryBtn.className = "sx-conn-retry";
-        retryBtn.textContent = "Try again";
+        retryBtn.textContent = T("Try again");
         retryBtn.addEventListener("click", function () { check(); });   // only asks /healthz, never re-sends anything
         var close = document.createElement("button");
         close.type = "button";

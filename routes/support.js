@@ -23,6 +23,7 @@ const alerts = require("../services/adminAlerts.js");
 const callQueue = require("../services/callQueue.js");
 const sla = require("../services/supportSla.js");
 const refunds = require("../services/refunds.js");
+const refundParts = require("../services/refundParts.js");
 const { notify } = require("../services/notify.js");
 const { uploadScreenshot, removeFiles } = require("../utils/upload.js");
 const { persistFiles, removeStored, cloudOn } = require("../utils/storage.js");
@@ -139,7 +140,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
         const b = await Booking.findById(id).select("code guest host snapshot checkIn checkOut status paymentStatus total createdAt cancel checkedInAt holdExpiresAt").lean();
         if (!b) return null;
         const uid = String(req.user._id);
-        return (String(b.guest) === uid || (b.host && String(b.host) === uid)) ? b : null;
+        return (String(b.guest) === uid || (b.host && String(b.host) === uid)) ? (await refundParts.attach([b]))[0] : null;
     }
 
     // Admin ko email (agar SUPPORT_NOTIFY_EMAIL set hai) — sirf naye ticket par
@@ -475,6 +476,7 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             SupportTicket.find({ user: t.user, _id: { $ne: t._id } }).sort({ lastMessageAt: -1 }).limit(10).select("ref subject status").lean(),
             User.find({ role: "admin" }).select("username").limit(50).lean()
         ]);
+        await refundParts.attach([booking]);
         const pay = booking && booking.payment ? await Payment.findById(booking.payment).select("provider providerPaymentId providerOrderId amount method brand last4 status failureReason createdAt refunds").lean() : null;
         res.render("admin/ticket.ejs", { pageTitle: `${t.ref} · Support`, tk: t, booking, pay, refundInfo: booking && booking.cancel && booking.cancel.at ? refunds.explain(booking) : null,
             user, others, admins, CATEGORIES, STATUSES, PRIORITIES, TONE, ADMIN_SET, CANNED, CALL_LANGS: LANGS, callPhone, admin: true });
@@ -639,8 +641,8 @@ module.exports = function ({ User, Listing, Booking, wrapAsync, Expresserror, is
             if (c.refundStatus !== "failed" || !(c.refundAmount > 0) || !b.payment) { setFlash(req, "error", "Only a failed refund can be retried."); return res.redirect(back); }
             // Sending money needs the refunds permission; a large one goes through approval on Admin > Payments
             if (!require("../utils/roles.js").can(req.user, "refunds.issue")) { setFlash(req, "error", "Your admin role can't send refunds. Ask a finance admin to retry it from Admin > Payments."); return res.redirect(back); }
-            if (require("../services/refundGuard.js").needsApproval(c.refundAmount)) { setFlash(req, "error", "This refund is large, so it needs a second admin's approval. Request it from Admin > Payments."); return res.redirect(back); }
-            const upd = await refunds.start(b._id, { amount: c.refundAmount, paymentId: b.payment, full: c.refundAmount >= b.total });
+            if (require("../services/refundGuard.js").needsApproval(refunds.mainAmount(b))) { setFlash(req, "error", "This refund is large, so it needs a second admin's approval. Request it from Admin > Payments."); return res.redirect(back); }
+            const upd = await refunds.retry(b);
             const st = upd && upd.cancel ? refunds.LABELS[upd.cancel.refundStatus] : "unchanged";
             await SupportTicket.updateOne({ _id: t._id }, { $push: { notes: { author: req.user._id, authorName: req.user.username, body: `Retried the refund: ${st}.`, at: new Date() } } });
             setFlash(req, upd && upd.cancel && upd.cancel.refundStatus !== "failed" ? "success" : "error", `Refund retry: ${st}.`);

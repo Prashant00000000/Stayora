@@ -1,0 +1,87 @@
+<% layout('layouts/boilerplate') %>
+<%
+  // Real money leads as soon as there is any; test money then gets one quiet line of its own
+  const real = PAYMENTS_LIVE || money.hasReal, m = real ? money.real : money.test, other = real && money.hasTest ? money.test : null;
+  const _stays = (n) => n === 1 ? t('1 stay') : t('{n} stays', { n });
+  const place = (d) => d.method === 'upi' ? t('UPI ID') : t('Bank account');
+  const STATE = { open: [t('On its way'), 'warn'], sent: [t('Sent'), 'ok'], returned: [t('Came back'), 'bad'] };
+%>
+<div class="ap">
+  <a class="ap-back" href="/host"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> <%= t('Host dashboard') %></a>
+  <div class="sx-pagehead" data-tone="luxury"><div><h1><%= t('Payouts') %></h1><p><%= t('Your money for finished stays, and where we send it.') %></p></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+
+  <% if (!real) { %><div class="ap-note rf-test po-test"><i class="fa-solid fa-flask" aria-hidden="true"></i><div><strong><%= t('Test mode') %></strong><p><%= t('Guests pay with test payments here, so these are test amounts and no real money is sent. Everything else works the same.') %></p></div></div><% } %>
+
+  <div class="hd-stats">
+    <div class="hd-stat"><span><%= t('Ready for you') %></span><b><%= inr(m.ready) %></b><small><%= m.stays.length ? _stays(m.stays.length) : t('nothing is waiting') %></small></div>
+    <div class="hd-stat"><span><%= t('On its way') %></span><b><%= inr(m.open) %></b><small><%= t('we are sending it') %></small></div>
+    <div class="hd-stat"><span><%= t('Sent so far') %></span><b><%= inr(m.sent) %></b><small><%= t('all payouts together') %></small></div>
+    <div class="hd-stat"><span><%= t('Still to come') %></span><b><%= inr(m.soon) %></b><small><%= t('stays that are not over yet') %></small></div>
+  </div>
+  <% if (m.check) { %><p class="ap-mute po-line"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> <%= t('{n} waits while we check a payment with the payment provider.', { n: inr(m.check) }) %></p><% } %>
+  <% if (other) { %><p class="ap-mute po-line"><i class="fa-solid fa-flask" aria-hidden="true"></i> <%= t('Bookings with test payments (no real money): {a} ready, {b} sent.', { a: inr(other.ready), b: inr(other.sent) }) %></p><% } %>
+
+  <section class="ap-card" id="details">
+    <h3><%= t('Where we send your money') %></h3>
+    <% if (details) { %>
+    <div class="po-to"><span class="po-ico" aria-hidden="true"><i class="fa-solid <%= details.method === 'upi' ? 'fa-mobile-screen-button' : 'fa-building-columns' %>"></i></span>
+      <p><b><%= place(details) %> <%= details.hint %></b><small><%= details.name %> · <%= t('saved on {d}', { d: fmtDateTime(details.at) }) %></small></p></div>
+    <% } else { %><p><%= t('Add your UPI ID or bank account, and we send your money there. It is saved encrypted, and our pages only show the last digits.') %></p><% } %>
+    <% if (!loggedInLately) { %>
+    <form class="po-again" method="POST" action="/host/payouts/login"><p class="ap-mute"><%= t('You logged in a while ago. For your safety, log in again to change this.') %></p><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-lock" aria-hidden="true"></i> <%= t('Log in again') %></button></form>
+    <% } else { %>
+    <<%- details ? 'details' : 'div' %> class="po-edit">
+      <% if (details) { %><summary><%= t('Change') %></summary><% } %>
+      <form method="POST" action="/host/payouts/details" class="ap-form" data-payout-form autocomplete="off">
+        <div class="po-pick" role="radiogroup" aria-label="<%= t('Send it to') %>">
+          <label><input type="radio" name="method" value="upi"<%- !details || details.method === 'upi' ? ' checked' : '' %>><span><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> <%= t('UPI ID') %></span></label>
+          <label><input type="radio" name="method" value="bank"<%- details && details.method === 'bank' ? ' checked' : '' %>><span><i class="fa-solid fa-building-columns" aria-hidden="true"></i> <%= t('Bank account') %></span></label>
+        </div>
+        <label><%= t("Account holder's name") %><input type="text" name="name" maxlength="80" required value="<%= details ? details.name : '' %>"></label>
+        <fieldset data-for="upi"><label><%= t('UPI ID') %><input type="text" name="upi" maxlength="100" placeholder="name@bank" autocapitalize="none" spellcheck="false" inputmode="email"></label></fieldset>
+        <fieldset data-for="bank" class="po-bank">
+          <label><%= t('Account number') %><input type="text" name="account" maxlength="24" inputmode="numeric"></label>
+          <label><%= t('Account number again') %><input type="text" name="account2" maxlength="24" inputmode="numeric"></label>
+          <label><%= t('IFSC code') %><input type="text" name="ifsc" maxlength="11" placeholder="HDFC0001234" autocapitalize="characters" spellcheck="false"></label>
+        </fieldset>
+        <p class="ap-mute"><%= t('We email you every time this changes.') %><% if (PAYMENTS_LIVE) { %> <%= t('After a change, real money waits 24 hours, so nobody else can redirect it.') %><% } %> <%= t('We never ask for your UPI PIN, card number or an OTP.') %></p>
+        <button class="sx-btn" type="submit"><%= t('Save') %></button>
+      </form>
+    </<%- details ? 'details' : 'div' %>>
+    <% if (details) { %><form class="po-del" method="POST" action="/host/payouts/details/remove" data-confirm="<%= t("Remove your bank details? We can't send you money until you add new ones.") %>"><button class="sx-link-btn" type="submit"><%= t('Remove') %></button></form><% } %>
+    <% } %>
+  </section>
+
+  <section class="ap-card">
+    <h3><%= t('Ready for you') %></h3>
+    <% if (!m.stays.length) { %><p class="ap-mute"><%= t('Nothing is waiting. A stay shows up here the day after checkout.') %></p><% } else { %>
+    <p class="ap-mute"><%= details ? t('We send this to you and tell you when it is on its way.') : t('Add your bank details above, so we can send this to you.') %></p>
+    <% m.stays.forEach(b => { %>
+      <a class="hd-row" href="/bookings/<%= b._id %>"><span><b><%= b.title %></b><small><%= b.code %></small></span><span><%= fmtDate(b.checkIn) %> – <%= fmtDate(b.checkOut) %></span><span><b><%= inr(b.amount) %></b></span></a>
+    <% }) %><% } %>
+  </section>
+
+  <section class="ap-card" id="sent">
+    <h3><%= t('Your payouts') %></h3>
+    <% if (!money.payouts.length) { %><p class="ap-mute"><%= t('No payouts yet.') %></p><% } %>
+    <% money.payouts.forEach(p => { const st = STATE[p.status]; %>
+    <details class="po-row">
+      <summary><span><b><%= inr(p.amount) %></b><span class="chip <%= st[1] %>"><%= st[0] %></span><% if (p.test) { %><span class="chip warn"><%= t('Test') %></span><% } %></span><small><%= fmtDateTime(p.sentAt || p.createdAt) %> · <%= _stays(p.stays.length) %><% if (p.to && p.to.hint) { %> · <%= place(p.to) %> <%= p.to.hint %><% } %></small></summary>
+      <% if (p.status === 'returned') { %><p class="pm-fail"><%= t('The bank sent this back. Your money is waiting under "Ready for you".') %></p><% } %>
+      <dl class="rf-grid"><div><dt><%= t('Payout') %></dt><dd><%= p.code %></dd></div><div><dt><%= t('Reference') %></dt><dd class="pm-id"><%= p.reference || '—' %></dd></div></dl>
+      <ul class="po-stays"><% p.stays.forEach(s => { %><li><a href="/bookings/<%= s.booking %>"><%= s.title %></a> <small><%= s.code %> · <%= fmtDate(s.checkIn) %> – <%= fmtDate(s.checkOut) %></small><b><%= inr(s.amount) %></b></li><% }) %></ul>
+    </details>
+    <% }) %>
+  </section>
+
+  <section class="ap-card">
+    <h3><%= t('How payouts work') %></h3>
+    <ol class="po-how">
+      <li><%= t('The day after checkout, your room charges for the stay are ready.') %></li>
+      <li><%= t('We send them to your UPI ID or bank account. You get a message with the reference of the transfer.') %></li>
+      <li><%= t('A guest who cancels late pays a part. Your share is ready after the day they would have left.') %></li>
+    </ol>
+    <p class="ap-mute"><%= t('Something is missing?') %> <a href="/support/new"><%= t('Write to Stayora') %></a></p>
+  </section>
+</div>
+<script src="<%= asset('/js/payouts.js') %>" defer></script>

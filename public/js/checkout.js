@@ -1,20 +1,21 @@
 // Checkout page: hold timer, payment tabs, card formatting, Razorpay popup.
 (function () {
   "use strict";
+  var T = window.stayoraT || function (s) { return s; };
   var $ = function (id) { return document.getElementById(id); };
 
   // ----- Hold countdown -----
   var hold = $("ckHold");
   if (hold) {
     var total = 15 * 60 * 1000, ms = Number(hold.dataset.ms) || 0, end = Date.now() + ms;
-    var t = $("ckTimer"), fill = $("ckBarFill");
+    var clock = $("ckTimer"), fill = $("ckBarFill");
     var tick = function () {
       var left = Math.max(0, end - Date.now());
       var m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000);
-      t.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      clock.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
       fill.style.width = Math.min(100, left / total * 100) + "%";
       hold.classList.toggle("low", left < 3 * 60 * 1000);
-      if (left <= 0) { clearInterval(iv); window.stayoraTell("Your hold on these dates has expired. Please choose your dates again.").then(function () { location.href = hold.dataset.back; }); }
+      if (left <= 0) { clearInterval(iv); window.stayoraTell(T("Your hold on these dates has expired. Please choose your dates again.")).then(function () { location.href = hold.dataset.back; }); }
     };
     var iv = setInterval(tick, 1000); tick();
   }
@@ -54,7 +55,7 @@
     cvv.addEventListener("input", function () { cvv.value = cvv.value.replace(/\D/g, ""); });
 
     var pay = $("ckPay");
-    form.addEventListener("submit", function () { pay.disabled = true; pay.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing payment…'; });
+    form.addEventListener("submit", function () { pay.disabled = true; pay.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ' + T("Processing payment…"); });
     window.addEventListener("pageshow", function () { pay.disabled = false; pay.innerHTML = '<i class="fa-solid fa-lock"></i> ' + pay.dataset.label; });
     pay.dataset.label = pay.textContent.trim();
   }
@@ -65,7 +66,7 @@
     var err = $("ckRzpErr");
     var show = function (m) { err.hidden = !m; err.textContent = m || ""; };
     var label = rz.innerHTML;
-    var reset = function () { rz.disabled = false; rz.innerHTML = label; };
+    var reset = function () { rz.disabled = false; rz.innerHTML = label; delete rz.dataset.confirming; };
     // Razorpay shows the chosen method first (its "config.display" blocks); the other methods stay below it
     var NAMES = { upi: "UPI", card: "Cards", netbanking: "Netbanking", wallet: "Wallets" };
     var displayFor = function (m) {
@@ -76,29 +77,30 @@
     var open = function () {
       if (rz.disabled) return;
       show("");
-      rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Opening secure checkout…';
+      rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ' + T("Opening secure checkout…");
       var opts = {
         key: rz.dataset.key, order_id: rz.dataset.order, amount: Number(rz.dataset.amount), currency: "INR",
         name: "Stayora", description: "Booking " + rz.dataset.code, theme: { color: "#ff385c" },
         prefill: { name: rz.dataset.name, email: rz.dataset.email },
         handler: function (res) {
-          rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Confirming…';
+          rz.disabled = true; rz.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ' + T("Confirming…"); rz.dataset.confirming = "1";
           fetch(rz.dataset.verify, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(res) })
             .then(function (r) { return r.json(); })
-            .then(function (j) { if (j.ok) location.href = j.redirect; else { show(j.message || "We couldn't confirm the payment. If money was deducted, it will be confirmed or refunded automatically."); reset(); } })
-            .catch(function () { show("Network problem while confirming. If money was deducted, your booking will be confirmed automatically, or the money refunded. Please check My trips in a minute instead of paying again."); reset(); });
+            .then(function (j) { if (j.ok) location.href = j.redirect; else { show(j.message || T("We couldn't confirm the payment. If money was deducted, it will be confirmed or refunded automatically.")); reset(); } })
+            .catch(function () { show(rz.dataset.move ? T("Network problem while confirming. If money was deducted, your dates will be changed automatically, or the money refunded. Please check My trips in a minute instead of paying again.")
+              : T("Network problem while confirming. If money was deducted, your booking will be confirmed automatically, or the money refunded. Please check My trips in a minute instead of paying again.")); reset(); });
         },
-        modal: { ondismiss: function () { if (rz.innerHTML.indexOf("Confirming") < 0) { reset(); if (!err.textContent) show("Payment cancelled. No money was taken. You can try again while your dates are held."); } } }
+        modal: { ondismiss: function () { if (!rz.dataset.confirming) { reset(); if (!err.textContent) show(T("Payment cancelled. No money was taken. You can try again while your dates are held.")); } } }
       };
       var cfg = displayFor(chosen);
       if (cfg) opts.config = cfg;
       try {
         var inst = new window.Razorpay(opts);
         // The bank said no. The guest can try again in the same window; the server is told by Razorpay's webhook.
-        inst.on("payment.failed", function (r) { show(((r.error && r.error.description) || "Payment failed.") + " No booking was confirmed. You can try again with another method."); });
+        inst.on("payment.failed", function (r) { show(((r.error && r.error.description) || T("Payment failed.")) + " " + (rz.dataset.move ? T("Your booking keeps its old dates.") : T("No booking was confirmed.")) + " " + T("You can try again with another method.")); });
         inst.open();
         rz.innerHTML = label;
-      } catch (e) { show("The payment window could not open. Please check your connection and try again."); reset(); }
+      } catch (e) { show(T("The payment window could not open. Please check your connection and try again.")); reset(); }
     };
     rz.addEventListener("click", open);
     // Method tiles: pick one and the Razorpay window opens on it
@@ -111,7 +113,7 @@
     });
   } else if (rz) {
     // Razorpay's script did not load (offline or blocked by an extension)
-    var noScript = function () { var e = $("ckRzpErr"); e.hidden = false; e.textContent = "The secure payment window could not load. Check your internet connection or turn off ad blockers for this page, then reload."; };
+    var noScript = function () { var e = $("ckRzpErr"); e.hidden = false; e.textContent = T("The secure payment window could not load. Check your internet connection or turn off ad blockers for this page, then reload."); };
     rz.addEventListener("click", noScript);
     document.querySelectorAll(".pm-m[data-method]").forEach(function (b) { b.addEventListener("click", noScript); });
   }

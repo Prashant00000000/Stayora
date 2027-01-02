@@ -148,11 +148,11 @@
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
       .then(function (x) {
         if (x.status === 401 && x.j && x.j.login) { location.href = x.j.login + "?next=" + encodeURIComponent(location.pathname + location.search); return; }
-        if (!x.ok) { window.stayoraTell((x.j && x.j.message) || "Could not update wishlist"); return; }
+        if (!x.ok) { window.stayoraTell((x.j && x.j.message) || stayoraT("Could not update wishlist")); return; }
         var on = !!x.j.wished;
         btn.classList.toggle("on", on);
         btn.setAttribute("aria-pressed", on ? "true" : "false");
-        btn.setAttribute("aria-label", on ? "Remove from wishlist" : "Save to wishlist");
+        btn.setAttribute("aria-label", on ? stayoraT("Remove from wishlist") : stayoraT("Save to wishlist"));
         btn.classList.remove("pop"); void btn.offsetWidth; btn.classList.add("pop");
         // Wishlist page par hatayi hui card gayab karo
         if (!on && form.closest(".ix") && location.pathname === "/wishlist") {
@@ -420,10 +420,10 @@
     ai.addEventListener("change", function () {
       var f = ai.files[0], stop = function (m) { am.textContent = m; am.classList.add("bad"); af.classList.remove("busy"); ai.value = ""; };
       if (!f || af.classList.contains("busy")) return;
-      if (["image/jpeg", "image/png", "image/webp"].indexOf(f.type) === -1) return stop("Choose a JPG, PNG or WEBP photo.");
-      am.classList.remove("bad"); am.textContent = "Uploading your photo…"; af.classList.add("busy");
+      if (["image/jpeg", "image/png", "image/webp"].indexOf(f.type) === -1) return stop(stayoraT("Choose a JPG, PNG or WEBP photo."));
+      am.classList.remove("bad"); am.textContent = stayoraT("Uploading your photo…"); af.classList.add("busy");
       shrinkPhoto(f, 800, true).then(function (small) {
-        if (small.size > 3 * 1024 * 1024) return stop("The photo must be 3 MB or smaller.");
+        if (small.size > 3 * 1024 * 1024) return stop(stayoraT("The photo must be 3 MB or smaller."));
         if (small !== f) { var dt = new DataTransfer(); dt.items.add(small); ai.files = dt.files; }
         af.submit();
       });
@@ -513,8 +513,8 @@ document.addEventListener("click", function (e) {
 (function () {
   "use strict";
   var FORM_MS = 800, LINK_MS = 350, SAFETY_MS = 15000;
-  var LABELS = [[/\/login\/?$/, "Logging in\u2026"], [/\/signup\/?$/, "Creating your account\u2026"], [/\/logout\/?$/, "Logging out\u2026"],
-                [/\/listings\/?$/, "Publishing your listing\u2026"], [/\/reviews\/?$/, "Posting your review\u2026"]];
+  var LABELS = [[/\/login\/?$/, stayoraT("Logging in\u2026")], [/\/signup\/?$/, stayoraT("Creating your account\u2026")], [/\/logout\/?$/, stayoraT("Logging out\u2026")],
+                [/\/listings\/?$/, stayoraT("Publishing your listing\u2026")], [/\/reviews\/?$/, stayoraT("Posting your review\u2026")]];
 
   // thin progress bar at the top of the page
   var bar = document.createElement("div"); bar.className = "sx-topbar"; bar.setAttribute("aria-hidden", "true");

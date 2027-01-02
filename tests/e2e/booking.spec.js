@@ -22,6 +22,14 @@ async function pickDates(page, checkIn, checkOut) {
     }
 }
 
+// The built-in test checkout, filled in with the test card that always works
+async function payByCard(page, name) {
+    await page.fill("#ckNum", "4111 1111 1111 1111");
+    await page.fill("#ckExp", "12/34");
+    await page.fill("#ckCvv", "123");
+    await page.fill("input[name=name]", name);
+}
+
 async function openListing(page) {
     if (!listingUrl) {
         await page.goto("/listings?q=Udaipur");
@@ -126,10 +134,7 @@ test("a guest moves a paid booking to other dates, on a phone", async ({ page })
     await pickDates(page, isoIn(40), isoIn(42));
     await expect(page.locator("#bwGoTxt")).toHaveText("Reserve");
     await Promise.all([page.waitForURL(/\/checkout$/), page.click("#bwGo")]);
-    await page.fill("#ckNum", "4111 1111 1111 1111");
-    await page.fill("#ckExp", "12/34");
-    await page.fill("#ckCvv", "123");
-    await page.fill("input[name=name]", "E2E Move");
+    await payByCard(page, "E2E Move");
     await Promise.all([page.waitForURL(/\?paid=1$/), page.click("#ckPay")]);
     const code = (await page.locator("body").innerText()).match(/STY-[A-Z0-9]{6}/)?.[0];
     const before = await findBooking(code);
@@ -138,7 +143,7 @@ test("a guest moves a paid booking to other dates, on a phone", async ({ page })
     await expect(page.locator("#cdGo")).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), "no sideways scroll").toBeLessThanOrEqual(390);
 
-    // More nights cost more: the reason is shown and the button stays off
+    // More nights cost more: the guest sees the difference, and the booking changes only when it is paid
     const day = (iso) => {
         const [y, m, d] = iso.split("-").map(Number);
         return page.locator(`.flatpickr-day[aria-label="${new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}"]:not(.prevMonthDay, .nextMonthDay)`);
@@ -148,10 +153,34 @@ test("a guest moves a paid booking to other dates, on a phone", async ({ page })
         await day(iso).click();
     }
     await expect(page.locator("#cdMsg")).toContainText("more than your booking");
-    await expect(page.locator("#cdGo")).toBeDisabled();
+    await expect(page.locator("#cdGoTxt")).toHaveText(/^Pay ₹[\d,]+ and change dates$/);
+    const more = Number(await page.locator("#cdDiff").inputValue());
+    expect(more).toBeGreaterThan(0);
+    await Promise.all([page.waitForURL(/\/change-dates\/pay$/), page.click("#cdGo")]);
+    await expect(page.getByRole("heading", { name: "Pay for your new dates" })).toBeVisible();
+    await expect(page.locator("#ckPay")).toContainText("₹" + more.toLocaleString("en-IN"));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "no sideways scroll").toBeLessThanOrEqual(390);
+    expect((await findBooking(code)).total, "nothing changes before the payment").toBe(before.total);
+    await payByCard(page, "E2E Move");
+    await Promise.all([page.waitForURL(/\/bookings\/[a-f0-9]{24}$/), page.click("#ckPay")]);
+    await expect(page.getByText("Your dates are changed!")).toBeVisible();
+    const longer = await findBooking(code);
+    expect([longer.nights, longer.total]).toEqual([5, before.total + more]);
+
+    // Back to two nights: the difference comes back
+    await Promise.all([page.waitForURL(/\/change-dates$/), page.getByRole("link", { name: "Change dates" }).click()]);
+    for (const iso of [isoIn(40), isoIn(42)]) {
+        if (!(await day(iso).isVisible())) await page.click(".flatpickr-next-month");
+        await day(iso).click();
+    }
+    await expect(page.locator("#cdGoTxt")).toHaveText(`Change dates, get ₹${more.toLocaleString("en-IN")} back`);
+    await Promise.all([page.waitForURL(/\/bookings\/[a-f0-9]{24}$/), page.click("#cdGo")]);
+    await expect(page.getByText("Back to you for cheaper dates").first()).toBeVisible();
+    expect((await findBooking(code)).total).toBe(before.total);
 
     // A ready-made choice: free, at the same price
-    const fit = page.locator(".cd-fit").last();
+    await Promise.all([page.waitForURL(/\/change-dates$/), page.getByRole("link", { name: "Change dates" }).click()]);
+    const fit = page.locator(".cd-fit:has(.good)").last();
     const [checkIn, checkOut] = [await fit.getAttribute("data-in"), await fit.getAttribute("data-out")];
     await fit.click();
     await expect(page.locator("#cdMsg")).toContainText("free, at the same price");

@@ -7,7 +7,8 @@
   const ACTION = {
     duplicate: ['Refund this extra payment', 'Refund the full amount of this duplicate payment?'],
     cancel: ['Cancel booking and refund in full', 'Cancel this booking as Stayora and refund the guest in full? The guest and host are told.'],
-    retry: ['Send the failed refund again', 'Send this refund to the payment provider again?']
+    retry: ['Send the failed refund again', 'Send this refund to the payment provider again?'],
+    part: ['Send the failed refund again', 'Send this refund to the payment provider again?']
   };
 %>
 <div class="ap">
@@ -90,7 +91,8 @@
   <p class="ap-mute"><%= found %> payment<%= found === 1 ? '' : 's' %></p>
   <% if (!items.length) { %><section class="ap-card rf-empty"><i class="fa-regular fa-credit-card"></i><h3>No payments found</h3></section><% } %>
 
-  <% items.forEach(({ p, b, u, main, action, refund }) => { %>
+  <% const KIND = { dates: 'cheaper dates', cancel: 'booking cancelled', unused: 'new dates were gone' };
+     items.forEach(({ p, b, u, main, parts, back, action, amount, refund }) => { %>
     <details class="ap-card pa-row" id="p-<%= p._id %>">
       <summary>
         <span class="pa-main">
@@ -98,6 +100,8 @@
           <span class="chip <%= TONE[p.status] || 'done' %>"><%= LABEL[p.status] || p.status %></span>
           <% if (p.test) { %><span class="chip warn">Test</span><% } else { %><span class="chip bad">Real money</span><% } %>
           <% if (p.duplicateOf || (!main && p.refundReason)) { %><span class="chip bad">Duplicate</span><% } %>
+          <% if (p.move) { %><span class="chip done">New dates</span><% } %>
+          <% parts.filter(x => ['failed', 'attention'].includes(x.status)).forEach(x => { %><span class="chip bad">Refund <%= x.status === 'failed' ? 'failed' : 'late' %></span><% }) %>
           <% if (refund) { %><span class="chip <%= refund.tone %>"><%= refund.label %></span><% } %>
         </span>
         <span class="pa-sub"><%= b ? b.code : '—' %> · <%= u ? u.username : 'deleted user' %> · <%= methodText(p) %> · <%= fmtDateTime(p.createdAt) %></span>
@@ -111,10 +115,13 @@
         <div><dt>Captured</dt><dd><%= p.capturedAt ? fmtDateTime(p.capturedAt) : '—' %></dd></div>
         <% if (p.errorCode || p.failureReason) { %><div class="pa-wide"><dt>Error</dt><dd class="pm-fail"><%= p.errorCode ? p.errorCode + ': ' : '' %><%= p.failureReason %></dd></div><% } %>
         <% if (b && main && b.cancel && b.cancel.at) { %>
-          <div><dt>Refund amount</dt><dd><%= rs(b.cancel.refundAmount) %></dd></div>
+          <div><dt>Refund amount</dt><dd><%= rs(b.cancel.refundAmount) %><% if (back < b.cancel.refundAmount) { %><br><small class="ap-mute"><%= rs(back) %> on this payment</small><% } %></dd></div>
           <div><dt>Refund ID</dt><dd class="pm-id"><%= b.cancel.refundId || '—' %></dd></div>
           <% if (b.cancel.refundError) { %><div class="pa-wide"><dt>Refund error</dt><dd class="pm-fail"><%= b.cancel.refundError %></dd></div><% } %>
         <% } %>
+        <% parts.filter(x => !x.refundId).forEach(x => { %>
+          <div class="pa-wide"><dt>Refund (<%= KIND[x.kind] %>)</dt><dd<%- x.status === 'failed' ? ' class="pm-fail"' : '' %>><%= rs(x.amount) %> · <%= x.status %><%= x.error ? ' · ' + x.error : '' %></dd></div>
+        <% }) %>
         <% (p.refunds || []).forEach(r => { %>
           <div class="pa-wide"><dt>Refund</dt><dd><span class="pm-id"><%= r.providerRefundId %></span> · <%= rs(r.amount) %> · <%= r.status %><%= r.reason ? ' · ' + r.reason : '' %> · <%= fmtDateTime(r.at) %></dd></div>
         <% }) %>
@@ -123,7 +130,7 @@
         <form method="POST" action="/admin/payments/<%= p._id %>/refund" class="pa-refund" data-busy="Sending…">
           <input type="hidden" name="back" value="<%= backTo %>">
           <label>Reason (saved and shown to the team)<input type="text" name="reason" required minlength="5" maxlength="300" placeholder="e.g. Guest paid twice"></label>
-          <button class="sx-btn" type="submit" data-confirm="<%= ACTION[action][1] %>"><i class="fa-solid fa-rotate-left"></i> <%= ACTION[action][0] %></button>
+          <button class="sx-btn" type="submit" data-confirm="<%= ACTION[action][1] %>"><i class="fa-solid fa-rotate-left"></i> <%= ACTION[action][0] %> (<%= rs(amount) %>)</button>
         </form>
       <% } %>
     </details>

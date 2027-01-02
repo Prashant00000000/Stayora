@@ -1,6 +1,7 @@
 // Wishlist: save / unsave listings, aur /wishlist page
 const express = require("express");
 const mongoose = require("mongoose");
+const SharedList = require("../Models/sharedList.js");
 
 module.exports = ({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash, safePath, Listing, User, fetchCards }) => {
     const router = express.Router();
@@ -46,7 +47,8 @@ module.exports = ({ isLoggedIn, wrapAsync, Expresserror, writeLimiter, setFlash,
         const cards = ids.length ? await fetchCards({ _id: { $in: ids } }, { _id: -1 }, 0, 60) : [];
         const order = new Map(ids.map((x, i) => [String(x), i]));
         cards.sort((a, b) => order.get(String(a._id)) - order.get(String(b._id)));
-        res.render("listings/wishlist.ejs", { pageTitle: "Wishlist", listings: cards, wishIds: ids.map(String), total: (u.wishlist || []).length });
+        const lists = await SharedList.find({ members: req.user._id }).sort({ updatedAt: -1 }).limit(40).select("name members stays.listing owner").lean();
+        res.render("listings/wishlist.ejs", { lists, pageTitle: "Wishlist", listings: cards, wishIds: ids.map(String), total: (u.wishlist || []).length });
     }));
 
     return router;

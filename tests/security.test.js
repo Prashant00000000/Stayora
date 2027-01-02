@@ -96,7 +96,7 @@ describe("sessions", () => {
     for (const x of [a, b, c]) await login(x, "multi");
     await signup(stranger, "stranger1");
     const html = await (await a.get("/profile")).text();
-    assert.ok(html.includes("Where you're logged in") && html.includes("This device"));
+    assert.ok(html.includes("Where you&#39;re logged in") && html.includes("This device"));
     const mine = await LoginSession.find({ user: (await User.findOne({ username: "multi" }))._id, revokedAt: null }).sort({ createdAt: 1 });
     assert.ok(mine.length >= 3);
     const bRow = mine[mine.length - 2];

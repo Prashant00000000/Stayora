@@ -5,6 +5,30 @@
 // The first sentence is the heading and its first word picks the icon and the label of the button.
 (function () {
     "use strict";
+    // Texts of the browser scripts: stayoraT("English", { n: 2 }) gives the Hindi from public/js/hi.js on a page in Hindi
+    var HI = window.stayoraHi || {};
+    var T = window.stayoraT = function (s, vars) {
+        s = HI[s] || s;
+        return vars ? s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] !== undefined ? vars[k] : m; }) : s;
+    };
+    var LOC = window.stayoraLoc = window.stayoraHi ? "hi-IN" : "en-IN";
+    // The calendar (flatpickr) in the language of the page; call it before opening one
+    window.stayoraCal = function () {
+        if (!window.stayoraHi || !window.flatpickr) return;
+        var names = function (n, make, o) { var a = []; for (var i = 0; i < n; i++) a.push(make(i).toLocaleDateString(LOC, o)); return a; };
+        var day = function (i) { return new Date(2023, 0, 1 + i); }, month = function (i) { return new Date(2023, i, 1); };
+        window.flatpickr.localize({
+            weekdays: { shorthand: names(7, day, { weekday: "short" }), longhand: names(7, day, { weekday: "long" }) },
+            months: { shorthand: names(12, month, { month: "short" }), longhand: names(12, month, { month: "long" }) }
+        });
+    };
+    // In Hindi the verb comes last, so the kind of question is found by its words
+    var HINDI = [[/रद्द/, "Cancel"], [/हटाएँ|छोड़ दें/, "Remove"], [/बंद करें/, "Close"]];
+    function kindOf(message) {
+        var k = KINDS[message.split(" ")[0]];
+        if (!k && window.stayoraHi) HINDI.forEach(function (h) { if (!k && h[0].test(message.split("?")[0])) k = KINDS[h[1]]; });
+        return k || ["fa-solid fa-question", "Yes", false];
+    }
     var KINDS = {   // first word: [icon, button label, red?]
         Delete: ["fa-regular fa-trash-can", "Delete", true], Remove: ["fa-regular fa-trash-can", "Remove", true],
         Cancel: ["fa-solid fa-ban", "Yes, cancel it", true], Close: ["fa-solid fa-box-archive", "Close it", false],
@@ -20,15 +44,15 @@
         message = String(message);
         if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal) return Promise.resolve(tell ? window.alert(message) : window.confirm(message));
         return new Promise(function (done) {
-            var kind = tell ? ["fa-solid fa-circle-info", "OK", false] : KINDS[message.split(" ")[0]] || ["fa-solid fa-question", "Yes", false];
-            var cut = message.search(/[?.!](\s|$)/) + 1 || message.length, id = "ask" + (++count), ok = false;
+            var kind = tell ? ["fa-solid fa-circle-info", "OK", false] : kindOf(message);
+            var cut = message.search(/[?.!।](\s|$)/) + 1 || message.length, id = "ask" + (++count), ok = false;
             var box = el("dialog", "sy-dialog ask" + (kind[2] ? " ask-red" : ""));
             box.setAttribute("role", "alertdialog"); box.setAttribute("aria-labelledby", id);
             var icon = el("span", "ask-ic"); icon.setAttribute("aria-hidden", "true"); icon.appendChild(el("i", kind[0])); box.appendChild(icon);
             var head = el("h4", "", message.slice(0, cut)); head.id = id; box.appendChild(head);
             var rest = message.slice(cut).trim();
             if (rest) { var p = el("p", "", rest); p.id = id + "t"; box.setAttribute("aria-describedby", p.id); box.appendChild(p); }
-            var row = el("div", "ask-row"), yes = el("button", "sx-btn ask-yes", kind[1]), no = tell ? null : el("button", "sx-btn sx-btn-ghost ask-no", "Go back");
+            var row = el("div", "ask-row"), yes = el("button", "sx-btn ask-yes", T(kind[1])), no = tell ? null : el("button", "sx-btn sx-btn-ghost ask-no", T("Go back"));
             yes.type = "button"; yes.addEventListener("click", function () { ok = true; box.close(); });
             if (no) { no.type = "button"; no.addEventListener("click", function () { box.close(); }); row.appendChild(no); }
             row.appendChild(yes); box.appendChild(row);

@@ -1,0 +1,9 @@
+<%# Host dashboard: what is waiting to be sent to this host. Nothing at all for a host who hasn't earned anything yet. -%>
+<% const _real = PAYMENTS_LIVE || money.hasReal, _m = _real ? money.real : money.test; if (_m.ready + _m.open + _m.sent + _m.soon > 0) { %>
+<a class="ap-card po-card" href="/host/payouts">
+  <span class="po-ico" aria-hidden="true"><i class="fa-solid fa-building-columns"></i></span>
+  <span class="po-say"><b><%= _m.ready ? t('{n} is ready for you', { n: inr(_m.ready) }) : _m.open ? t('{n} is on its way to you', { n: inr(_m.open) }) : t('Payouts') %></b>
+    <small><%= !hasPayoutDetails ? t('Add your UPI ID or bank account, so we can send it.') : _m.ready || _m.open ? t('You get a message when it is on its way.') : t('{n} sent so far.', { n: inr(_m.sent) }) %><% if (!_real) { %> <%= t('Test mode: no real money.') %><% } %></small></span>
+  <span class="sx-btn<%= hasPayoutDetails ? ' sx-btn-ghost' : '' %>"><%= hasPayoutDetails ? t('See payouts') : t('Add bank details') %></span>
+</a>
+<% } %>

@@ -1036,7 +1036,7 @@ describe("forgot password: recovery codes and passkeys", () => {
     assert.equal(u.recoveryCodes.length, 10);
     assert.ok(!u.recoveryCodes.some(h => codes.some(c => h.includes(c.replace(/-/g, "")))), "only hashes are saved");
     const prof = await (await owner.get("/profile")).text();
-    assert.match(prof, /<b>10<\/b> unused codes/, prof.slice(prof.indexOf('id="recovery"'), prof.indexOf('id="recovery"') + 900));
+    assert.match(prof, /You have 10 unused codes/, prof.slice(prof.indexOf('id="recovery"'), prof.indexOf('id="recovery"') + 900));
 
     const stranger = client();
     assert.equal((await stranger.post("/forgot/recovery", { login: "rosa", code: "aaaa-bbbb-cccc" })).status, 401, "a made-up code fails");
@@ -2254,7 +2254,8 @@ describe("Change booking dates", () => {
     assert.deepEqual(await at(id), [day(42), day(45)]); assert.deepEqual(await nights(id), range(42, 45)); assert.deepEqual(await nights(other), range(40, 42));
   });
 
-  it("refuses another price, the same dates, blocked nights, bad dates and a place that is off", async () => {
+  // Dates that cost more or less, and the money for them: tests/tools.test.js
+  it("never moves at a price the guest has not seen, and refuses the same dates, blocked nights, bad dates and a place that is off", async () => {
     const id = await book(g, 60, 62), stay = async (why) => { assert.deepEqual(await at(id), [day(60), day(62)], why); assert.deepEqual(await nights(id), range(60, 62), why); };
     assert.match((await quote(g, id, 60, 63)).message, /more than your booking/);
     assert.match((await quote(g, id, 60, 61)).message, /less than your booking/);
@@ -2266,7 +2267,7 @@ describe("Change booking dates", () => {
     assert.match(loc(await move(g, id, 64, 66)), /change-dates$/); await stay("through the page");
     await g.post(`/bookings/${id}/change-dates`, { "checkIn[$gt]": "", checkOut: day(70) }); await stay("not a text");
     await Listing.updateOne({ _id: l._id }, { price: 2100 }); assert.match(await tryMove(id, 70, 72), /₹226 more/); await stay("the price went up");
-    assert.match(await (await g.get(`/bookings/${id}/change-dates`)).text(), /found no other free/);
+    assert.match(await (await g.get(`/bookings/${id}/change-dates`)).text(), /<small class="">\+₹226<\/small>/, "the suggestions say what is different");
     await Listing.updateOne({ _id: l._id }, { price: 2000, hidden: true }); assert.match(await tryMove(id, 70, 72), /isn't taking bookings/); await stay("hidden");
     await Listing.updateOne({ _id: l._id }, { hidden: false, guests: 1 }); await Booking.updateOne({ _id: id }, { guests: 3 });
     assert.match((await quote(g, id, 70, 72)).message, /hosts up to 1 guests/); await tryMove(id, 70, 72); await stay("too many guests now");
@@ -2274,12 +2275,14 @@ describe("Change booking dates", () => {
     await move(g, id, 70, 72); assert.deepEqual(await at(id), [day(70), day(72)], "and then it works");
   });
 
-  it("weekend nights: only the same mix fits, and the suggestions know it", async () => {
+  it("weekend nights: the suggestions show the closest dates, and some at the same price", async () => {
     const w = await Listing.create({ title: "Weekend Mix House", description: "Weekends cost more here than weekdays", price: 2000, weekendPrice: 3000, location: "Pune", country: "India", owner: hostU._id });
     const f = nextFriday(30), id = await book(g, f, f + 2, {}, w._id);
     assert.match((await quote(g, id, f + 3, f + 5)).message, /₹[\d,]+ less than your booking/);
-    const page = await (await g.get(`/bookings/${id}/change-dates`)).text(), ins = [...page.matchAll(/class="cd-fit"[^>]*data-in="([\d-]+)"/g)].map(x => x[1]);
-    assert.ok(ins.length); assert.ok(ins.every(d => new Date(d).getUTCDay() === 5), "Fridays only");
+    const page = await (await g.get(`/bookings/${id}/change-dates`)).text();
+    const fits = [...page.matchAll(/class="cd-fit"[^>]*data-in="([\d-]+)"[^>]*>[^<]*<small class="(good|)">([^<]+)</g)].map(x => ({ fri: new Date(x[1]).getUTCDay() === 5, good: !!x[2], says: x[3] }));
+    assert.equal(fits.length, 6); assert.equal(fits.filter(x => x.says === "Same price").length, 3);
+    for (const x of fits) { assert.equal(x.fri, x.says === "Same price", "only Friday to Sunday costs the same"); assert.ok(x.fri || /^−₹[\d,]+$/.test(x.says) && x.good, x.says); }
     await move(g, id, f + 7, f + 9); assert.deepEqual(await at(id), [day(f + 7), day(f + 9)]);
   });
 

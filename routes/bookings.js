@@ -7,7 +7,11 @@ const pricing = require("../utils/pricing.js");
 const payments = require("../services/payments.js");
 const svc = require("../services/bookingService.js");
 const refunds = require("../services/refunds.js");
+const refundParts = require("../services/refundParts.js");
 const dateChange = require("../services/dateChange.js");
+const payouts = require("../services/payouts.js");
+const DateMove = require("../Models/dateMove.js");
+const RefundPart = require("../Models/refundPart.js");
 const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
 const { codeSig, safeEqual } = require("../utils/crypto.js");
 const { canChat } = require("./messages.js");
@@ -17,6 +21,7 @@ const { settleRazorpay } = require("../services/settlement.js");
 const isProd = process.env.NODE_ENV === "production";
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 const validId = (id) => mongoose.isValidObjectId(id);
+const inr = (n) => "₹" + (Number(n) || 0).toLocaleString("en-IN");
 
 module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrapAsync, Expresserror, isLoggedIn, requireVerified, setFlash, makeLimiter }) {
     const router = express.Router();
@@ -119,31 +124,34 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             setFlash(req, "error", "Your hold on these dates expired. Please choose your dates again.");
             return res.redirect(`/listings/${b.listing}`);
         }
+        await showCheckout(req, res, b);
+    }));
+
+    // The payment page: for a new booking, or (move) for the difference when other dates cost more.
+    async function showCheckout(req, res, b, move = null) {
         // Demo (sample) listing: always the test checkout, so no real money is taken for a stay that doesn't exist
         const demo = await demoCheckout(b);
-        const mode = demo ? "sandbox" : payments.MODE;
-        let order = null;
-        if (mode === "razorpay") {
-            // One order per booking and amount: a reload or a retry after a failed attempt reuses it (Razorpay lets the
-            // guest try again on the same order), so the same booking can't collect two orders' worth of money.
-            // The amount always comes from the booking on the server, never from the browser.
-            let pay = await Payment.findOne({ booking: b._id, provider: "razorpay", status: { $in: ["created", "failed", "pending", "authorized"] }, amount: b.total }).sort({ createdAt: -1 });
-            if (pay && ["pending", "authorized"].includes(pay.status)) {
-                setFlash(req, "success", "Your bank has approved a payment for this booking and we're waiting for it to complete. This page will update shortly. Please don't pay again.");
-                return res.redirect(`/bookings/${b._id}`);
-            }
-            if (!pay) {
-                const o = await payments.createOrder({ amountRupees: b.total, receipt: b.code, notes: { booking: String(b._id), test_mode: payments.TEST ? "yes" : "no" } });
-                pay = await Payment.create({ booking: b._id, user: req.user._id, provider: "razorpay", providerOrderId: o.id, amount: b.total, status: "created", test: payments.TEST });
-            }
-            order = { id: pay.providerOrderId, amountPaise: Math.round(b.total * 100), keyId: process.env.RAZORPAY_KEY_ID };
+        if (demo || payments.MODE !== "razorpay") return checkoutPage(res, { b, move, demo, mode: "sandbox" });
+        // One order per booking (or change of dates) and amount: a reload or a retry after a failed attempt reuses it (Razorpay
+        // lets the guest try again on the same order), so the same booking can't collect two orders' worth of money.
+        // The amount always comes from our own records, never from the browser.
+        const amount = move ? move.diff : b.total;
+        let pay = await Payment.findOne({ booking: b._id, provider: "razorpay", status: { $in: ["created", "failed", "pending", "authorized"] }, amount, ...(move ? { move: move._id } : {}) }).sort({ createdAt: -1 });
+        if (pay && ["pending", "authorized"].includes(pay.status)) {
+            setFlash(req, "success", "Your bank has approved a payment for this booking and we're waiting for it to complete. This page will update shortly. Please don't pay again.");
+            return res.redirect(`/bookings/${b._id}`);
         }
-        res.render("bookings/checkout.ejs", {
-            pageTitle: "Confirm and pay", booking: b, mode, order, testMode: demo || payments.TEST, demo,
-            banks: payments.BANKS, wallets: payments.WALLETS,
-            msLeft: Math.max(0, new Date(b.holdExpiresAt).getTime() - Date.now()), error: null
-        });
-    }));
+        if (!pay) {
+            const o = await payments.createOrder({ amountRupees: amount, receipt: b.code + (move ? "-N" : ""), notes: { booking: String(b._id), test_mode: payments.TEST ? "yes" : "no", ...(move ? { for: "new dates" } : {}) } });
+            pay = await Payment.create({ booking: b._id, user: req.user._id, provider: "razorpay", providerOrderId: o.id, amount, status: "created", test: payments.TEST, ...(move ? { move: move._id } : {}) });
+        }
+        checkoutPage(res, { b, move, demo, mode: "razorpay", order: { id: pay.providerOrderId, amountPaise: Math.round(amount * 100), keyId: process.env.RAZORPAY_KEY_ID } });
+    }
+    /** @param {any} res @param {{ b: any, move?: any, demo: boolean, mode: string, order?: any, error?: string, status?: number }} p */
+    const checkoutPage = (res, { b, move, demo, mode, order = null, error = null, status = 200 }) => res.status(status).render("bookings/checkout.ejs", {
+        pageTitle: move ? "Pay for your new dates" : "Confirm and pay", booking: b, move, mode, order, testMode: demo || payments.TEST, demo, banks: payments.BANKS, wallets: payments.WALLETS,
+        msLeft: Math.max(0, new Date((move || b).holdExpiresAt || 0).getTime() - Date.now()), error
+    });
 
     // With real payments on, bookings on demo (sample) listings still use the test checkout.
     // Either flag is enough: a booking made as a demo stays a demo, and so does one whose listing became a demo later.
@@ -152,40 +160,45 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         return !!(b.demo || await Listing.exists({ _id: b.listing, demo: true }));
     }
 
-    // Sandbox (test) payment
-    router.post("/bookings/:id/pay/sandbox", isLoggedIn, payLimiter, wrapAsync(async (req, res) => {
+    // Sandbox (test) payment: for a booking, or for other dates that cost more
+    const paySandbox = (forMove) => wrapAsync(async (req, res) => {
         if (payments.UNAVAILABLE) throw new Expresserror("Not found", 404);
         const { b } = await loadBooking(req, { guestOnly: true });
         // Live mode: the test checkout is only for demo listings. A real listing must be paid through Razorpay.
         const demo = await demoCheckout(b);
         if (payments.MODE !== "sandbox" && !demo) throw new Expresserror("Not found", 404);
         const { error, value } = parse(V.sandboxPay, req.body);
-        const rerender = (msg, status = 400) => res.status(status).render("bookings/checkout.ejs", {
-            pageTitle: "Confirm and pay", booking: b, mode: "sandbox", order: null, testMode: true, demo, banks: payments.BANKS, wallets: payments.WALLETS,
-            msLeft: Math.max(0, new Date(b.holdExpiresAt || 0).getTime() - Date.now()), error: msg
-        });
-        if (b.status === "confirmed") return res.redirect(`/bookings/${b._id}`);
-        if (pricing.stageOf(b) !== "pending_payment") { setFlash(req, "error", "Your hold on these dates expired. Please choose your dates again."); return res.redirect(`/listings/${b.listing}`); }
+        const move = forMove ? await dateChange.waiting(b) : null;
+        const rerender = (msg, status = 400) => checkoutPage(res, { b, move, demo, mode: "sandbox", error: msg, status });
+        if (forMove ? !move : b.status === "confirmed") return forMove ? noMove(req, res, b) : res.redirect(`/bookings/${b._id}`);
+        if (!move && pricing.stageOf(b) !== "pending_payment") { setFlash(req, "error", "Your hold on these dates expired. Please choose your dates again."); return res.redirect(`/listings/${b.listing}`); }
         if (error) return rerender("Please fill in your payment details.");
 
         const r = payments.sandboxCharge(value);
         if (!r.ok) {
-            await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", method: r.method, brand: r.brand, last4: r.last4, status: "failed", failureReason: r.reason });
+            await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", method: r.method, brand: r.brand, last4: r.last4, status: "failed", failureReason: r.reason, move });
+            if (move) return rerender(`${r.reason} Your payment could not be completed, so your booking keeps its old dates. This is test mode: no real money was charged.`, 402);
             await svc.notifyPaymentFailed(b, r.reason).catch(e => console.error("[notify]", e.message));
             return rerender(`${r.reason} Your payment could not be completed, so no booking has been confirmed. This is test mode: no real money was charged.`, 402);
         }
-        const pay = await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", orderId: "order_sbx_" + b.code, paymentId: r.paymentId, method: r.method, brand: r.brand, last4: r.last4, status: "paid" });
-        await svc.confirmPaid(b._id, pay);
+        const pay = await svc.recordPayment({ booking: b, user: req.user, provider: "sandbox", orderId: "order_sbx_" + b.code, paymentId: r.paymentId, method: r.method, brand: r.brand, last4: r.last4, status: "paid", move });
+        const done = await svc.confirmPaid(b._id, pay);
+        if (move) { setFlash(req, done.moved ? "success" : "error", movedText(done) + " This was a test payment: no real money was charged."); return res.redirect(`/bookings/${b._id}`); }
         setFlash(req, "success", demo ? "Demo booking confirmed. This was a test payment: no real money was charged, and this sample place can't really be stayed at."
             : "Payment successful. Your booking is confirmed!");
         res.redirect(`/bookings/${b._id}?paid=1`);
-    }));
+    });
+    router.post("/bookings/:id/pay/sandbox", isLoggedIn, payLimiter, paySandbox(false));
+    router.post("/bookings/:id/change-dates/pay/sandbox", isLoggedIn, payLimiter, paySandbox(true));
+    // The result of paying for other dates, in words
+    const movedText = (r) => r.moved ? "Payment successful. Your dates are changed! The new e-ticket is on this page and on its way to your email."
+        : "These dates could not be booked any more, so your payment goes back to you in full. Your booking keeps its old dates.";
 
     router.post("/bookings/:id/pay/razorpay", isLoggedIn, payLimiter, express.json({ limit: "5kb" }), wrapAsync(async (req, res) => {
         const { b } = await loadBooking(req, { guestOnly: true });
         const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body || {};
         if (![orderId, paymentId, signature].every(x => typeof x === "string" && x.length < 100)) return res.status(400).json({ ok: false, message: "Invalid payment data." });
-        const mine = await Payment.exists({ booking: b._id, providerOrderId: orderId });   // ye order isi booking ka hona chahiye
+        const mine = await Payment.findOne({ booking: b._id, providerOrderId: orderId }).select("move").lean();   // ye order isi booking ka hona chahiye
         if (!mine || !payments.verifyCheckoutSignature({ orderId, paymentId, signature })) return res.status(400).json({ ok: false, message: "Payment could not be verified." });
         const settled = await settleRazorpay({ orderId, paymentId });
         if (!settled) {
@@ -194,10 +207,12 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
             return res.json({ ok: true, pending: true, redirect: `/bookings/${b._id}` });
         }
         const testNote = payments.TEST ? " This is test mode: no real money was charged." : "";
-        setFlash(req, "success", settled.refunded ? "Your payment was refunded because these dates are no longer available." + testNote
+        const forDates = !!mine.move, text = typeof settled.moved === "boolean" ? movedText(settled) : null;   // paid for other dates, not for the booking itself
+        setFlash(req, text && !settled.moved ? "error" : "success", text ? text + testNote
+            : settled.refunded ? "Your payment was refunded because these dates are no longer available." + testNote
             : settled.duplicate ? "This booking was already paid, so your extra payment is being refunded. You can see it on your Payments page." + testNote
             : "Payment successful. Your booking is confirmed!" + testNote);
-        res.json({ ok: true, redirect: `/bookings/${b._id}?paid=1` });
+        res.json({ ok: true, redirect: `/bookings/${b._id}${forDates ? "" : "?paid=1"}` });
     }));
 
     // Razorpay webhook (browser band ho gaya ho tab bhi booking confirm ho jaye). Raw body par signature check.
@@ -271,22 +286,29 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
     router.get("/bookings/:id", isLoggedIn, wrapAsync(async (req, res) => {
         const ctx = await loadBooking(req);
         const { b, role } = ctx;
-        const [pay, guest, host] = await Promise.all([
+        const changed = role !== "host" && (b.dateChanges || []).some(x => x.diff);
+        const [pay, guest, host, more, less] = await Promise.all([
             b.payment ? Payment.findById(b.payment).lean() : null,
             User.findById(b.guest).select("username name email phoneLast4 phoneVerified").lean(),
-            b.host ? User.findById(b.host).select("username name").lean() : null
+            b.host ? User.findById(b.host).select("username name").lean() : null,
+            changed ? Payment.find({ _id: { $in: b.extraPayments || [] } }).lean() : [],
+            changed ? RefundPart.find({ booking: b._id, kind: "dates" }).lean() : []
         ]);
+        // Paid more or less for other dates: every step, so the total can be checked
+        const money = [...more.map(p => ({ at: p.capturedAt || p.createdAt, amount: p.amount })), ...less.map(x => ({ id: x._id, at: x.createdAt, amount: -x.amount, info: refunds.explain(refundParts.asBooking(b, x)) }))].sort((x, y) => +x.at - +y.at);
         const stage = pricing.stageOf(b);
         const url = verifyUrl(baseUrl(req), b.code);
         const qr = (stage === "confirmed" || stage === "checked_in" || stage === "completed") ? await QRCode.toDataURL(url, { width: 220, margin: 1 }) : null;
         const cancellable = ["pending_payment", "confirmed"].includes(stage);
         const today = pricing.todayIST();
+        const [shown] = await refundParts.attach([b.toObject()]);   // a refund can go back in several parts
+        const payout = role === "guest" ? null : await payouts.ofBooking(b._id);
         const canCheckIn = ctx.isHost || ctx.isAdmin ? (stage === "confirmed" && (!isProd || today >= new Date(b.checkIn))) : false;
         res.render("bookings/detail.ejs", {
-            pageTitle: "Booking " + b.code, booking: b.toObject(), stage, refundInfo: b.cancel && b.cancel.at ? refunds.explain(b) : null, pay, guest, host, role, qr,
+            pageTitle: "Booking " + b.code, booking: shown, stage, refundInfo: b.cancel && b.cancel.at ? refunds.explain(shown) : null, pay, guest, host, role, qr,
             cancellable, refundNow: cancellable ? pricing.refundFor(b, role === "guest" ? "guest" : role) : null,
-            changeable: role === "guest" && stage === "confirmed" ? { no: dateChange.blockedReason(b) } : null,
-            canCheckIn, justPaid: req.query.paid === "1",
+            changeable: role === "guest" && stage === "confirmed" ? { no: dateChange.blockedReason(b) } : null, waiting: role === "guest" ? await dateChange.waiting(b) : null, money,
+            canCheckIn, payout, justPaid: req.query.paid === "1",
             // Chat: guest/host likh sakte hain, admin sirf padh sakta hai
             chat: { show: canChat(b, new Date(0)) || b.status === "confirmed", open: (ctx.isGuest || ctx.isHost) && canChat(b) },
             canInvoice: b.paymentStatus !== "unpaid" && ["confirmed", "cancelled"].includes(b.status)
@@ -294,6 +316,7 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
     }));
 
     // ---------- Change dates (guest; rules in services/dateChange.js) ----------
+    const datesUrl = (b) => `/bookings/${b._id}/change-dates`;
     router.get("/bookings/:id/change-dates", isLoggedIn, wrapAsync(async (req, res) => {
         const { b } = await loadBooking(req, { guestOnly: true });
         const { no, listing } = await dateChange.open(b);
@@ -303,37 +326,68 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         res.set("Cache-Control", "no-store");
         res.render("bookings/change-dates.ejs", {
             pageTitle: "Change dates", booking: b.toObject(), taken, today: pricing.toISO(today), maxDate: pricing.toISO(maxDate), curIn: pricing.toISO(b.checkIn), curOut: pricing.toISO(b.checkOut),
-            fits: dateChange.suggest(b, listing, taken).map(s => ({ in: pricing.toISO(s.checkIn), out: pricing.toISO(s.checkOut) })),
-            left: dateChange.MAX_CHANGES - (b.dateChanges || []).length
+            fits: dateChange.suggest(b, listing, taken).map(s => ({ in: pricing.toISO(s.checkIn), out: pricing.toISO(s.checkOut), diff: s.diff })),
+            left: dateChange.MAX_CHANGES - (b.dateChanges || []).length, waiting: await dateChange.waiting(b)
         });
     }));
 
     router.get("/bookings/:id/change-dates/quote", isLoggedIn, readLimiter, wrapAsync(async (req, res) => {
         res.set("Cache-Control", "no-store");
-        const { b } = await loadBooking(req, { guestOnly: true });
+        const { b } = await loadBooking(req, { guestOnly: true }), t = res.locals.t;
         const { error, value } = parse(V.changeDates, req.query);
-        if (error) return res.json({ ok: false, message: "Please choose your new check-in and checkout dates." });
+        if (error) return res.json({ ok: false, message: t("Please choose your new check-in and checkout dates.") });
         const { no, listing } = await dateChange.open(b);
-        if (no) return res.json({ ok: false, message: no });
+        if (no) return res.json({ ok: false, message: t(no) });
         const c = await dateChange.check(b, listing, value.checkIn, value.checkOut);
-        if (!c.ok) return res.json({ ok: false, message: c.message });
-        const r = pricing.refundFor({ paymentStatus: "paid", total: b.total, subtotal: b.subtotal, tax: b.tax, checkIn: c.stay.checkIn }, "guest");
+        if (!c.ok) return res.json({ ok: false, message: t(c.message) });
+        const r = pricing.refundFor({ paymentStatus: "paid", total: c.q.total, subtotal: c.q.subtotal, tax: c.q.tax, checkIn: c.stay.checkIn }, "guest");
         const warn = r.percent < 100;   // the new check-in is close, so the free cancellation period would be over
-        res.json({ ok: true, warn, message: "These dates are free, at the same price." + (warn ? ` But check-in is close: if you cancel after this change, you get ${r.amount ? "back only ₹" + r.amount.toLocaleString("en-IN") : "no refund"}.` : "") });
+        const say = !c.diff ? t("These dates are free, at the same price.") : c.diff > 0 ? t("These dates are free. They cost {n} more than your booking.", { n: inr(c.diff) }) : t("These dates are free. They cost {n} less than your booking.", { n: inr(-c.diff) });
+        const note = !warn ? "" : " " + (r.amount ? t("But check-in is close: if you cancel after this change, you get back only {n}.", { n: inr(r.amount) }) : t("But check-in is close: if you cancel after this change, you get no refund."));
+        res.json({ ok: true, warn, diff: c.diff, total: c.q.total, message: say + note });
     }));
 
+    // Same price or cheaper: done at once. More expensive: the new nights are held and the guest goes to pay the difference.
     router.post("/bookings/:id/change-dates", isLoggedIn, changeLimiter, wrapAsync(async (req, res) => {
         const { b } = await loadBooking(req, { guestOnly: true });
         const { error, value } = parse(V.changeDates, req.body);
-        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(`/bookings/${b._id}/change-dates`); }
+        if (error) { setFlash(req, "error", error.details[0].message); return res.redirect(datesUrl(b)); }
+        let r;
         try {
-            await dateChange.change({ bookingId: b._id, checkIn: value.checkIn, checkOut: value.checkOut });
+            r = await dateChange.change({ bookingId: b._id, checkIn: value.checkIn, checkOut: value.checkOut, diff: value.diff });
         } catch (e) {
             if (!(e.statusCode && e.statusCode < 500)) throw e;
             setFlash(req, "error", e.message);
-            return res.redirect(`/bookings/${b._id}/change-dates`);
+            return res.redirect(datesUrl(b));
         }
-        setFlash(req, "success", "Your dates are changed. The new e-ticket is on this page and on its way to your email.");
+        if (r.move) return res.redirect(datesUrl(b) + "/pay");
+        const back = (r.refunds || []).reduce((n, x) => n + x.amount, 0), st = (s) => r.refunds.some(x => x.status === s);
+        setFlash(req, "success", "Your dates are changed. The new e-ticket is on this page and on its way to your email." + (!back ? ""
+            : st("failed") ? ` The ${inr(back)} that goes back to you could not be sent yet. Our team has been told and will fix it.`
+            : r.refunds.every(x => x.test) ? ` Test mode: a simulated refund of ${inr(back)} was made (no real money moved).`
+            : ` ${inr(back)} goes back to you. Track it on your Refunds page.`));
+        res.redirect(`/bookings/${b._id}`);
+    }));
+
+    // Nothing waits for a payment (any more): it was paid, it took too long, or the guest chose other dates in another tab
+    async function noMove(req, res, b) {
+        const last = await DateMove.findOne({ booking: b._id }).sort({ _id: -1 }).select("status").lean();
+        if (last && last.status === "done") return res.redirect(`/bookings/${b._id}`);
+        setFlash(req, "error", "Your hold on these dates expired. Your booking keeps its old dates. Please choose your new dates again.");
+        res.redirect(datesUrl(b));
+    }
+    router.get("/bookings/:id/change-dates/pay", isLoggedIn, wrapAsync(async (req, res) => {
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");   // like the checkout above
+        const { b } = await loadBooking(req, { guestOnly: true });
+        const move = await dateChange.waiting(b);
+        if (!move) return noMove(req, res, b);
+        if (payments.UNAVAILABLE) { setFlash(req, "error", "Payments are paused for a moment while we fix a problem. No money has been taken. Please try again later."); return res.redirect(`/bookings/${b._id}`); }
+        await showCheckout(req, res, b, move);
+    }));
+    router.post("/bookings/:id/change-dates/keep", isLoggedIn, changeLimiter, wrapAsync(async (req, res) => {
+        const { b } = await loadBooking(req, { guestOnly: true });
+        const was = await dateChange.keep(b._id);
+        setFlash(req, was ? "success" : "error", was ? "You keep your old dates. Nothing was changed and nothing was charged." : "No change of dates is waiting for a payment.");
         res.redirect(`/bookings/${b._id}`);
     }));
 

@@ -1,16 +1,16 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead" data-tone="countryside"><div><h1>Messages</h1><p>Your conversations with hosts and guests, about a booking or before one.</p></div><%- include('../includes/house', { key: 'countryside' }) %></div>
+  <div class="sx-pagehead" data-tone="countryside"><div><h1><%= t('Messages') %></h1><p><%= t('Your conversations with hosts and guests, about a booking or before one.') %></p></div><%- include('../includes/house', { key: 'countryside' }) %></div>
   <% if (!rows.length) { %>
-    <div class="sx-empty"><i class="fa-regular fa-comments"></i><strong>No messages yet</strong><span>Open a stay and press Ask the host, or open a booking to message your host or guest.</span><a class="sx-btn" href="/listings">Find a stay</a></div>
+    <div class="sx-empty"><i class="fa-regular fa-comments"></i><strong><%= t('No messages yet') %></strong><span><%= t('Open a stay and press Ask the host, or open a booking to message your host or guest.') %></span><a class="sx-btn" href="/listings"><%= t('Find a stay') %></a></div>
   <% } %>
   <div class="ib-list">
     <% rows.forEach(r => { %>
       <a class="ib-row<%= r.unread ? ' unread' : '' %>" href="<%= r.link %>">
         <% if (r.image) { %><img src="<%= r.image %>" alt="" loading="lazy" data-img-fallback="invisible"><% } else { %><span class="ib-ph"><i class="fa-solid fa-house"></i></span><% } %>
         <span class="ib-main">
-          <b><%= r.withName %></b><small><%= r.asGuest ? 'Host' : 'Guest' %> · <%= r.title %><% if (r.question) { %> <em class="ib-tag">Before booking</em><% } %></small>
-          <span class="ib-last"><%= r.mine ? 'You: ' : '' %><%= String(r.last.body).slice(0, 140) %></span>
+          <b><%= r.withName %></b><small><%= r.asGuest ? t('Host') : t('Guest') %> · <%= r.title %><% if (r.question) { %> <em class="ib-tag"><%= t('Before booking') %></em><% } %></small>
+          <span class="ib-last"><%= r.mine ? t('You:') + ' ' : '' %><%= String(r.last.body).slice(0, 140) %></span>
         </span>
         <span class="ib-meta"><small><%= fmtDateTime(r.last.createdAt) %></small><% if (r.unread) { %><span class="sn-badge"><%= r.unread %></span><% } %></span>
       </a>

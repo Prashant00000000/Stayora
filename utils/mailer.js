@@ -155,19 +155,58 @@ const templates = {
     },
     datesChanged(b, m, link) {
         const rows = [["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["New check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["New check-out", dateStr(b.checkOut)],
-            ["Old dates", dateStr(m.fromCheckIn) + " to " + dateStr(m.fromCheckOut)], ["Extra to pay", "Nothing"]];
+            ["Old dates", dateStr(m.fromCheckIn) + " to " + dateStr(m.fromCheckOut)],
+            ...(m.diff > 0 ? [["Paid now", rupee(m.diff)], ["New total", rupee(b.total)]] : m.diff < 0 ? [["Goes back to you", rupee(-m.diff)], ["New total", rupee(b.total)]] : [["Extra to pay", "Nothing"]])];
+        const note = (m.diff < 0 ? "You get a separate email about the refund. " : "") + "Your new e-ticket is attached. The old one shows the old dates.";
         return {
             subject: `Your dates are changed: ${b.code}`,
-            text: `Your booking has new dates.\n\n${rowsText(rows)}\n\nYour new e-ticket is attached. The old one shows the old dates.\n\nDetails: ${link}`,
-            html: layout("Your booking has new dates", rowsTable(rows) + p("Your new e-ticket is attached. The old one shows the old dates."), { url: link, label: "View booking" })
+            text: `Your booking has new dates.\n\n${rowsText(rows)}\n\n${note}\n\nDetails: ${link}`,
+            html: layout("Your booking has new dates", rowsTable(rows) + p(note), { url: link, label: "View booking" })
         };
     },
     datesChangedHost(b, m, link) {
         const old = `${dateStr(m.fromCheckIn)} to ${dateStr(m.fromCheckOut)}`, now = `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`;
+        const earn = m.diff ? `Your earnings from this booking are now ${rupee(b.subtotal)}.` : "Your earnings stay the same.";
         return {
             subject: `Dates changed: ${b.snapshot && b.snapshot.title} (${b.code})`,
-            text: `${b.guestName} moved booking ${b.code}.\nOld dates: ${old}\nNew dates: ${now}\nThe old nights are open again for other guests. Your earnings stay the same.\n${link}`,
-            html: layout("A guest changed their dates", p(`<strong>${esc(b.guestName)}</strong> moved booking ${esc(b.code)} at <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`Old dates: ${old}<br>New dates: <strong>${now}</strong>`) + p("The old nights are open again for other guests. Your earnings stay the same."), { url: link, label: "View booking" })
+            text: `${b.guestName} moved booking ${b.code}.\nOld dates: ${old}\nNew dates: ${now}\nThe old nights are open again for other guests. ${earn}\n${link}`,
+            html: layout("A guest changed their dates", p(`<strong>${esc(b.guestName)}</strong> moved booking ${esc(b.code)} at <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`Old dates: ${old}<br>New dates: <strong>${now}</strong>`) + p("The old nights are open again for other guests. " + earn), { url: link, label: "View booking" })
+        };
+    },
+    // The guest paid for other dates, but the booking could not be moved any more
+    datesNotChanged(user, b, amount, link) {
+        const rows = [["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["Your dates", dateStr(b.checkIn) + " to " + dateStr(b.checkOut)], ["Goes back to you", rupee(amount)]];
+        const say = "The dates you paid for could not be booked any more, so your booking was not changed and this payment goes back to you in full. You get a separate email about the refund.";
+        return {
+            subject: `Your dates were not changed: ${b.code}`,
+            text: `Hello ${user.username}, ${say}\n\n${rowsText(rows)}\n\n${link}`,
+            html: layout("Your dates were not changed", p(`Hello ${esc(user.username)}, ${say}`) + rowsTable(rows), { url: link, label: "View booking" })
+        };
+    },
+    // Host payouts (services/payouts.js). where: "bank account ••••6789" or "UPI ID ra•••@okaxis", never the full number
+    payoutSent(user, x, where, link) {
+        const rows = [["Payout", x.code], ["Amount", rupee(x.amount)], ["Sent to", where], ["Reference", x.reference], ["Stays", x.stays.map(s => s.code).slice(0, 12).join(", ") + (x.stays.length > 12 ? ` and ${x.stays.length - 12} more` : "")]];
+        const say = x.test ? "Your guests paid with test payments, so this is a test payout: no real money was sent." : "We have sent your money. Banks usually show it within one working day.";
+        return {
+            subject: x.test ? `Test payout recorded: ${x.code}` : `We sent you ${rupee(x.amount)}`,
+            text: `Hello ${user.username}, ${say}\n\n${rowsText(rows)}\n\n${link}`,
+            html: layout(x.test ? "Test payout recorded" : "Your money is on its way", p(`Hello ${esc(user.username)}, ${say}`) + rowsTable(rows), { url: link, label: "See your payouts" })
+        };
+    },
+    payoutReturned(user, x, where, link) {
+        const say = `The bank sent your payout of ${rupee(x.amount)} back, so it did not reach your ${where}. Nothing is lost: the amount is waiting for you again. Please check your bank details and save them once more, then we send it again.`;
+        return {
+            subject: `Your payout came back: ${x.code}`,
+            text: `Hello ${user.username}, ${say}${x.test ? "\nTest payout: no real money was involved." : ""}\n${link}`,
+            html: layout("Your payout came back", p(`Hello ${esc(user.username)}, ${esc(say)}`) + (x.test ? p("<em>Test payout: no real money was involved.</em>") : ""), { url: link, label: "Check bank details" })
+        };
+    },
+    payoutAsk(user, link) {
+        const say = "guests have stayed at your place and your share is waiting, but we don't know where to send it. Add your UPI ID or bank account on your Payouts page.";
+        return {
+            subject: "Where should we send your money?",
+            text: `Hello ${user.username}, ${say}\n${link}\nStayora never asks for your UPI PIN, card number or an OTP.`,
+            html: layout("Where should we send your money?", p(`Hello ${esc(user.username)}, ${say}`) + p("Stayora never asks for your UPI PIN, card number or an OTP."), { url: link, label: "Add bank details" })
         };
     },
     bookingCancelled(b, who, link) {

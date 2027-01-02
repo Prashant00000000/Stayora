@@ -89,6 +89,15 @@ const userSchema = new Schema({
     totpLastStep: { type: Number, select: false },            // ek hi code do baar na chale
     totpBackup: { type: [String], select: false, default: undefined },   // backup codes ke SHA-256 hash
 
+    // ----- Host payouts (services/payouts.js): where this host's money goes -----
+    payout: {
+        method: { type: String, enum: ["upi", "bank"] },
+        name:   { type: String, maxlength: 80 },               // the account holder
+        hint:   { type: String, maxlength: 120 },              // what pages show: "••••6789" or "ra•••@okaxis"
+        enc:    { type: String, select: false },               // the full details, AES-256-GCM
+        at:     { type: Date }                                 // last changed: real money waits a day after that
+    },
+
     // ----- Emails -----
     priceAlerts: { type: Boolean, default: true }             // wishlist ki listing sasti ho to email
 });
