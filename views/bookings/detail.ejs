@@ -106,7 +106,7 @@
             <div class="total"><span>Paid in total</span><span><%= inr(money.reduce((n, m) => n + m.amount, pay.amount)) %></span></div>
           </div>
         <% } %>
-        <% if (!isGuest) { %><p class="ap-mute">Your earnings from this booking: <b><%= inr(b.subtotal) %></b></p><% } %>
+        <% if (!isGuest) { %><p class="ap-mute">Your earnings from this booking: <b><%= inr(b.subtotal) %></b><% if (payout) { %> · <%= payout.status === 'open' ? 'on its way to you' : (payout.test ? 'test payout ' : 'sent to you on ') + (payout.test ? payout.code : fmtDateTime(payout.sentAt)) %><% if (role === 'host') { %> (<a href="/host/payouts">Payouts</a>)<% } %><% } %></p><% } %>
       </section>
     </div>
 

@@ -1,6 +1,6 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap">
-  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/host/calendar"><i class="fa-regular fa-calendar"></i> Calendar</a><a class="sx-btn sx-btn-ghost" href="/inbox"><i class="fa-regular fa-comments"></i> Messages</a><a class="sx-btn sx-btn-ghost" href="/host/bookings.csv"><i class="fa-solid fa-file-csv"></i> Earnings (CSV)</a><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1>Host dashboard</h1><p>Your listings, bookings and earnings.</p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/host/calendar"><i class="fa-regular fa-calendar"></i> Calendar</a><a class="sx-btn sx-btn-ghost" href="/host/payouts"><i class="fa-solid fa-building-columns"></i> Payouts</a><a class="sx-btn sx-btn-ghost" href="/inbox"><i class="fa-regular fa-comments"></i> Messages</a><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> New listing</a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
 
   <div class="hd-stats">
     <div class="hd-stat"><span>Total earned</span><b><%= inr(stats.earned) %></b><small>excl. fees and GST</small></div>
@@ -9,6 +9,7 @@
     <div class="hd-stat"><span>Occupancy (30d)</span><b><%= stats.occupancy %>%</b><small><%= stats.listings %> listing<%= stats.listings === 1 ? '' : 's' %></small></div>
   </div>
 
+  <%- include('payout-card', { money, hasPayoutDetails }) %>
   <%- include('earnings-chart', { months }) %>
 
   <section class="ap-card" id="verify">

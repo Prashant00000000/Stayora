@@ -1353,6 +1353,7 @@ app.use(require("./routes/reviewPhotos.js")({ Listing, Review, wrapAsync, Expres
 // Host dashboard + Admin panel
 app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }));
 app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
+app.use(require("./routes/payouts.js")({ wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter }));   // after admin.js: its /admin checks and log run first
 
 // Guest <-> host messages + inbox
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));

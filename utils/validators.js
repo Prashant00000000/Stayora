@@ -55,6 +55,23 @@ module.exports = {
     unblock: Joi.object({ night: isoDate }).required(),
     verifyCode: Joi.object({ code: Joi.string().trim().uppercase().pattern(/^STY-[A-Z0-9]{6}$/).required().messages({ "string.pattern.base": "That booking code doesn't look right", "any.required": "Enter the booking code" }) }).required(),
 
+    // Host payouts: a UPI ID, or a bank account (the number is typed twice). Only the fields of the chosen kind are kept.
+    payoutDetails: Joi.object({
+        method: Joi.string().valid("upi", "bank").required().messages({ "any.only": "Choose UPI or bank account", "any.required": "Choose UPI or bank account" }),
+        name: Joi.string().trim().min(2).max(80).pattern(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'&()/-]*$/u).required().messages({ "string.empty": "Enter the account holder's name", "any.required": "Enter the account holder's name", "string.min": "Enter the full name", "string.max": "The name can be at most 80 characters", "string.pattern.base": "Enter the name as the bank knows it (letters, numbers and spaces)" }),
+        upi: Joi.when("method", { is: "upi", otherwise: Joi.any().strip(),
+            then: Joi.string().trim().lowercase().pattern(/^[a-z0-9._-]{2,64}@[a-z][a-z0-9]{1,31}$/).required().messages({ "string.empty": "Enter your UPI ID", "any.required": "Enter your UPI ID", "string.pattern.base": "That UPI ID doesn't look right. It looks like name@bank" }) }),
+        account: Joi.when("method", { is: "bank", otherwise: Joi.any().strip(),
+            then: Joi.string().replace(/[\s-]/g, "").pattern(/^\d{9,18}$/).required().messages({ "string.empty": "Enter your account number", "any.required": "Enter your account number", "string.pattern.base": "An account number has 9 to 18 digits" }) }),
+        account2: Joi.when("method", { is: "bank", otherwise: Joi.any().strip(),
+            then: Joi.string().replace(/[\s-]/g, "").valid(Joi.ref("account")).required().messages({ "any.only": "The two account numbers are not the same", "string.empty": "Enter the account number again", "any.required": "Enter the account number again" }) }),
+        ifsc: Joi.when("method", { is: "bank", otherwise: Joi.any().strip(),
+            then: Joi.string().trim().uppercase().pattern(/^[A-Z]{4}0[A-Z0-9]{6}$/).required().messages({ "string.empty": "Enter the IFSC code", "any.required": "Enter the IFSC code", "string.pattern.base": "That IFSC code doesn't look right. It looks like HDFC0001234" }) })
+    }).required(),
+    // Admin > Payouts: the number the bank or UPI app gave the transfer (UTR), and why one came back
+    payoutSent: Joi.object({ reference: Joi.string().trim().uppercase().empty("").pattern(/^[A-Z0-9][A-Z0-9 /._-]{5,39}$/).messages({ "string.pattern.base": "The reference has 6 to 40 letters and numbers" }) }).required(),
+    payoutNote: Joi.object({ note: Joi.string().trim().min(5).max(300).required().messages({ "string.min": "Write what happened (at least 5 characters)", "string.empty": "Write what happened", "any.required": "Write what happened" }) }).required(),
+
     sandboxPay: Joi.object({
         method: Joi.string().valid("card", "upi", "netbanking", "wallet").required(),
         number: Joi.string().allow("").max(25), expiry: Joi.string().allow("").max(9), cvv: Joi.string().allow("").max(4), name: Joi.string().allow("").max(60),

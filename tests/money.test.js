@@ -1,4 +1,4 @@
-// Integration tests for money that moves after a booking was paid: dates that cost more or less (and host payouts, below).
+// Integration tests for money that moves after a booking was paid: dates that cost more or less.
 // Run: npm run test:int (MongoDB running; its own database, never real data). No real gateway is ever called.
 process.env.NODE_ENV = "test";
 process.env.SESSION_STORE = "memory";

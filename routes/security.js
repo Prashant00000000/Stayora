@@ -9,7 +9,7 @@ const TYPES = ["login", "login_failed", "login_locked", "account_locked", "login
     "2fa_enabled", "2fa_disabled", "2fa_disable_failed", "passkey_added", "passkey_removed", "passkey_failed", "passkey_add_failed",
     "password_changed", "password_reset", "reset_requested", "recovery_codes_made", "recovery_code_used", "recovery_code_failed",
     "oauth_connected", "oauth_removed", "oauth_failed", "session_ended", "sessions_ended", "logout", "admin_action",
-    "account_deleted", "account_delete_failed"];
+    "account_deleted", "account_delete_failed", "payout_details", "payout_started", "payout_sent", "payout_returned"];
 
 module.exports = function ({ User, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }) {
     const router = express.Router();

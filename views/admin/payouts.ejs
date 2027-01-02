@@ -1,0 +1,93 @@
+<% layout('layouts/boilerplate') %>
+<%
+  const n1 = (n, one, more) => n === 1 ? '1 ' + one : n + ' ' + more;
+  const total = (test) => rows.filter(r => r.test === test).reduce((n, r) => n + r.amount, 0);
+  const STATE = { sent: ['Sent', 'ok'], cancelled: ['Cancelled', 'done'], returned: ['Came back', 'bad'] };
+  const kind = (test) => test ? '<span class="chip warn">Test</span>' : '<span class="chip bad">Real money</span>';
+  const hasReal = rows.some(r => !r.test) || open.some(p => !p.test);
+%>
+<div class="ap">
+  <div class="sx-pagehead ad-head" data-tone="city">
+    <div><h1>Payouts</h1><p>What hosts get for finished stays.</p></div>
+    <div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/admin/payouts.csv"><i class="fa-solid fa-file-csv"></i> Download (CSV)</a></div>
+  <%- include('../includes/house', { key: 'city' }) %>
+  </div>
+
+  <div class="ap-note po-test"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><div><strong>Stayora doesn't send money by itself</strong><p>Start a payout, make the transfer in your bank or UPI app, then write its reference here. A test payout is only for practice: never send real money for it.</p></div></div>
+
+  <div class="hd-stats">
+    <% if (hasReal || PAYMENTS_LIVE) { %><div class="hd-stat"><span>Real money, ready</span><b><%= inr(total(false)) %></b><small><%= n1(rows.filter(r => !r.test).length, 'host', 'hosts') %></small></div><% } %>
+    <div class="hd-stat"><span>Test money, ready</span><b><%= inr(total(true)) %></b><small><%= n1(rows.filter(r => r.test).length, 'host', 'hosts') %></small></div>
+    <div class="hd-stat<%= open.length ? ' hd-stat-bad' : '' %>"><span>Started, not sent yet</span><b><%= open.length %></b><small><%= inr(open.reduce((n, p) => n + p.amount, 0)) %></small></div>
+  </div>
+
+  <% if (open.length) { %>
+  <section class="ap-card" id="open">
+    <h3>Started, not sent yet</h3>
+    <% if (!lately) { %><form class="po-again" method="POST" action="/admin/payouts/login"><p class="ap-mute">You logged in a while ago. Log in again to see the full bank details and to finish a payout.</p><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-lock" aria-hidden="true"></i> Log in again</button></form><% } %>
+    <% open.forEach(p => { %>
+    <article class="po-open" id="<%= p.code %>">
+      <p class="po-top"><b><%= inr(p.amount) %></b> <%- kind(p.test) %> <span>to <b><%= p.hostName %></b><% if (p.username) { %> (<%= p.username %>)<% } %></span><small><%= p.code %> · <%= n1(p.stays.length, 'stay', 'stays') %> · started by <%= p.startedName %>, <%= fmtDateTime(p.createdAt) %></small></p>
+      <% if (p.changed) { %><div class="ap-note ap-note-bad"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><div><p>The host changed the bank details after this was started. If nothing is sent yet, cancel this payout and start a new one.</p></div></div><% } %>
+      <% if (p.tickets.length) { %><div class="ap-note ap-note-warn"><i class="fa-regular fa-life-ring" aria-hidden="true"></i><div><p>Open support request about these stays: <% p.tickets.forEach((x, i) => { %><%= i ? ', ' : '' %><a href="/admin/support/<%= x._id %>"><%= x.ref %></a><% }) %>. Read it before you send the money.</p></div></div><% } %>
+      <dl class="rf-grid">
+        <div><dt>Account holder</dt><dd><%= p.to.name %></dd></div>
+        <% if (p.full && p.to.method === 'upi') { %><div><dt>UPI ID</dt><dd class="pm-id"><%= p.full.upi %></dd></div>
+        <% } else if (p.full) { %><div><dt>Account number</dt><dd class="pm-id"><%= p.full.account %></dd></div><div><dt>IFSC code</dt><dd class="pm-id"><%= p.full.ifsc %></dd></div>
+        <% } else { %><div><dt><%= p.to.method === 'upi' ? 'UPI ID' : 'Account number' %></dt><dd class="pm-id"><%= p.to.hint %><% if (lately) { %> <small class="pm-fail">can't be read: cancel this payout and ask the host to enter the details again</small><% } %></dd></div><% } %>
+      </dl>
+      <details class="po-more"><summary>The <%= n1(p.stays.length, 'stay', 'stays') %></summary><ul class="po-stays"><% p.stays.forEach(s => { %><li><a href="/bookings/<%= s.booking %>"><%= s.title %></a> <small><%= s.code %> · <%= fmtDate(s.checkIn) %> to <%= fmtDate(s.checkOut) %></small><b><%= inr(s.amount) %></b></li><% }) %></ul></details>
+      <% if (lately) { %>
+      <div class="po-act">
+        <form method="POST" action="/admin/payouts/<%= p._id %>/sent" class="ap-inline">
+          <% if (p.test) { %><button class="sx-btn" type="submit">Mark test payout as sent</button>
+          <% } else { %><label>Reference of the transfer (UTR)<input type="text" name="reference" required minlength="6" maxlength="40" autocomplete="off" autocapitalize="characters"></label><button class="sx-btn" type="submit" data-confirm="Did you really send <%= inr(p.amount) %> to <%= p.hostName %>? The host gets a message now.">I sent the money</button><% } %>
+        </form>
+        <form method="POST" action="/admin/payouts/<%= p._id %>/cancel"><button class="sx-btn sx-btn-ghost" type="submit" data-confirm="Cancel <%= p.code %>? Only if nothing was sent. The stays are ready again after this.">Nothing was sent, cancel</button></form>
+      </div>
+      <% } %>
+    </article>
+    <% }) %>
+  </section>
+  <% } %>
+
+  <section class="ap-card" id="ready">
+    <h3>Ready to pay out</h3>
+    <% if (!rows.length) { %><p class="ap-mute">Nothing is waiting. A stay shows up here the day after checkout.</p><% } %>
+    <% rows.forEach(r => { const d = r.host && r.host.payout; %>
+    <div class="po-host">
+      <p class="po-top"><b><%= inr(r.amount) %></b> <%- kind(r.test) %> <span><b><%= r.host ? (r.host.name || r.host.username) : 'Deleted user' %></b><% if (r.host && r.host.disabled) { %> <span class="chip bad">Suspended</span><% } %></span>
+        <small><%= n1(r.stays, 'stay', 'stays') %>, the oldest ended on <%= fmtDate(r.since) %><% if (d && d.hint) { %> · <%= d.method === 'upi' ? 'UPI ID' : 'bank account' %> <%= d.hint %><% } %></small>
+        <% if (r.no) { %><small class="po-no"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> <%= r.no %></small><% } %></p>
+      <% if (r.check) { %><% if (can('ops.view')) { %><a class="sx-btn sx-btn-ghost" href="/admin/operations#open">Open Operations</a><% } %>
+      <% } else if (!r.no) { %><form method="POST" action="/admin/payouts/start"><input type="hidden" name="host" value="<%= r.hostId %>"><input type="hidden" name="kind" value="<%= r.test ? 'test' : 'real' %>"><button class="sx-btn<%= r.test ? ' sx-btn-ghost' : '' %>" type="submit">Start <%= r.test ? 'test ' : '' %>payout</button></form>
+      <% } else if (r.host && !(d && d.enc)) { %><form method="POST" action="/admin/payouts/ask"><input type="hidden" name="host" value="<%= r.hostId %>"><button class="sx-btn sx-btn-ghost" type="submit">Ask the host</button></form><% } %>
+    </div>
+    <% }) %>
+  </section>
+
+  <section class="ap-card" id="done">
+    <h3>Finished</h3>
+    <% if (!done.length) { %><p class="ap-mute">No payouts yet.</p><% } %>
+    <% done.forEach(p => { const st = STATE[p.status]; %>
+    <details class="po-row">
+      <summary><span><b><%= inr(p.amount) %></b><span class="chip <%= st[1] %>"><%= st[0] %></span><%- kind(p.test) %></span><small><%= p.hostName %> · <%= p.code %> · <%= fmtDateTime(p.sentAt || p.closedAt) %></small></summary>
+      <dl class="rf-grid">
+        <div><dt>Reference</dt><dd class="pm-id"><%= p.reference || '—' %></dd></div>
+        <div><dt>Sent to</dt><dd><%= p.to && p.to.hint ? p.to.hint : '—' %></dd></div>
+        <div><dt>Started by</dt><dd><%= p.startedName %></dd></div>
+        <% if (p.sentName) { %><div><dt>Recorded by</dt><dd><%= p.sentName %></dd></div><% } %>
+        <% if (p.closedName) { %><div><dt><%= p.status === 'returned' ? 'Came back, recorded by' : 'Cancelled by' %></dt><dd><%= p.closedName %>, <%= fmtDateTime(p.closedAt) %></dd></div><% } %>
+        <% if (p.note) { %><div class="pa-wide"><dt>Note</dt><dd><%= p.note %></dd></div><% } %>
+      </dl>
+      <ul class="po-stays"><% p.stays.forEach(s => { %><li><a href="/bookings/<%= s.booking %>"><%= s.title %></a> <small><%= s.code %></small><b><%= inr(s.amount) %></b></li><% }) %></ul>
+      <% if (p.status === 'sent') { %>
+      <details class="po-more"><summary>The bank sent it back</summary>
+        <form method="POST" action="/admin/payouts/<%= p._id %>/returned" class="ap-inline"><label>What happened?<input type="text" name="note" required minlength="5" maxlength="300" placeholder="e.g. Account number not found"></label><button class="sx-btn sx-btn-ghost" type="submit">Mark as sent back</button></form>
+        <p class="ap-mute">The host is told and has to check the bank details. The stays are ready again after that.</p>
+      </details>
+      <% } %>
+    </details>
+    <% }) %>
+  </section>
+</div>

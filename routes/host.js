@@ -8,6 +8,7 @@ const { sendCsv } = require("../utils/csv.js");
 
 const { EARNING, HOST_SHARE, hostShare, byMonth } = require("../services/hostMoney.js");
 const hostCalendar = require("../services/hostCalendar.js");
+const payouts = require("../services/payouts.js");
 
 module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }) {
     const router = express.Router();
@@ -27,7 +28,7 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         const reviewIds = listings.flatMap(l => l.reviews || []), open = { _id: { $in: reviewIds }, "reply.text": { $exists: false } };
         const reviewWork = reviewIds.length ? Promise.all([Review.find(open).sort({ createdAt: -1 }).limit(5).lean(), Review.countDocuments(open)]) : [[], 0];
 
-        const [bookings, totals, month, booked30, blocked, [toAnswer, toAnswerCount], months] = await Promise.all([
+        const [bookings, totals, month, booked30, blocked, [toAnswer, toAnswerCount], months, money] = await Promise.all([
             Booking.find({ host: uid, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(100).lean(),
             Booking.aggregate([{ $match: { host: uid, ...EARNING } }, { $group: { _id: null, earned: { $sum: HOST_SHARE }, count: { $sum: { $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0] } } } }]),
             Booking.aggregate([{ $match: { host: uid, ...EARNING, checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: HOST_SHARE } } }]),
@@ -35,7 +36,8 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
             ids.length ? BookingNight.countDocuments({ listing: { $in: ids }, booking: { $ne: null }, blocked: { $ne: true }, expireAt: null, night: { $gte: today, $lt: in30 } }) : 0,
             ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : [],
             reviewWork,
-            byMonth(uid, today)
+            byMonth(uid, today),
+            payouts.forHost(uid)
         ]);
         for (const r of toAnswer) r.on = listings.find(l => (l.reviews || []).some(x => String(x) === String(r._id)));
 
@@ -50,7 +52,7 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         for (const n of blocked) (blockedBy[String(n.listing)] = blockedBy[String(n.listing)] || []).push(pricing.toISO(n.night));
 
         res.render("host/dashboard.ejs", {
-            pageTitle: "Host dashboard", listings, upcoming, past, cancelled, blockedBy, toAnswer, toAnswerCount, hasReviews: reviewIds.length > 0, months, todayISO: pricing.toISO(today),
+            pageTitle: "Host dashboard", listings, upcoming, past, cancelled, blockedBy, toAnswer, toAnswerCount, hasReviews: reviewIds.length > 0, months, money, hasPayoutDetails: !!(req.user.payout && req.user.payout.method), todayISO: pricing.toISO(today),
             stats: {
                 listings: listings.length,
                 earned: (totals[0] && totals[0].earned) || 0,
@@ -65,11 +67,11 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
     // Kamai ki CSV (Excel). "Your earnings" wahi hisaab jo dashboard par: confirmed = poora, guest ne der se cancel kiya = jo ruka.
     router.get("/host/bookings.csv", isLoggedIn, wrapAsync(async (req, res) => {
         const rows = await Booking.find({ host: req.user._id, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(20000).lean();
-        const now = new Date();
+        const now = new Date(), paid = await payouts.sentFor(req.user._id);
         sendCsv(res, `stayora-host-earnings-${pricing.toISO(now)}.csv`,
-            ["Booking code", "Listing", "Guest", "Check-in", "Checkout", "Nights", "Guests", "Status", "Room charges", "Your earnings", "Booked on"],
+            ["Booking code", "Listing", "Guest", "Check-in", "Checkout", "Nights", "Guests", "Status", "Room charges", "Your earnings", "Booked on", "Payout", "Sent on"],
             rows.map(b => [b.code, b.snapshot && b.snapshot.title, b.guestName, pricing.toISO(b.checkIn), pricing.toISO(b.checkOut), b.nights, b.guests,
-                pricing.stageOf(b, now), b.subtotal, hostShare(b), b.createdAt]));
+                pricing.stageOf(b, now), b.subtotal, hostShare(b), b.createdAt, ...(x => x ? [x.code + (x.test ? " (test)" : ""), pricing.toISO(pricing.todayIST(x.sentAt))] : ["", ""])(paid.get(String(b._id)))]));
     }));
 
     // Booking code se guest dhundo (host apni hi listing ki booking dekh sakta hai)

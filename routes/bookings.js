@@ -9,6 +9,7 @@ const svc = require("../services/bookingService.js");
 const refunds = require("../services/refunds.js");
 const refundParts = require("../services/refundParts.js");
 const dateChange = require("../services/dateChange.js");
+const payouts = require("../services/payouts.js");
 const DateMove = require("../Models/dateMove.js");
 const RefundPart = require("../Models/refundPart.js");
 const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
@@ -301,12 +302,13 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const cancellable = ["pending_payment", "confirmed"].includes(stage);
         const today = pricing.todayIST();
         const [shown] = await refundParts.attach([b.toObject()]);   // a refund can go back in several parts
+        const payout = role === "guest" ? null : await payouts.ofBooking(b._id);
         const canCheckIn = ctx.isHost || ctx.isAdmin ? (stage === "confirmed" && (!isProd || today >= new Date(b.checkIn))) : false;
         res.render("bookings/detail.ejs", {
             pageTitle: "Booking " + b.code, booking: shown, stage, refundInfo: b.cancel && b.cancel.at ? refunds.explain(shown) : null, pay, guest, host, role, qr,
             cancellable, refundNow: cancellable ? pricing.refundFor(b, role === "guest" ? "guest" : role) : null,
             changeable: role === "guest" && stage === "confirmed" ? { no: dateChange.blockedReason(b) } : null, waiting: role === "guest" ? await dateChange.waiting(b) : null, money,
-            canCheckIn, justPaid: req.query.paid === "1",
+            canCheckIn, payout, justPaid: req.query.paid === "1",
             // Chat: guest/host likh sakte hain, admin sirf padh sakta hai
             chat: { show: canChat(b, new Date(0)) || b.status === "confirmed", open: (ctx.isGuest || ctx.isHost) && canChat(b) },
             canInvoice: b.paymentStatus !== "unpaid" && ["confirmed", "cancelled"].includes(b.status)

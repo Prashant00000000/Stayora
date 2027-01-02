@@ -22,5 +22,6 @@
     <table><thead><tr><th scope="col"><%= t('Month') %></th><th scope="col"><%= t('Stays') %></th><th scope="col"><%= t('Earnings') %></th></tr></thead>
     <tbody><% months.forEach(m => { %><tr><th scope="row"><%= _mon(m.date, { month: 'long', year: 'numeric' }) %></th><td><%= m.stays %></td><td><%= inr(m.earned) %></td></tr><% }) %></tbody></table>
   </details>
+  <p class="hc-csv"><a href="/host/bookings.csv"><i class="fa-solid fa-file-csv" aria-hidden="true"></i> <%= t('Download all earnings (CSV)') %></a></p>
   <% } %>
 </section>

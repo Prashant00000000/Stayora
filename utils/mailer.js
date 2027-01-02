@@ -183,6 +183,32 @@ const templates = {
             html: layout("Your dates were not changed", p(`Hello ${esc(user.username)}, ${say}`) + rowsTable(rows), { url: link, label: "View booking" })
         };
     },
+    // Host payouts (services/payouts.js). where: "bank account ••••6789" or "UPI ID ra•••@okaxis", never the full number
+    payoutSent(user, x, where, link) {
+        const rows = [["Payout", x.code], ["Amount", rupee(x.amount)], ["Sent to", where], ["Reference", x.reference], ["Stays", x.stays.map(s => s.code).slice(0, 12).join(", ") + (x.stays.length > 12 ? ` and ${x.stays.length - 12} more` : "")]];
+        const say = x.test ? "Your guests paid with test payments, so this is a test payout: no real money was sent." : "We have sent your money. Banks usually show it within one working day.";
+        return {
+            subject: x.test ? `Test payout recorded: ${x.code}` : `We sent you ${rupee(x.amount)}`,
+            text: `Hello ${user.username}, ${say}\n\n${rowsText(rows)}\n\n${link}`,
+            html: layout(x.test ? "Test payout recorded" : "Your money is on its way", p(`Hello ${esc(user.username)}, ${say}`) + rowsTable(rows), { url: link, label: "See your payouts" })
+        };
+    },
+    payoutReturned(user, x, where, link) {
+        const say = `The bank sent your payout of ${rupee(x.amount)} back, so it did not reach your ${where}. Nothing is lost: the amount is waiting for you again. Please check your bank details and save them once more, then we send it again.`;
+        return {
+            subject: `Your payout came back: ${x.code}`,
+            text: `Hello ${user.username}, ${say}${x.test ? "\nTest payout: no real money was involved." : ""}\n${link}`,
+            html: layout("Your payout came back", p(`Hello ${esc(user.username)}, ${esc(say)}`) + (x.test ? p("<em>Test payout: no real money was involved.</em>") : ""), { url: link, label: "Check bank details" })
+        };
+    },
+    payoutAsk(user, link) {
+        const say = "guests have stayed at your place and your share is waiting, but we don't know where to send it. Add your UPI ID or bank account on your Payouts page.";
+        return {
+            subject: "Where should we send your money?",
+            text: `Hello ${user.username}, ${say}\n${link}\nStayora never asks for your UPI PIN, card number or an OTP.`,
+            html: layout("Where should we send your money?", p(`Hello ${esc(user.username)}, ${say}`) + p("Stayora never asks for your UPI PIN, card number or an OTP."), { url: link, label: "Add bank details" })
+        };
+    },
     bookingCancelled(b, who, link) {
         // Never "refund done" here: what the payment provider said comes in its own email (refundUpdate)
         const c = b.cancel || {};
