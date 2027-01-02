@@ -1,0 +1,56 @@
+<% layout('layouts/boilerplate') %>
+<% const v = (k) => form[k] || '', url = '/host/listings/' + l._id + '/check-in'; %>
+<div class="ap">
+  <a class="ap-back" href="/host#listings"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> <%= t('Host dashboard') %></a>
+  <div class="sx-pagehead" data-tone="luxury"><div><h1><%= t('Address and check-in') %></h1><p><%= l.title %></p></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+
+  <% if (error) { %><div class="ap-note ap-note-bad cg-note" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><div><strong><%= t(error) %></strong><p><%= t('Nothing is saved yet.') %></p></div></div><% } %>
+  <% if (!PAYMENTS_LIVE) { %><div class="ap-note ap-note-warn cg-note"><i class="fa-solid fa-flask" aria-hidden="true"></i><div><strong><%= t('Test mode') %></strong><p><%= t("Anyone can book here with a test payment, and then sees what you write. Please don't enter a real home address or a real door code yet.") %></p></div></div><% } %>
+  <% if (l.demo && !saved) { %><p class="ap-mute cg-note"><%= t('This is a sample listing. Guests see made-up details until you write your own.') %></p><% } %>
+
+  <form method="POST" action="<%= url %>" autocomplete="off">
+    <section class="ap-card">
+      <h3><%= t('Exact address') %></h3>
+      <p class="ap-mute"><i class="fa-regular fa-eye" aria-hidden="true"></i> <%= t('A guest sees this as soon as the booking is confirmed.') %></p>
+      <div class="ap-form">
+        <label><%= t('Address') %><textarea name="address" rows="3" maxlength="300" required placeholder="<%= t('House number and name, street, area, town, PIN code') %>"><%= v('address') %></textarea></label>
+        <label><%= t('Google Maps link (optional)') %><input type="text" name="map" maxlength="1000" value="<%= v('map') %>" placeholder="https://maps.app.goo.gl/..." inputmode="url" autocapitalize="none" spellcheck="false">
+          <small><%= t('Open your place in Google Maps, tap Share, then Copy link.') %></small></label>
+      </div>
+    </section>
+
+    <section class="ap-card">
+      <h3><%= t('Getting in and WiFi') %></h3>
+      <p class="ap-mute"><i class="fa-solid fa-lock" aria-hidden="true"></i> <%= t("A guest sees this from {n} days before check-in. A booking cancelled after that is not refunded, so nobody can read your door code and then cancel for free.", { n: days }) %></p>
+      <div class="ap-form">
+        <div class="cg-two">
+          <label><%= t('Door code or key box code (optional)') %><input type="text" name="code" maxlength="40" value="<%= v('code') %>" autocapitalize="none" spellcheck="false"></label>
+          <label><%= t('Mobile number for the arrival day (optional)') %><input type="tel" name="phone" maxlength="30" value="<%= v('phone') %>" placeholder="98765 43210"></label>
+        </div>
+        <label><%= t('How to get in (optional)') %><textarea name="way" rows="4" maxlength="1000" placeholder="<%= t('Where the key is, which floor and door, where to park') %>"><%= v('way') %></textarea></label>
+        <div class="cg-two">
+          <label><%= t('WiFi name (optional)') %><input type="text" name="wifiName" maxlength="32" value="<%= v('wifiName') %>" autocapitalize="none" spellcheck="false"></label>
+          <label><%= t('WiFi password (optional)') %><input type="text" name="wifiPassword" maxlength="63" value="<%= v('wifiPassword') %>" autocapitalize="none" spellcheck="false"></label>
+        </div>
+      </div>
+    </section>
+    <button class="sx-btn cg-save" type="submit"><%= t('Save') %></button>
+  </form>
+
+  <section class="ap-card">
+    <h3><%= t('Who sees this') %></h3>
+    <ul class="ar-sees">
+      <li><i class="fa-solid fa-check" aria-hidden="true"></i> <%= t('Only a guest with a confirmed booking, until the day of checkout.') %></li>
+      <li><i class="fa-solid fa-xmark" aria-hidden="true"></i> <%= t('Never your listing page, the search or the map. A cancelled booking loses it at once.') %></li>
+      <li><i class="fa-solid fa-lock" aria-hidden="true"></i> <%= t('It is saved encrypted. Emails carry the address, but never the door code or the WiFi.') %></li>
+      <li><i class="fa-solid fa-rotate" aria-hidden="true"></i> <%= t('If you can, change the door code between guests.') %></li>
+    </ul>
+    <% if (saved) { %><form method="POST" action="<%= url %>/remove" data-confirm="<%= t("Remove the address and check-in details? Guests with a booking can't see them any more.") %>"><button class="sx-link-btn" type="submit"><%= t('Remove everything') %></button></form><% } %>
+  </section>
+
+  <% if (saved) { %>
+  <h2 class="cg-prev"><%= t('What your guest sees') %></h2>
+  <%- include('../bookings/arrive', { g: saved, role: 'guest', snap: { rules: l.houseRules, rulesNote: l.rulesNote }, edit: url, chatOpen: false }) %>
+  <script src="<%= asset('/js/copy.js') %>" defer></script>
+  <% } %>
+</div>

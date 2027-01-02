@@ -31,6 +31,17 @@ const AMENITIES = [
   { key: "firstaid",  label: "First aid kit",    icon: "fa-kit-medical" }
 ];
 
+// What a host can ask of guests. Shown before booking; a booking keeps the rules the guest agreed to.
+const HOUSE_RULES = [
+  { key: "no_smoking",  label: "No smoking",                icon: "fa-ban-smoking" },
+  { key: "no_pets",     label: "No pets",                   icon: "fa-paw" },
+  { key: "no_parties",  label: "No parties or loud music",  icon: "fa-champagne-glasses" },
+  { key: "no_alcohol",  label: "No alcohol",                icon: "fa-wine-bottle" },
+  { key: "quiet_hours", label: "Quiet after 10 PM",         icon: "fa-moon" },
+  { key: "guests_only", label: "Only booked guests, no visitors", icon: "fa-user-lock" },
+  { key: "veg_only",    label: "Vegetarian food only",      icon: "fa-leaf" }
+];
+
 // Host category na chune to title/description/location ke shabdon se andaza lagao.
 // Kuch match na ho to price se: sasta = budget, mehnga = luxury, warna "villa".
 const KEYWORDS = {
@@ -85,6 +96,8 @@ module.exports = {
   AMENITIES,
   CATEGORY_KEYS: CATEGORIES.map(c => c.key),
   AMENITY_KEYS: AMENITIES.map(a => a.key),
+  HOUSE_RULES,
+  HOUSE_RULE_KEYS: HOUSE_RULES.map(r => r.key),
   PHOTO_CATEGORIES,
   PHOTO_CATEGORY_KEYS: PHOTO_CATEGORIES.map(c => c.key),
   // Ek listing mein kul photos, aur ek baar save karne par kitni upload (Vercel par request 4.5 MB tak hi ho sakti hai)

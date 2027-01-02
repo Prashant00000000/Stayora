@@ -59,6 +59,8 @@
         <% if (b.note) { %><p class="bd-note"><i class="fa-regular fa-message"></i> <%= b.note %></p><% } %>
       </section>
 
+      <% if (arrive) { %><%- include('arrive', { g: arrive, role, snap, edit: '/host/listings/' + b.listing + '/check-in', chatOpen: chat.open }) %><% } %>
+
       <section class="ap-card">
         <h3><%= t('Progress') %></h3>
         <ol class="bd-steps">
@@ -156,6 +158,7 @@
 </div>
 
 <% if (chat.show) { %><script src="<%= asset('/js/chat.js') %>" defer></script><% } %>
+<% if (arrive && arrive.address) { %><script src="<%= asset('/js/copy.js') %>" defer></script><% } %>
 <% if (cancellable) { %>
 <dialog class="sy-dialog" id="bdDialog">
   <h4><%= t('Cancel this booking?') %></h4>

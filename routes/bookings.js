@@ -10,6 +10,7 @@ const refunds = require("../services/refunds.js");
 const refundParts = require("../services/refundParts.js");
 const dateChange = require("../services/dateChange.js");
 const payouts = require("../services/payouts.js");
+const stayGuide = require("../services/stayGuide.js");
 const DateMove = require("../Models/dateMove.js");
 const RefundPart = require("../Models/refundPart.js");
 const { buildSlip, buildInvoice, invoiceNumber, verifyUrl } = require("../utils/pdf.js");
@@ -303,11 +304,13 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
         const today = pricing.todayIST();
         const [shown] = await refundParts.attach([b.toObject()]);   // a refund can go back in several parts
         const payout = role === "guest" ? null : await payouts.ofBooking(b._id);
+        res.set("Cache-Control", "no-store");   // the address and door code don't stay in the browser after logging out
         const canCheckIn = ctx.isHost || ctx.isAdmin ? (stage === "confirmed" && (!isProd || today >= new Date(b.checkIn))) : false;
         res.render("bookings/detail.ejs", {
             pageTitle: "Booking " + b.code, booking: shown, stage, refundInfo: b.cancel && b.cancel.at ? refunds.explain(shown) : null, pay, guest, host, role, qr,
             cancellable, refundNow: cancellable ? pricing.refundFor(b, role === "guest" ? "guest" : role) : null,
             changeable: role === "guest" && stage === "confirmed" ? { no: dateChange.blockedReason(b) } : null, waiting: role === "guest" ? await dateChange.waiting(b) : null, money,
+            arrive: await stayGuide.forBooking(b, role),
             canCheckIn, payout, justPaid: req.query.paid === "1",
             // Chat: guest/host likh sakte hain, admin sirf padh sakta hai
             chat: { show: canChat(b, new Date(0)) || b.status === "confirmed", open: (ctx.isGuest || ctx.isHost) && canChat(b) },
@@ -408,10 +411,11 @@ module.exports = function ({ Listing, Booking, BookingNight, Payment, User, wrap
 
     // ---------- E-ticket PDF ----------
     router.get("/bookings/:id/slip.pdf", isLoggedIn, readLimiter, wrapAsync(async (req, res) => {
-        const { b } = await loadBooking(req);
+        const { b, role } = await loadBooking(req);
         if (!["confirmed", "cancelled"].includes(b.status) || (b.status === "cancelled" && b.paymentStatus === "unpaid")) throw new Expresserror("The e-ticket is available after payment.", 400);
         const [pay, host] = await Promise.all([b.payment ? Payment.findById(b.payment).lean() : null, b.host ? User.findById(b.host).select("username name").lean() : null]);
-        const pdf = await buildSlip(b.toObject(), pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl(req) });
+        const address = role === "admin" ? "" : (await stayGuide.placeOf(b)).address;
+        const pdf = await buildSlip(b.toObject(), pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl(req), address });
         res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="Stayora-${b.code}.pdf"`, "Cache-Control": "private, no-store", "Content-Length": pdf.length });
         res.send(pdf);
     }));

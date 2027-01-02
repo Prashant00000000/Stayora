@@ -31,6 +31,7 @@ const refundParts = require("./refundParts.js");
 const svc = require("./bookingService.js");
 const jobs = require("./jobs.js");
 const { notify } = require("./notify.js");
+const stayGuide = require("./stayGuide.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 
 const MAX_CHANGES = 3;
@@ -306,10 +307,11 @@ jobs.register("date-move", async ({ id }) => {
 // Guest: bell + email with the new e-ticket. Host: bell + email. (A failure here never undoes the change.)
 async function tell(b) {
     const { buildSlip } = require("../utils/pdf.js");
-    const [guest, host, pay] = await Promise.all([
+    const [guest, host, pay, place] = await Promise.all([
         User.findById(b.guest).select("username email name").lean(),
         b.host ? User.findById(b.host).select("username email name").lean() : null,
-        b.payment ? Payment.findById(b.payment).lean() : null
+        b.payment ? Payment.findById(b.payment).lean() : null,
+        stayGuide.placeOf(b)
     ]);
     const n = b.dateChanges.length, moved = b.dateChanges[n - 1], diff = moved.diff || 0;
     const path = `/bookings/${b._id}`, url = baseUrl() + path;
@@ -318,7 +320,7 @@ async function tell(b) {
     await notify(b.guest, `booking:${b._id}:dates:${n}`, { kind: "booking", title: "Booking dates changed", body: body + (diff > 0 ? ` · ${inr(diff)} paid` : diff < 0 ? ` · ${inr(-diff)} goes back to you` : ""), link: path });
     if (b.host) await notify(b.host, `booking:${b._id}:dates:${n}`, { kind: "booking", title: "A guest changed their dates", body, link: path });
     let pdf;
-    try { pdf = await buildSlip(b.toObject(), pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl() }); } catch (e) { console.error("[pdf]", e.message); }
+    try { pdf = await buildSlip(b.toObject(), pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl(), address: place.address }); } catch (e) { console.error("[pdf]", e.message); }
     if (guest && guest.email) await sendMail({ to: guest.email, ...templates.datesChanged(b, moved, url), attachments: pdf ? [{ filename: `Stayora-${b.code}.pdf`, content: pdf, contentType: "application/pdf" }] : [] });
     if (host && host.email) await sendMail({ to: host.email, ...templates.datesChangedHost(b, moved, url) });
 }

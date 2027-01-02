@@ -80,6 +80,9 @@
   <% } else if (_appr === 'rejected') { %>
     <div class="ap-note ap-note-bad sy-hiddennote"><i class="fa-solid fa-circle-xmark"></i><div><strong><%= t('Not approved') %></strong><p><%= t('The Stayora team did not approve this listing.') %><% if (listing.rejectReason) { %> <%= t('Reason') %>: <%= listing.rejectReason %><% } %><% if (_canManage) { %> <a href="/listings/<%= listing._id %>/edit"><%= t('Edit the listing') %></a> <%= t('to send it for review again.') %><% } %></p></div></div>
   <% } %>
+  <% if (isOwner && !hasAddress && !listing.demo) { %>
+    <div class="ap-note sy-hiddennote"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i><div><strong><%= t('Next step: the exact address') %></strong><p><%= t('Guests need it to find your place. This page never shows it, only a guest with a confirmed booking sees it.') %> <a href="/host/listings/<%= listing._id %>/check-in"><%= t('Add the address') %></a></p></div></div>
+  <% } %>
   <%# Slider: ek time par ek photo. Arrows, ungli se swipe ya trackpad se aage/peeche. Photo par click = poori screen gallery. %>
   <div class="sy-hero sy-hero-n<%= Math.min(_photos.length, 5) %>" <% if (_photos.length) { %>data-photos="<%= JSON.stringify(_galleryData) %>"<% } %>>
     <div class="sy-hero-track" id="syHeroTrack">
@@ -123,12 +126,25 @@
         <hr>
       <% } %>
 
+      <h3><%= t('Things to know') %></h3>
+      <div class="tk">
+        <% if ((listing.houseRules && listing.houseRules.length) || listing.rulesNote) { %><div><h4><%= t('House rules') %></h4><%- include('../includes/house-rules', { keys: listing.houseRules, note: listing.rulesNote }) %></div><% } %>
+        <div><h4><%= t('Check-in and checkout') %></h4>
+          <ul class="hr-list">
+            <li><i class="fa-solid fa-key" aria-hidden="true"></i><span><%= t('Check-in from 2 PM') %></span></li>
+            <li><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i><span><%= t('Checkout before 11 AM') %></span></li>
+            <% if (listing.guests) { %><li><i class="fa-solid fa-user-group" aria-hidden="true"></i><span><%= listing.guests === 1 ? t('1 guest at most') : t('{n} guests at most', { n: listing.guests }) %></span></li><% } %>
+          </ul></div>
+        <div><h4><%= t('Cancellation') %></h4><p class="hr-note"><%= t(CANCELLATION_POLICY) %></p></div>
+      </div>
+      <hr>
+
       <h3><%= t("Where you'll be") %></h3>
       <p class="sy-desc" style="margin-bottom:12px"><i class="fa-solid fa-map-pin" style="color:var(--sy-accent)"></i> <%= listing.location %>, <%= listing.country %></p>
 <% if (typeof geo !== 'undefined' && geo) { %>
         <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
         <div class="sy-map" id="syLeaflet" role="region" aria-label="Map of <%= listing.location %>" data-lat="<%= geo.lat %>" data-lng="<%= geo.lng %>"></div>
-        <p class="sy-fine" style="margin-top:8px"><%= t('Approximate area shown. The exact address is shared after you book.') %></p>
+        <p class="sy-fine" style="margin-top:8px"><%= t('Approximate area shown.') %> <%= listing.demo ? t('This is a sample stay, so there is no real address.') : t('You get the exact address when your booking is confirmed.') %></p>
         <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
         <script nonce="<%= cspNonce %>">
         (function () {
@@ -323,6 +339,9 @@
       <% if (_canManage) { %>
         <a href="/listings/<%= listing._id %>/edit" class="sy-btn sy-btn-ghost"><i class="fa-regular fa-pen-to-square"></i> <%= t('Edit listing') %></a>
       <% } %>
+      <% if (isOwner) { %>
+        <a href="/host/listings/<%= listing._id %>/check-in" class="sy-btn sy-btn-ghost"><i class="fa-solid fa-key"></i> <%= t('Address and check-in') %></a>
+      <% } %>
       <a href="/listings" class="sy-btn sy-btn-ghost"><i class="fa-solid fa-arrow-left"></i> <%= t('All listings') %></a>
       <% if (_canManage) { %>
         <button type="button" class="sy-btn sy-btn-danger" id="syDelOpen"><i class="fa-regular fa-trash-can"></i> <%= t('Delete listing') %></button>
@@ -350,7 +369,7 @@
   <% if (_appr === 'pending' && _adminView) { %>
     <section class="ap-card sy-decide" id="decide">
       <h3>Approve this listing?</h3>
-      <p class="ap-mute"><%= t('Host') %>: <b><%= listing.owner ? listing.owner.username : '-' %></b> · Rent <b><%= inr(listing.price) %></b> a night · <%= listing.location %><%= listing.country ? ', ' + listing.country : '' %></p>
+      <p class="ap-mute"><%= t('Host') %>: <b><%= listing.owner ? listing.owner.username : '-' %></b> · Rent <b><%= inr(listing.price) %></b> a night · <%= listing.location %><%= listing.country ? ', ' + listing.country : '' %> · Exact address: <b><%= hasAddress ? 'added by the host' : 'not added yet' %></b></p>
       <div class="sy-decide-row">
         <form method="POST" action="/admin/listings/<%= listing._id %>/approve"><button class="sx-btn sy-approve" type="submit"><i class="fa-solid fa-check"></i> Approve</button></form>
         <form method="POST" action="/admin/listings/<%= listing._id %>/reject" class="sy-reject">

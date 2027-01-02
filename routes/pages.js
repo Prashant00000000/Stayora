@@ -80,8 +80,9 @@ const PAGES = {
         { c: "Hosts", q: "How can I contact my host?", a: "Before booking: open the stay and press Ask the host. After booking: open My trips, choose the booking and use the messages box on the booking page. It stays open until a little after your stay." },
         { c: "Hosts", q: "My host is not replying or behaving badly.", a: "Open the booking and press Get help with this booking, then choose Problem with the host. For anything unsafe, choose Safety concern; it goes to the top of our queue." },
         // ---- Check-in
-        { c: "Check-in", q: "How do I check in?", a: "Show your booking code or the QR code from your e-ticket to the host. The host scans or types it in to check you in." },
-        { c: "Check-in", q: "I can't check in.", a: "Call or message your host from the booking page first. If you can't reach them, open Help & support and choose Check-in or check-out problem. It is treated as urgent." },
+        { c: "Check-in", q: "How do I check in?", a: `Show your booking code or the QR code from your e-ticket to the host. The host scans or types it in to check you in. If the place has a key box or a door code, you find it on your booking page from ${spanHours(R.HALF_REFUND_HOURS)} before check-in.` },
+        { c: "Check-in", q: "Where is the exact address of my stay?", a: `Open My trips, choose your booking and go to Address and check-in. The address is there as soon as your booking is confirmed, and also in your emails and on your e-ticket. The door code, WiFi and how to get in appear in the same place ${spanHours(R.HALF_REFUND_HOURS)} before check-in. If your host hasn't added the address yet, we tell you when it is there. Sample stays have no real address.` },
+        { c: "Check-in", q: "I can't check in.", a: "Open your booking and look at Address and check-in: how to get in, the door code and a phone number are there if the host added them. You can also message your host from the same page. If you can't reach them, open Help & support and choose Check-in or check-out problem. It is treated as urgent." },
         // ---- Account
         { c: "Account", q: "How do I create an account?", a: "Click Sign up in the top bar. Choose a username (3 to 30 letters, numbers or underscores), add your email, and set a password with at least 8 characters including a letter and a number." },
         { c: "Account", q: "I cannot access my account.", a: "On the login page press Forgot password. You can reset it by email, log in with a passkey, or use one of your recovery codes. If none of these work, contact us and choose Account or login." },
@@ -96,6 +97,8 @@ const PAGES = {
         { c: "Technical", q: "I am not getting emails from Stayora.", a: "Check your spam or promotions folder, and that the email on your profile is correct. Everything we email is also on the site: your bookings, refunds, support replies and the bell icon (notifications)." },
         // ---- Hosting
         { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List your property. Add a title, description, photos, nightly price, location and country. The Stayora team checks every new listing; it goes live after an admin approves it, and you see its status on your Host dashboard." },
+        { c: "Hosting", q: "Where do I write the address and the door code?", a: `Open your Host dashboard and press Address and check-in next to your listing. You write it once for all guests. Only a guest with a confirmed booking sees it: the address straight away, the door code, WiFi and how to get in from ${spanHours(R.HALF_REFUND_HOURS)} before check-in. Your listing page never shows it.` },
+        { c: "Hosting", q: "Can I set house rules?", a: "Yes. Edit your listing and choose them under House rules, for example no smoking or quiet after 10 PM, and add your own words if you like. Guests see them on your listing, when they pay and on their booking page." },
         { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings month by month, occupancy, and lets you check guests in with their booking code. Press Calendar there to see all your bookings on one page and to block dates." },
         { c: "Hosting", q: "How do I get paid?", a: "Open your Host dashboard, choose Payouts and add your UPI ID or bank account. A stay is ready for payout the day after checkout. The Stayora team makes the transfer, and you get a message with its reference. Stays that were paid with the test checkout only get a test payout, without real money." },
         { c: "Hosting", q: "How do I reply to a review?", a: "Open your Host dashboard and go to Guest reviews, or open the review on your listing page, then press Reply. Everyone can read your reply, and the guest is told about it. You can change or remove it later." },
@@ -181,6 +184,8 @@ const PAGES = {
       { type: "cards", items: [
         { icon: "fa-camera", h: "Lead with a great photo", p: "A bright, sharp picture of your best room gets the most clicks." },
         { icon: "fa-pen", h: "Write a clear title", p: "Say what makes the place special in a few words." },
+        { icon: "fa-key", h: "Make arriving easy", p: "Write the exact address, door code and WiFi once. Only guests with a confirmed booking see them." },
+        { icon: "fa-list-check", h: "Say what matters to you", p: "Choose your house rules, so guests know them before they book." },
         { icon: "fa-indian-rupee-sign", h: "Price it fairly", p: "Check similar listings nearby and set a competitive nightly rate." },
         { icon: "fa-star", h: "Learn from reviews", p: "Read guest feedback and keep improving the stay." }
       ]},
@@ -257,6 +262,7 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
+        { date: "January 2027", tag: "Bookings", h: "The exact address and the door code", p: `Your booking page now shows the exact address as soon as you have paid, and the door code, WiFi and how to get in from ${spanHours(R.HALF_REFUND_HOURS)} before check-in. Hosts can also set house rules.` },
         { date: "January 2027", tag: "Hosting", h: "Your calendar and your earnings", p: "Hosts see every booking and blocked date of all their places in one calendar, and what they earned each month in a chart." },
         { date: "January 2027", tag: "Hosting", h: "Payouts", p: "Hosts can add a UPI ID or bank account and follow every payout, from a finished stay to the reference of the transfer." },
         { date: "January 2027", tag: "Wishlist", h: "Plan together", p: "Make a list, send friends the link, and add stays and vote together." },
@@ -288,6 +294,7 @@ const PAGES = {
         "Your mobile number, if you add one. It is stored encrypted and only the last 4 digits are shown.",
         "Bookings: dates, guests, price and the booking code. For payments we keep the method, card brand and last 4 digits, never the full card number or CVV.",
         "If you host and add them: your UPI ID or bank account for payouts. They are stored encrypted, and pages show only the last digits. An admin sees them in full only while making a payout to you.",
+        "If you host and add them: the exact address of your place, how to get in, the door code, WiFi and a phone number. They are stored encrypted. Only a guest with a confirmed booking sees them, until the day of checkout. The address is also in that guest's emails and e-ticket.",
         "If you turn on notifications: the address your browser gives us for that device, stored encrypted. It is removed when you turn them off.",
         "Content you post: listings, photos, reviews and replies to reviews. People who join a shared wishlist see each other's names, and the stays and votes in it.",
         "A session cookie that keeps you logged in.",

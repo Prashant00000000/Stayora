@@ -1,0 +1,4 @@
+<%# House rules of a place. Variables: keys (from utils/constants.js HOUSE_RULES), note (the host's own words) %>
+<% const _rules = HOUSE_RULES.filter(r => (keys || []).includes(r.key)); %>
+<% if (_rules.length) { %><ul class="hr-list"><% _rules.forEach(r => { %><li><i class="fa-solid <%= r.icon %>" aria-hidden="true"></i><span><%= t(r.label) %></span></li><% }) %></ul><% } %>
+<% if (note) { %><p class="hr-note"><%= note %></p><% } %>

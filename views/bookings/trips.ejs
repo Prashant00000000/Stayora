@@ -27,6 +27,7 @@
           <strong><%= sn.title %></strong>
           <span class="ap-mute"><%= [sn.location, sn.country].filter(Boolean).join(', ') %></span>
           <span class="tr-dates"><i class="fa-regular fa-calendar"></i> <%= fmtDate(b.checkIn) %> <%= t('to') %> <%= fmtDate(b.checkOut) %> · <%= nightsText(b.nights) %></span>
+          <% if (b.stage === 'confirmed' || b.stage === 'checked_in') { %><span class="tr-dates"><i class="fa-solid fa-map-location-dot"></i> <%= t('Address and check-in details inside') %></span><% } %>
         </span>
         <span class="tr-right"><span class="chip <%= st.cls %>"><%= t(st.label) %></span><b><%= inr(b.total) %></b><small><%= b.code %></small></span>
       </a>

@@ -14,6 +14,7 @@ const mailLib = () => {
     return nodemailer;
 };
 
+const ENTRY_DAYS = require("./pricing.js").RULES.HALF_REFUND_HOURS / 24;   // when a guest sees the door code (services/stayGuide.js)
 const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const isProd = process.env.NODE_ENV === "production";
 
@@ -94,6 +95,8 @@ const rowsTable = (rows) => {
 };
 const rowsText = (rows) => rows.filter(r => r[1] !== undefined && r[1] !== null && r[1] !== "").map(r => r[0] + ": " + r[1]).join("\n");
 const TEST_NOTE = "Test mode: this was a simulated payment. No real money was charged.";
+// A guest is coming and the host hasn't written the exact address yet (services/stayGuide.js). add: the link to the form, or ""
+const addAddress = (add) => ({ text: add ? `\nYour guest can't see the exact address yet. Add it here: ${add}` : "", html: add ? p(`<strong>Your guest can't see the exact address yet.</strong> <a href="${esc(add)}">Add it now</a>.`) : "" });
 
 const templates = {
     // Security notice: new login, password changed, passkey added... `what` is a short line we wrote, never user input
@@ -132,25 +135,28 @@ const templates = {
         };
     },
     // Sent only after the server verified the payment with the gateway (confirmPaid)
-    /** @param {any} b @param {string} link @param {{ pay?: any, name?: string }} [opts] */
-    bookingConfirmed(b, link, { pay, name } = {}) {
-        const rows = [["Guest", name || b.guestName], ["Property", b.snapshot && b.snapshot.title], ["Booking ID", b.code], ["Check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["Check-out", dateStr(b.checkOut)],
+    /** @param {any} b @param {string} link @param {{ pay?: any, name?: string, place?: { address: string, more: boolean, missing: boolean } }} [opts] place: services/stayGuide.js placeOf() */
+    bookingConfirmed(b, link, { pay, name, place = { address: "", more: false, missing: false } } = {}) {
+        const rows = [["Guest", name || b.guestName], ["Property", b.snapshot && b.snapshot.title], ["Address", place.address], ["Booking ID", b.code], ["Check-in", dateStr(b.checkIn) + " (from 2 PM)"], ["Check-out", dateStr(b.checkOut)],
             ["Guests", b.guests], ["Amount paid", rupee(b.total)], ["Payment ID", pay && pay.providerPaymentId], ["Payment status", pay ? "Paid (captured)" : "Paid"]];
         const test = pay && pay.test;
+        const arrive = place.missing ? "Your host hasn't added the exact address yet. It appears on your booking page as soon as they add it, and we'll tell you."
+            : place.more ? `The door code, WiFi and other check-in details appear on your booking page ${ENTRY_DAYS} days before check-in.` : "";
         const body = p(`Hello ${esc(name || b.guestName || "there")}, your stay at <strong>${esc(b.snapshot && b.snapshot.title)}</strong> is confirmed.`) + rowsTable(rows) +
-            (test ? p(`<em>${esc(TEST_NOTE)}</em>`) : "") +
+            (test ? p(`<em>${esc(TEST_NOTE)}</em>`) : "") + (arrive ? p(esc(arrive)) : "") +
             p("Your e-ticket (PDF with QR code) is attached. Show it to the host at check-in.");
         return {
             subject: "Your Stayora Booking is Confirmed!",
-            text: `Your Stayora booking is confirmed.\n\n${rowsText(rows)}${test ? "\n\n" + TEST_NOTE : ""}\n\nDetails: ${link}`,
+            text: `Your Stayora booking is confirmed.\n\n${rowsText(rows)}${test ? "\n\n" + TEST_NOTE : ""}${arrive ? "\n\n" + arrive : ""}\n\nDetails: ${link}`,
             html: layout("Your booking is confirmed", body, { url: link, label: "View booking" })
         };
     },
-    newBookingHost(b, link) {
+    newBookingHost(b, link, add = "") {
+        const more = addAddress(add);
         return {
             subject: `New booking: ${b.snapshot && b.snapshot.title} (${b.code})`,
-            text: `${b.guestName} booked ${b.snapshot && b.snapshot.title} for ${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}. ${link}`,
-            html: layout("You have a new booking", p(`<strong>${esc(b.guestName)}</strong> booked <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`${dateStr(b.checkIn)} to ${dateStr(b.checkOut)} · ${esc(b.guests)} guest(s)<br>Booking code: ${esc(b.code)}<br>Your earnings: ${rupee(b.subtotal)}`), { url: link, label: "Open dashboard" })
+            text: `${b.guestName} booked ${b.snapshot && b.snapshot.title} for ${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}. ${link}${more.text}`,
+            html: layout("You have a new booking", p(`<strong>${esc(b.guestName)}</strong> booked <strong>${esc(b.snapshot && b.snapshot.title)}</strong>.`) + p(`${dateStr(b.checkIn)} to ${dateStr(b.checkOut)} · ${esc(b.guests)} guest(s)<br>Booking code: ${esc(b.code)}<br>Your earnings: ${rupee(b.subtotal)}`) + more.html, { url: link, label: "Open dashboard" })
         };
     },
     datesChanged(b, m, link) {
@@ -222,24 +228,40 @@ const templates = {
             html: layout("Booking cancelled", p(`Booking <strong>${esc(b.code)}</strong> for ${esc(b.snapshot && b.snapshot.title)} (${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}) was cancelled by ${esc(who)}.`) + p(esc(refund)), { url: link, label: "View booking" })
         };
     },
+    // The host wrote, moved or updated the address and check-in details (services/stayGuide.js). The email never says what they
+    // are: the booking page always shows the newest.
+    stayGuide(user, b, what, link) {
+        const t = b.snapshot && b.snapshot.title, when = `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`;
+        const [title, say] = what === "address" ? ["The address of your stay is here", "your host has added the exact address. Open your booking to see it."]
+            : what === "moved" ? ["The address of your stay changed", "your host has changed the address or the map link. Please check it on your booking page before you travel."]
+            : ["New check-in details", "your host has updated how you get in, the door code or the WiFi. See the newest on your booking page."];
+        return {
+            subject: `${title}: ${t} (${b.code})`,
+            text: `Hello ${user.username}, ${say}\n${t}, ${when}\nBooking ${b.code}: ${link}`,
+            html: layout(title, p(`Hello ${esc(user.username)}, ${say}`) + p(`<strong>${esc(t)}</strong><br>${when}<br>Booking code: ${esc(b.code)}`), { url: link, label: "Open your booking" })
+        };
+    },
     // Check-in se ek din pehle (guest)
-    checkinReminderGuest(b, link) {
+    checkinReminderGuest(b, link, place = { address: "", more: false, missing: false }) {
         const t = b.snapshot && b.snapshot.title;
+        const arrive = place.missing ? "Your host hasn't added the exact address yet. Please ask them now: send a message from your booking page."
+            : place.more ? "How to get in, the door code and the WiFi are on your booking page." : "";
         return {
             subject: `Tomorrow: your stay at ${t} (${b.code})`,
-            text: `Your stay at ${t} starts tomorrow, ${dateStr(b.checkIn)} (check-in from 2 PM). Booking code ${b.code}. Your e-ticket: ${link}`,
+            text: `Your stay at ${t} starts tomorrow, ${dateStr(b.checkIn)} (check-in from 2 PM). Booking code ${b.code}.${place.address ? "\nAddress: " + place.address : ""}${arrive ? "\n" + arrive : ""}\nYour e-ticket: ${link}`,
             html: layout("Your trip starts tomorrow", p(`Your stay at <strong>${esc(t)}</strong> starts on <strong>${dateStr(b.checkIn)}</strong>. Check-in is from 2 PM.`) +
+                (place.address ? p(`Address: <strong>${esc(place.address)}</strong>`) : "") + (arrive ? p(esc(arrive)) : "") +
                 p(`Booking code: <strong>${esc(b.code)}</strong>. Show the e-ticket QR code and a photo ID to your host.`) + p("Need to tell your host something? Send a message from your booking page."), { url: link, label: "Open e-ticket" })
         };
     },
     // Check-in se ek din pehle (host)
-    checkinReminderHost(b, link) {
-        const t = b.snapshot && b.snapshot.title;
+    checkinReminderHost(b, link, add = "") {
+        const t = b.snapshot && b.snapshot.title, more = addAddress(add);
         return {
             subject: `Guest arriving tomorrow: ${b.guestName} (${b.code})`,
-            text: `${b.guestName} arrives at ${t} tomorrow, ${dateStr(b.checkIn)}, for ${b.nights} night(s), ${b.guests} guest(s). Booking ${b.code}: ${link}`,
+            text: `${b.guestName} arrives at ${t} tomorrow, ${dateStr(b.checkIn)}, for ${b.nights} night(s), ${b.guests} guest(s). Booking ${b.code}: ${link}${more.text}`,
             html: layout("A guest arrives tomorrow", p(`<strong>${esc(b.guestName)}</strong> arrives at <strong>${esc(t)}</strong> on ${dateStr(b.checkIn)}.`) +
-                p(`${esc(b.nights)} night(s) · ${esc(b.guests)} guest(s) · Booking code ${esc(b.code)}`) + p("Check the guest in by scanning their QR code or entering the booking code on your host dashboard."), { url: link, label: "View booking" })
+                p(`${esc(b.nights)} night(s) · ${esc(b.guests)} guest(s) · Booking code ${esc(b.code)}`) + more.html + p("Check the guest in by scanning their QR code or entering the booking code on your host dashboard."), { url: link, label: "View booking" })
         };
     },
     // Checkout ke baad review ki yaad

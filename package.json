@@ -11,7 +11,7 @@
     "start": "node app.js",
     "start:cluster": "node cluster.js",
     "dev": "nodemon app.js",
-    "test:int": "node --test tests/app.test.js tests/booking-race.test.js tests/proxy.test.js tests/features.test.js tests/tools.test.js tests/money.test.js tests/payouts.test.js tests/security.test.js tests/ops.test.js tests/perf.test.js",
+    "test:int": "node --test tests/app.test.js tests/booking-race.test.js tests/proxy.test.js tests/features.test.js tests/tools.test.js tests/money.test.js tests/payouts.test.js tests/arrival.test.js tests/security.test.js tests/ops.test.js tests/perf.test.js",
     "bench:cpu": "node scripts/bench-cpu.js",
     "backup": "node scripts/backup.js",
     "backup:verify": "node scripts/backup-verify.js",

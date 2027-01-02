@@ -23,6 +23,7 @@ const coupons = require("./coupons.js");
 const refunds = require("./refunds.js");
 const refundParts = require("./refundParts.js");
 const { notify } = require("./notify.js");
+const stayGuide = require("./stayGuide.js");
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const freeNow = () => ({ $or: [{ expireAt: { $exists: false } }, { expireAt: null }, { expireAt: { $gt: new Date() } }] });
@@ -209,7 +210,7 @@ async function createBooking({ listing, user, stay, guests, note, couponCode }) 
         // Sample listing: the booking works, but it is always paid with the test checkout, so no real money ever moves
         ...(listing.demo ? { demo: true } : {}),
         guestName: user.name || user.username, guestEmail: user.email, note: note || undefined,
-        snapshot: { title: listing.title, location: listing.location, country: listing.country, image: img }
+        snapshot: { title: listing.title, location: listing.location, country: listing.country, image: img, ...(listing.houseRules && listing.houseRules.length ? { rules: [...listing.houseRules] } : {}), ...(listing.rulesNote ? { rulesNote: listing.rulesNote } : {}) }
     };
     // Booking code random hai (32^6); kabhi kisi purani booking se takra jaye to naya code lekar dobara
     for (let attempt = 1; ; attempt++) {
@@ -342,21 +343,23 @@ async function notifyConfirmed(bookingId) {
     const { buildSlip } = require("../utils/pdf.js");
     const b = await Booking.findById(bookingId);
     if (!b) return;
-    const [guest, host, pay] = await Promise.all([
+    const [guest, host, pay, place] = await Promise.all([
         User.findById(b.guest).select("+phoneEnc username email name phoneVerified"),
         b.host ? User.findById(b.host).select("username email name") : null,
-        b.payment ? Payment.findById(b.payment) : null
+        b.payment ? Payment.findById(b.payment) : null,
+        stayGuide.placeOf(b)
     ]);
     const link = `${baseUrl()}/bookings/${b._id}`;
     // Bell: once per booking (browser + webhook can both get here)
     const first = await notify(b.guest, `booking:${b._id}:confirmed`, { kind: "booking", title: "Booking confirmed", body: `${b.code} · ${b.snapshot && b.snapshot.title || "your stay"}`, link: `/bookings/${b._id}` });
     if (b.host) await notify(b.host, `booking:${b._id}:new`, { kind: "booking", title: "New booking", body: `${b.code} · ${b.guestName || "a guest"}`, link: `/bookings/${b._id}` });
+    if (b.host && place.missing) await stayGuide.askHost(b);
     if (!first) return;   // emails already went out for this booking
     let pdf;
-    try { pdf = await buildSlip(b, pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl() }); } catch (e) { console.error("[pdf]", e.message); }
-    const gm = templates.bookingConfirmed(b, link, { pay, name: guest && (guest.name || guest.username) });
+    try { pdf = await buildSlip(b, pay, { hostName: host && (host.name || host.username), baseUrl: baseUrl(), address: place.address }); } catch (e) { console.error("[pdf]", e.message); }
+    const gm = templates.bookingConfirmed(b, link, { pay, name: guest && (guest.name || guest.username), place });
     if (guest && guest.email) await sendMail({ to: guest.email, ...gm, attachments: pdf ? [{ filename: `Stayora-${b.code}.pdf`, content: pdf, contentType: "application/pdf" }] : [] });
-    if (host && host.email) { const hm = templates.newBookingHost(b, `${baseUrl()}/host`); await sendMail({ to: host.email, ...hm }); }
+    if (host && host.email) { const hm = templates.newBookingHost(b, `${baseUrl()}/host`, place.missing ? baseUrl() + stayGuide.editUrl(b.listing) : ""); await sendMail({ to: host.email, ...hm }); }
     if (guest && guest.phoneVerified && guest.phoneEnc) {
         const num = decrypt(guest.phoneEnc);
         if (num) await sendSms(num, `Stayora: booking ${b.code} confirmed for ${b.snapshot && b.snapshot.title}. Check-in ${pricing.toISO(b.checkIn)}. Details: ${link}`);

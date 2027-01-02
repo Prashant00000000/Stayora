@@ -9,6 +9,7 @@ const { sendCsv } = require("../utils/csv.js");
 const { EARNING, HOST_SHARE, hostShare, byMonth } = require("../services/hostMoney.js");
 const hostCalendar = require("../services/hostCalendar.js");
 const payouts = require("../services/payouts.js");
+const stayGuide = require("../services/stayGuide.js");
 
 module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }) {
     const router = express.Router();
@@ -21,14 +22,14 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         const monthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1));
         const in30 = pricing.addDays(today, 30);
 
-        const listings = await Listing.find({ owner: uid }).select("title location country price images image category approval rejectReason reviews").sort({ createdAt: -1 }).lean();
+        const listings = await Listing.find({ owner: uid }).select("title location country price images image category approval rejectReason reviews demo").sort({ createdAt: -1 }).lean();
         const ids = listings.map(l => l._id);
 
         // Reviews still waiting for this host's reply, newest first
         const reviewIds = listings.flatMap(l => l.reviews || []), open = { _id: { $in: reviewIds }, "reply.text": { $exists: false } };
         const reviewWork = reviewIds.length ? Promise.all([Review.find(open).sort({ createdAt: -1 }).limit(5).lean(), Review.countDocuments(open)]) : [[], 0];
 
-        const [bookings, totals, month, booked30, blocked, [toAnswer, toAnswerCount], months, money] = await Promise.all([
+        const [bookings, totals, month, booked30, blocked, [toAnswer, toAnswerCount], months, money, addressed] = await Promise.all([
             Booking.find({ host: uid, status: { $in: ["confirmed", "cancelled"] }, paymentStatus: { $ne: "unpaid" } }).sort({ checkIn: -1 }).limit(100).lean(),
             Booking.aggregate([{ $match: { host: uid, ...EARNING } }, { $group: { _id: null, earned: { $sum: HOST_SHARE }, count: { $sum: { $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0] } } } }]),
             Booking.aggregate([{ $match: { host: uid, ...EARNING, checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: HOST_SHARE } } }]),
@@ -37,8 +38,10 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
             ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : [],
             reviewWork,
             byMonth(uid, today),
-            payouts.forHost(uid)
+            payouts.forHost(uid),
+            stayGuide.added(ids)
         ]);
+        for (const l of listings) l.noAddress = !l.demo && !addressed.has(String(l._id));
         for (const r of toAnswer) r.on = listings.find(l => (l.reviews || []).some(x => String(x) === String(r._id)));
 
         const now = new Date();
@@ -48,11 +51,14 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         const cancelled = bookings.filter(b => b.stage === "cancelled");
         const inHouse = upcoming.filter(b => new Date(b.checkIn) <= today && new Date(b.checkOut) > today).length;
 
+        // Guests who are coming and can't see where to go yet
+        const waiting = upcoming.map(b => listings.find(l => l.noAddress && String(l._id) === String(b.listing))).filter(Boolean);
+
         const blockedBy = {};
         for (const n of blocked) (blockedBy[String(n.listing)] = blockedBy[String(n.listing)] || []).push(pricing.toISO(n.night));
 
         res.render("host/dashboard.ejs", {
-            pageTitle: "Host dashboard", listings, upcoming, past, cancelled, blockedBy, toAnswer, toAnswerCount, hasReviews: reviewIds.length > 0, months, money, hasPayoutDetails: !!(req.user.payout && req.user.payout.method), todayISO: pricing.toISO(today),
+            pageTitle: "Host dashboard", listings, upcoming, past, cancelled, blockedBy, waiting: { guests: waiting.length, listings: [...new Set(waiting)] }, toAnswer, toAnswerCount, hasReviews: reviewIds.length > 0, months, money, hasPayoutDetails: !!(req.user.payout && req.user.payout.method), todayISO: pricing.toISO(today),
             stats: {
                 listings: listings.length,
                 earned: (totals[0] && totals[0].earned) || 0,

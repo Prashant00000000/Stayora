@@ -6,6 +6,7 @@
   const _cats = (typeof PHOTO_CATEGORIES !== 'undefined') ? PHOTO_CATEGORIES : [];
   const _sz = (u) => (typeof sized === 'function') ? sized(u, 400) : u;
   const _am = (_L && Array.isArray(_L.amenities)) ? _L.amenities : [];
+  const _hr = (_L && Array.isArray(_L.houseRules)) ? _L.houseRules : [];
   const _edit = (typeof isEdit !== 'undefined') && !!isEdit;
   const _max = (typeof MAX_PHOTOS !== 'undefined') ? MAX_PHOTOS : 20;
   const _batch = (typeof MAX_UPLOAD !== 'undefined') ? MAX_UPLOAD : 5;
@@ -27,7 +28,7 @@
       </div>
       <div class="lf-field">
         <label for="lfDesc">Description</label>
-        <textarea id="lfDesc" name="listing[description]" rows="5" required minlength="10" maxlength="2000" placeholder="What makes your place special? Nearby sights, the vibe, house rules..."><%= v('description', '') %></textarea>
+        <textarea id="lfDesc" name="listing[description]" rows="5" required minlength="10" maxlength="2000" placeholder="What makes your place special? Nearby sights, the vibe..."><%= v('description', '') %></textarea>
         <div class="lf-count"><span data-count-for="lfDesc">0</span>/2000</div>
       </div>
     </section>
@@ -130,6 +131,22 @@
           <label class="lf-pill"><input type="checkbox" name="listing[amenities][]" value="<%= a.key %>" <%= _am.includes(a.key) ? 'checked' : '' %>><span><i class="fa-solid <%= a.icon %>"></i> <%= a.label %></span></label>
         <% }) %>
       </div>
+    </section>
+
+    <section class="lf-card">
+      <h2>House rules</h2>
+      <p class="lf-hint">Guests see these before they book and again when they pay.</p>
+      <div class="lf-pills">
+        <% HOUSE_RULES.forEach(r => { %>
+          <label class="lf-pill"><input type="checkbox" name="listing[houseRules][]" value="<%= r.key %>" <%= _hr.includes(r.key) ? 'checked' : '' %>><span><i class="fa-solid <%= r.icon %>"></i> <%= r.label %></span></label>
+        <% }) %>
+      </div>
+      <div class="lf-field" style="margin-top:18px">
+        <label for="lfRules">Anything else? <small>(optional)</small></label>
+        <textarea id="lfRules" name="listing[rulesNote]" rows="3" maxlength="500" placeholder="e.g. Please take your shoes off at the door."><%= v('rulesNote', '') %></textarea>
+        <div class="lf-count"><span data-count-for="lfRules">0</span>/500</div>
+      </div>
+      <p class="lf-hint" style="margin:14px 0 0">Everyone can read this. The exact address, door code and WiFi have their own page<% if (_edit && _L) { %>: <a href="/host/listings/<%= _L._id %>/check-in">Address and check-in</a><% } else { %>, which you can fill in after saving<% } %>.</p>
     </section>
 
     <div class="lf-actions">

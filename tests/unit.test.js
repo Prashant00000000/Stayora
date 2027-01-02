@@ -119,7 +119,7 @@ describe("templates render", () => {
   const render = (f, data) => new Promise((res, rej) => ejs.renderFile(path.join(views, f), { t: (s) => s, ...L, ...data }, { views: [views] }, (e, h) => e ? rej(e) : res(h)));
   const bk = { _id: "b1", code: "STY-AB12CD", listing: "l1", checkIn: new Date(), checkOut: new Date(), nights: 2, guests: 2, guestName: "G", pricePerNight: 1000, subtotal: 2000, serviceFee: 160, tax: 240, taxRate: 0.12, total: 2400, paymentStatus: "paid", status: "confirmed", snapshot: { title: "T", location: "L", country: "C" }, createdAt: new Date() };
   // layout() ejs-mate ke bina nahi chalta, isliye yahan sirf body fragment compile check
-  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "bookings/inbox.ejs", "bookings/price-lines.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "users/twofa.ejs", "users/login2fa.ejs", "listings/saved.ejs", "listings/index.ejs", "listings/show.ejs", "home.ejs", "includes/verify-banner.ejs", "includes/navbar.ejs", "includes/footer.ejs"]) {
+  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "bookings/inbox.ejs", "bookings/price-lines.ejs", "bookings/arrive.ejs", "includes/house-rules.ejs", "host/check-in.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "users/twofa.ejs", "users/login2fa.ejs", "listings/saved.ejs", "listings/index.ejs", "listings/show.ejs", "home.ejs", "includes/verify-banner.ejs", "includes/navbar.ejs", "includes/footer.ejs"]) {
     it("compiles " + f, () => { ejs.compile(fs.readFileSync(path.join(views, f), "utf8").replace(/<% layout\([^)]*\) %>/, ""), { filename: path.join(views, f), views: [views] }); });
   }
   it("verify banner renders only for unverified users", async () => {
@@ -388,6 +388,8 @@ describe("smart help bot", () => {
     for (const q of ["Can I change my dates?", "I want to reschedule", "meri booking ki date badalni hai", "मुझे तारीख बदलनी है"]) assert.equal(bot.detectIntent(q), "dates", q);
     assert.equal(bot.detectIntent("मेरा रिफंड नहीं आया"), "refund");
     assert.equal(bot.detectIntent("forgot password"), "account");
+    for (const q of ["Where is the exact address?", "door code kya hai", "What is the wifi password", "ghar ka pata batao", "wahan kaise pahunche", "मुझे पूरा पता चाहिए", "पता क्या है"]) assert.equal(bot.detectIntent(q), "address", q);
+    assert.equal(bot.detectIntent("change my email address"), "account", "not the address of a stay");
     assert.equal(bot.detectIntent("there is a fire, I feel unsafe"), "safety");
     assert.equal(bot.detectIntent("hello"), null);
     assert.equal(bot.detectIntent(""), null);
@@ -409,6 +411,13 @@ describe("smart help bot", () => {
     const a = bot.answer("dates", { user: { _id: "u" }, bookings: [b("LATER1", "2027-02-10", "2027-02-12"), b("SOONER", "2027-01-10", "2027-01-12"), b("PAST01", "2026-11-01", "2026-11-03")], now });
     assert.deepEqual(a.actions.map(x => x.href), ["/bookings/SOONER", "/bookings/LATER1"]);
     assert.match(a.lines.join(" "), /up to 7 days before check-in/);
+  });
+  it("the address: links to the next booking and says when the door code comes", () => {
+    const b = (id, a, z, status = "confirmed") => ({ _id: id, code: "STY-" + id, status, paymentStatus: "paid", checkIn: new Date(a), checkOut: new Date(z) });
+    const a = bot.answer("address", { user: { _id: "u" }, bookings: [b("LATER1", "2027-02-10", "2027-02-12"), b("SOONER", "2027-01-10", "2027-01-12"), b("GONE01", "2026-12-20", "2026-12-22", "cancelled")], now });
+    assert.deepEqual(a.actions.map(x => x.href), ["/bookings/SOONER#arrive", "/bookings/SOONER#chat"]);
+    assert.match(a.lines.join(" "), /STY-SOONER[\s\S]*from 2 days before check-in/);
+    assert.match(bot.answer("address", { user: { _id: "u" }, bookings: [], now }).lines.join(" "), /no upcoming confirmed booking/);
   });
   it("asks to log in when it needs bookings; every link stays on the site", () => {
     assert.ok(bot.answer("refund", { user: null }).actions[0].href.startsWith("/login"));
@@ -731,6 +740,71 @@ describe("Hindi", () => {
     const d = new Date("2027-03-05T00:00:00Z"), h = i18n.formats("hi"), e = i18n.formats("en");
     assert.match(h.fmtDate(d), /मार्च/); assert.match(e.fmtDate(d), /Mar/);
     assert.equal(h.nightsText(2), "2 रातें"); assert.equal(e.nightsText(1), "1 night");
+  });
+});
+
+describe("address and check-in details", () => {
+  const A = require("../utils/arrival.js"), G = require("../services/stayGuide.js"), { listingSchema } = require("../schema.js");
+  const check = (f) => V.stayGuide.validate(f, { stripUnknown: true }), why = (f) => { const { error } = check(f); return error && error.details[0].message; };
+  const good = { address: "12 Lake Road\nUdaipur 313001" };
+
+  it("what a host writes: invisible characters go, lines stay, Hindi stays whole", () => {
+    assert.equal(A.tidy("  House 1\u202e2,\u200b Lake\tRoad \r\n\r\n\r\n\r\n Udaipur\u0000 ", true), "House 12, Lake Road\n\nUdaipur");
+    assert.equal(A.tidy(" a \n\n b\u2028c "), "a b c", "one line when only one is wanted");
+    assert.equal(A.tidy("क्\u200dया श्री\u200cराम"), "क्\u200dया श्री\u200cराम");
+    assert.equal(A.oneLine("12 Lake Road,\nNear the gate\n Udaipur"), "12 Lake Road, Near the gate, Udaipur");
+  });
+
+  it("only real Google Maps links, also out of a shared text", () => {
+    for (const u of ["https://maps.app.goo.gl/AbC123?g_st=ic", "https://goo.gl/maps/AbC", "https://www.google.com/maps/place/X/@24.5,73.6,17z", "https://www.google.co.in/maps?q=24.5,73.6", "https://maps.google.com/?q=24.5,73.6"]) assert.equal(A.mapLink(u), u);
+    assert.equal(A.mapLink("Lake House\nhttps://maps.app.goo.gl/AbC123 see you"), "https://maps.app.goo.gl/AbC123");
+    assert.equal(A.mapLink(" maps.app.goo.gl/AbC123 "), "https://maps.app.goo.gl/AbC123");
+    for (const u of ["", "my house", "http://maps.app.goo.gl/x", "https://maps.app.goo.gl/", "https://maps.app.goo.gl.evil.example/x", "https://evil.example/maps", "https://www.google.com/url?q=https://evil.example", "https://www.google.com/mapsevil", "https://maps.google.com/url?q=https://evil.example",
+      "https://www.google.com@evil.example/maps", "https://me:pw@www.google.com/maps", "https://maps.app.goo.gl:8443/x", "https://goo.gl/x", "javascript:alert(1)//google.com/maps", "data:text/html,https"]) assert.equal(A.mapLink(u), "", u);
+    assert.equal(A.mapSearch("12 Lake Road\nUdaipur 313001", { location: "udaipur", country: "India" }), "https://www.google.com/maps/search/?api=1&query=12%20Lake%20Road%2C%20Udaipur%20313001%2C%20India");
+  });
+
+  it("WiFi code for a phone camera, whatever is in the name", () => {
+    assert.equal(A.wifiText('Ca;fe\\"1', "a:b,c"), 'WIFI:T:WPA;S:Ca\\;fe\\\\\\"1;P:a\\:b\\,c;;');
+    assert.equal(A.wifiText("Guest", ""), "WIFI:T:nopass;S:Guest;;");
+  });
+
+  it("the door code opens exactly when a cancelled booking gets no money back, and everything closes after the checkout day", () => {
+    const b = { status: "confirmed", paymentStatus: "paid", total: 1000, subtotal: 800, tax: 40, checkIn: new Date("2027-03-10"), checkOut: new Date("2027-03-12") }, at = (s) => new Date(s + "+05:30"), open = at("2027-03-08T14:00:00");
+    assert.equal(G.windowOf(b, open).entryAt.toISOString(), open.toISOString());
+    for (const now of [open, new Date(+open - 1), new Date(+open + 1), ...Array.from({ length: 24 * 12 }, (_, h) => new Date(+open - 9 * 86400000 + h * 3600000 + 1))]) {
+      const w = G.windowOf(b, now);
+      assert.equal(w.entry, P.refundFor(b, "guest", now).amount === 0, now.toISOString()); assert.equal(w.place, true);
+    }
+    assert.deepEqual([G.windowOf(b, at("2027-03-12T23:59:59")), G.windowOf(b, at("2027-03-13T00:00:00"))].map(w => [w.place, w.entry]), [[true, true], [false, false]]);
+    for (const status of ["pending", "cancelled", "expired"]) assert.deepEqual([G.windowOf({ ...b, status }, at("2027-03-11T10:00:00"))].map(w => [w.place, w.entry]), [[false, false]], status);
+  });
+
+  it("checks the form of the host", () => {
+    const v = check({ address: " 12 Lake Road \r\n\r\n\r\n Udaipur 313001 ", map: "Here: https://maps.app.goo.gl/AbC", code: " 4821\u200b# ", way: "Gate 2.\n\n\n\nThen up.", phone: "98765 43210", wifiName: " Lake ", wifiPassword: "pass word", evil: 1 }).value;
+    assert.deepEqual(v, { address: "12 Lake Road\nUdaipur 313001", map: "https://maps.app.goo.gl/AbC", code: "4821#", way: "Gate 2.\n\nThen up.", phone: "+919876543210", wifiName: "Lake", wifiPassword: "pass word" });
+    assert.deepEqual(check(good).value, { ...good, map: "", code: "", way: "", phone: "", wifiName: "", wifiPassword: "" }, "only the address is needed");
+    for (const [f, re] of [[{}, /^Write the full address$/], [{ address: "" }, /^Write the full address$/], [{ address: "Udaipur" }, /at least 10 characters/], [{ address: "\u200b".repeat(20) }, /at least 10 characters/], [{ address: "a".repeat(301) }, /at most 300/], [{ address: ["a", "b"] }, /must be text/],
+      [{ ...good, map: "https://evil.example" }, /not a Google Maps link/], [{ ...good, phone: "12345" }, /mobile number doesn't look right/], [{ ...good, code: "1".repeat(41) }, /at most 40/], [{ ...good, way: "a".repeat(1001) }, /at most 1000/], [{ ...good, wifiPassword: "secret" }, /WiFi name too/], [{ ...good, code: { $gt: "" } }, /must be text/]]) assert.match(String(why(f)), re, JSON.stringify(f).slice(0, 80));
+  });
+
+  it("house rules: known ones only, and a place can't both allow and forbid pets", () => {
+    const l = (more) => listingSchema.validate({ listing: { title: "Lake House", description: "A quiet house at the lake", price: 2000, location: "Udaipur", country: "India", ...more } });
+    assert.deepEqual([l({}).value.listing.houseRules, l({}).value.listing.rulesNote], [[], ""], "old forms still work");
+    assert.deepEqual(l({ houseRules: "no_smoking" }).value.listing.houseRules, ["no_smoking"]);
+    assert.ok(l({ houseRules: ["no_fun"] }).error); assert.ok(l({ houseRules: ["no_pets", "no_pets"] }).error); assert.match(l({ rulesNote: "a".repeat(501) }).error.details[0].message, /at most 500/);
+    assert.deepEqual(l({ houseRules: ["no_pets"], amenities: ["wifi", "pets"] }).value.listing.amenities, ["wifi"]);
+    assert.deepEqual(l({ houseRules: ["no_smoking"], amenities: ["wifi", "pets"] }).value.listing.amenities, ["wifi", "pets"]);
+  });
+
+  it("the e-ticket: the whole address on one page; letters the font doesn't know become a hint", async () => {
+    const { buildSlip } = require("../utils/pdf.js"), text = require("./pdf-text.js");
+    const b = { _id: "1", code: "STY-AB12CD", checkIn: new Date("2026-12-20"), checkOut: new Date("2026-12-23"), nights: 3, guests: 2, guestName: "Bharat Singh", pricePerNight: 2000, subtotal: 6000, serviceFee: 480, tax: 300, taxRate: 0.05, total: 6780, paymentStatus: "paid", status: "confirmed", snapshot: { title: "Test villa", location: "Goa", country: "India" } };
+    const slip = async (address) => { const buf = Buffer.from(await buildSlip(b, null, { hostName: "Host", baseUrl: "http://x", address })); return { t: text(buf).replace(/\s+/g, " "), pages: buf.toString("latin1").match(/\/Type \/Page\b(?!s)/g).length }; };
+    const none = await slip(""), one = await slip("12 Lake Road, Udaipur 313001"), long = Array.from({ length: 43 }, (_, i) => "W" + String(i + 10)).join(" ").padEnd(300, "W").slice(0, 300), big = await slip(long), hindi = await slip("12 झील रोड, उदयपुर 313001");
+    assert.ok(!/ADDRESS/.test(none.t)); assert.match(one.t, /ADDRESS 12 Lake Road, Udaipur 313001/); assert.match(hindi.t, /ADDRESS You find the address on your booking page on Stayora\./);
+    for (const w of long.split(" ").slice(0, -1)) assert.ok(big.t.includes(w), w);
+    assert.deepEqual([none.pages, one.pages, big.pages, hindi.pages], [1, 1, 1, 1]);
   });
 });
 

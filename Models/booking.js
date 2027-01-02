@@ -78,7 +78,8 @@ const bookingSchema = new Schema({
     guestEmail: { type: String, maxlength: 254 },
     note:       { type: String, maxlength: 300 },
     snapshot: {
-        title: String, location: String, country: String, image: String
+        title: String, location: String, country: String, image: String,
+        rules: { type: [String], default: undefined }, rulesNote: String      // the house rules the guest agreed to
     }
 }, { timestamps: true });
 
