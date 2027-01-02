@@ -54,7 +54,7 @@ const PAGES = {
         // ---- Bookings
         { c: "Bookings", q: "How do I book a stay?", a: `Open a listing, pick your check-in and checkout dates and the number of guests. You see the full price before you pay: room charges, service fee and GST. Press Reserve and the dates are held for you for ${R.HOLD_MINUTES} minutes while you pay.` },
         { c: "Bookings", q: "Where is my ticket?", a: "Open My trips and choose your booking. Download the PDF e-ticket, or show the QR code or booking code to your host at check-in. The ticket is also attached to your confirmation email." },
-        { c: "Bookings", q: "Can I change my dates?", a: `Yes, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in, when the new dates are free and cost the same. Open My trips, choose the booking and press Change dates. You keep your booking code and get a new e-ticket. You can do this up to ${MAX_CHANGES} times for one booking. If the dates you want have another price, cancel for a full refund and book again.` },
+        { c: "Bookings", q: "Can I change my dates?", a: `Yes, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in, when the new dates are free. If they cost more, you pay only the difference. If they cost less, the difference goes back to you. Open My trips, choose the booking and press Change dates. You keep your booking code and get a new e-ticket. You can do this up to ${MAX_CHANGES} times for one booking.` },
         { c: "Bookings", q: "What does the price include?", a: `The nightly price times the number of nights, a ${pc(R.SERVICE_FEE_RATE)} service fee, and GST. ${GST_TEXT}` },
         { c: "Bookings", q: "My booking is not working. What should I do?", a: "If the dates were just taken by someone else, the listing page shows similar places that are free on your dates. If the page shows an error, try again in a minute. If it still fails, open the booking (My trips) and press Get help with this booking, so our team sees all its details." },
         // ---- Cancellations
@@ -86,6 +86,8 @@ const PAGES = {
         { c: "Account", q: "How do I create an account?", a: "Click Sign up in the top bar. Choose a username (3 to 30 letters, numbers or underscores), add your email, and set a password with at least 8 characters including a letter and a number." },
         { c: "Account", q: "I cannot access my account.", a: "On the login page press Forgot password. You can reset it by email, log in with a passkey, or use one of your recovery codes. If none of these work, contact us and choose Account or login." },
         { c: "Account", q: "How do I add a profile photo?", a: "Open your profile and press Add photo. JPG, PNG and WEBP work. Your photo shows on your reviews and on places you host. You can change or remove it there at any time." },
+        { c: "Account", q: "How do I get notifications on my phone?", a: "Log in, open your profile and press Turn on under Alerts. You then hear about bookings, messages and refunds, also when Stayora is closed. On an iPhone, first add Stayora to your Home Screen and open it from there. You can turn it off in the same place, and it stops when you log out." },
+        { c: "Account", q: "Can I plan a trip with friends?", a: "Yes. Open your Wishlist and choose Plan together. Make a list, send the invite link, and everyone who joins can add stays and vote." },
         { c: "Account", q: "How do I delete my account?", a: "Open your profile and choose Delete account. Upcoming trips, booked guests and unfinished refunds have to be closed first. The page shows what is deleted and what stays." },
         { c: "Account", q: "Is my password safe?", a: "Yes. Passwords are never saved as plain text. Each one is salted and hashed, so even we cannot read it." },
         { c: "Account", q: "Why do I need to verify my email?", a: "You need a verified email before you book or list a place, so we can send your tickets and receipts. We email you a link when you sign up. If you lost it, open your profile and press Send the email again." },
@@ -94,7 +96,8 @@ const PAGES = {
         { c: "Technical", q: "I am not getting emails from Stayora.", a: "Check your spam or promotions folder, and that the email on your profile is correct. Everything we email is also on the site: your bookings, refunds, support replies and the bell icon (notifications)." },
         // ---- Hosting
         { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List your property. Add a title, description, photos, nightly price, location and country. The Stayora team checks every new listing; it goes live after an admin approves it, and you see its status on your Host dashboard." },
-        { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings, occupancy, and lets you block dates or check guests in with their booking code." },
+        { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings month by month, occupancy, and lets you check guests in with their booking code. Press Calendar there to see all your bookings on one page and to block dates." },
+        { c: "Hosting", q: "How do I get paid?", a: "Open your Host dashboard, choose Payouts and add your UPI ID or bank account. A stay is ready for payout the day after checkout. The Stayora team makes the transfer, and you get a message with its reference. Stays that were paid with the test checkout only get a test payout, without real money." },
         { c: "Hosting", q: "How do I reply to a review?", a: "Open your Host dashboard and go to Guest reviews, or open the review on your listing page, then press Reply. Everyone can read your reply, and the guest is told about it. You can change or remove it later." },
         { c: "Hosting", q: "Who can edit or delete my listing?", a: "Only you, as its owner. A listing with upcoming bookings cannot be deleted until those bookings are cancelled." },
         // ---- Reviews
@@ -202,7 +205,6 @@ const PAGES = {
       { type: "heading", h: "What's coming" },
       { type: "section", list: [
         "Host and guest discussion spaces for tips and stories",
-        "Saved wishlists you can share with friends",
         "Verified-stay badges on reviews"
       ]},
       { type: "cta", text: "Help others choose well", label: "Browse listings", href: "/listings" }
@@ -255,19 +257,23 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
+        { date: "January 2027", tag: "Hosting", h: "Your calendar and your earnings", p: "Hosts see every booking and blocked date of all their places in one calendar, and what they earned each month in a chart." },
+        { date: "January 2027", tag: "Hosting", h: "Payouts", p: "Hosts can add a UPI ID or bank account and follow every payout, from a finished stay to the reference of the transfer." },
+        { date: "January 2027", tag: "Wishlist", h: "Plan together", p: "Make a list, send friends the link, and add stays and vote together." },
+        { date: "January 2027", tag: "Bookings", h: "New dates at another price", p: "Your new dates no longer have to cost the same. Pay only the difference, or get it back." },
+        { date: "January 2027", tag: "Alerts", h: "Notifications on your phone", p: "Turn on alerts in your profile and hear about bookings, messages and refunds, also when Stayora is closed." },
+        { date: "January 2027", tag: "Language", h: "More pages in Hindi", p: "Checkout, trips, your profile and the host pages are now in Hindi too. Change the language at the bottom of any page." },
         { date: "January 2027", tag: "Messages", h: "Ask the host", p: "Not sure yet? Ask the host a question before you book, with your dates if you like. The answer comes to your messages and by email." },
         { date: "December 2026", tag: "Map", h: "A map that is alive", p: "See where it is night right now, what the weather is like in any month and how far a stay is from home. Slide a budget, draw an area, or join several stays into one trip and send the link to friends." },
         { date: "December 2026", tag: "Search", h: "Search with your dates", p: "Pick your dates and see only the stays that are free, with the full price for your trip. You can also ask for a pool, WiFi and more, and type words in any order, like goa beach." },
         { date: "December 2026", tag: "Reviews", h: "Photos in reviews", p: `After a stay you can add up to ${MAX_REVIEW_PHOTOS} of your own photos to your review, also to one you posted earlier. Click a photo to see it large.` },
-        { date: "December 2026", tag: "Bookings", h: "Change your dates", p: `Plans changed? Move a booking to other free dates at the same price, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in.` },
+        { date: "December 2026", tag: "Bookings", h: "Change your dates", p: `Plans changed? Move a booking to other free dates, up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in.` },
         { date: "December 2026", tag: "Reviews", h: "Hosts can reply", p: "Hosts can answer a review, and everyone can read the answer below it." },
         { date: "December 2026", tag: "Reviews", h: "A better way to read reviews", p: "Reviews now appear in a clean two-column grid. Long reviews fold with a Show more link, and you can load more without leaving the page." },
         { date: "December 2026", tag: "Accounts", h: "Accounts and ownership", p: "You can now sign up and log in. Only you can edit or delete your listings, and only you can delete your own reviews." },
         { date: "December 2026", tag: "Security", h: "Safer by default", p: "Hashed passwords, protected sessions, request checks and rate limits now guard the whole site." },
         { date: "December 2026", tag: "Help", h: "Help Center and info pages", p: "You can now find answers, safety tips, hosting guides and our policies right from the footer." }
-      ]},
-      { type: "heading", h: "Coming next" },
-      { type: "section", list: ["Host payouts to bank accounts", "Wishlists you can share with friends"] }
+      ]}
     ]
   },
 
@@ -275,13 +281,15 @@ const PAGES = {
   privacy: {
     title: "Privacy Policy", icon: "fa-user-shield", eyebrow: "Legal", toc: true,
     sub: "What we collect, why we collect it, and how we look after it.",
-    updated: "28 December 2026",
+    updated: "2 January 2027",
     blocks: [
       { type: "section", h: "What we collect", list: [
         "Account details: your username, email address, optional display name, optional profile photo and a hashed password. Your photo is shown on your reviews and on places you host.",
         "Your mobile number, if you add one. It is stored encrypted and only the last 4 digits are shown.",
         "Bookings: dates, guests, price and the booking code. For payments we keep the method, card brand and last 4 digits, never the full card number or CVV.",
-        "Content you post: listings, photos, reviews and replies to reviews.",
+        "If you host and add them: your UPI ID or bank account for payouts. They are stored encrypted, and pages show only the last digits. An admin sees them in full only while making a payout to you.",
+        "If you turn on notifications: the address your browser gives us for that device, stored encrypted. It is removed when you turn them off.",
+        "Content you post: listings, photos, reviews and replies to reviews. People who join a shared wishlist see each other's names, and the stays and votes in it.",
         "A session cookie that keeps you logged in.",
         "Messages you send through the Contact page."
       ]},
@@ -299,6 +307,7 @@ const PAGES = {
         "Payments are handled by our payment partner (Razorpay). Card details go to them, not to us.",
         "Emails and SMS are sent through email and SMS providers.",
         "Photos may be stored with an image host (Cloudinary).",
+        "If you turn on notifications, they travel through your browser's own service (for example Google, Apple, Mozilla or Microsoft). The text is encrypted, so the service can't read it.",
         "To place listings on the map, the listing location is looked up with OpenStreetMap."
       ]},
       { type: "section", h: "Cookies", p: ["We use one essential cookie to keep you signed in. It is HTTP-only and expires after 14 days. We do not use advertising cookies."] },
@@ -313,7 +322,7 @@ const PAGES = {
   "refund-policy": {
     title: "Cancellation and Refund Policy", icon: "fa-rotate-left", eyebrow: "Legal", toc: true,
     sub: "When you can cancel, how much comes back, and how long it takes.",
-    updated: UPDATED,
+    updated: "2 January 2027",
     blocks: [
       { type: "section", h: "Summary", list: [
         `Cancel ${spanHours(R.FULL_REFUND_HOURS)} or more before check-in: full refund of everything you paid.`,
@@ -326,6 +335,11 @@ const PAGES = {
         "Log in, open My trips and choose the booking.",
         "Press Cancel booking. Before you confirm, the page shows exactly how much you will get back.",
         "A booking can be cancelled until check-in. After check-in, or after the stay, it can't be cancelled online. If something went wrong during your stay, open the booking and press Get help with this booking."
+      ]},
+      { type: "section", h: "Changing dates instead", list: [
+        `Up to ${spanHours(R.FULL_REFUND_HOURS)} before check-in you can move a booking to other free dates, up to ${MAX_CHANGES} times.`,
+        "If the new dates cost less, the difference is refunded. If they cost more, you pay only the difference, and your old dates stay booked until that payment has arrived.",
+        "If you paid a difference but the new dates could not be booked any more, that payment is refunded in full."
       ]},
       { type: "section", h: "Full refunds we make automatically", list: [
         "The host cancels, or Stayora cancels the booking.",

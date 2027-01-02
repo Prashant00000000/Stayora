@@ -105,7 +105,7 @@ function answer(intent, { user, bookings = [], now = new Date() } = {}) {
             if (!user) return need("Log in and I will check whether your dates can be changed.");
             const up = mine.filter(b => b.stage === "confirmed").sort((a, b) => +new Date(a.checkIn) - +new Date(b.checkIn));
             if (!up.length) { lines.push("You have no upcoming confirmed booking to move."); break; }
-            lines.push("You can move a booking to other free dates yourself, up to " + pricing.RULES.FULL_REFUND_HOURS / 24 + " days before check-in, when the new dates cost the same.");
+            lines.push("You can move a booking to other free dates yourself, up to " + pricing.RULES.FULL_REFUND_HOURS / 24 + " days before check-in. If the new dates cost more you pay the difference, and if they cost less you get it back.");
             lines.push("Open the booking and press Change dates.");
             up.slice(0, 3).forEach(b => actions.push(link(`${b.code}, ${day(b.checkIn)}`, `/bookings/${b._id}`)));
             break;

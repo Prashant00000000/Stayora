@@ -16,20 +16,23 @@ A full-stack stay-booking web app. Guests search for a place, book it and pay. H
 - A map with live day and night, the usual weather of every month, a budget slider, a hand-drawn area, distance from home and trips of several stays
 - See the full price before paying: weekend rates, weekly discount, coupon, service fee and GST
 - Pay by Razorpay or the test checkout, then get a PDF e-ticket with a QR code and a tax invoice
-- Move a booking to other free dates at the same price
+- Move a booking to other free dates and pay the difference or get it back
 - Cancel with the refund amount shown first, and follow the refund
-- Ask the host before booking, message them after it, review a stay with your own photos, keep a wishlist, save searches and get price alerts
+- Ask the host before booking, message them after it, review a stay with your own photos, keep a wishlist or plan one with friends, save searches and get price alerts
+- Get notifications on the phone or computer, also when the site is closed
 
 **Hosts**
 - List a property with a photo gallery, amenities and pricing options
-- Block dates, check guests in, and download bookings as CSV
+- See all bookings in one calendar, block dates and check guests in
+- Follow earnings by month, add bank details and track payouts, and download bookings and earnings as CSV
 
 **Admins**
+- Record payouts to hosts
 - Approve listings, handle reports, coupons, announcements and refunds
 - A support desk with messages and call-back requests
 - An operations page (payment checks, scheduled jobs, errors) and a security log
 
-The site has light and dark mode, works on phones, can be installed as an app, and is partly translated into Hindi.
+The site has light and dark mode, works on phones, can be installed as an app, and has its main pages in English and Hindi. Help, legal and admin pages are in English.
 
 | Search | Listing |
 |---|---|
@@ -46,6 +49,7 @@ The site has light and dark mode, works on phones, can be installed as an app, a
 | Two people book the same night at the same moment | One document per night with a unique index on listing + night, so the database lets only one booking win | [bookingService.js](services/bookingService.js), [booking-race.test.js](tests/booking-race.test.js) |
 | Dates blocked by people who never pay | Dates are held for 15 minutes, then released | [bookingService.js](services/bookingService.js) |
 | A guest moves a booking while someone else books those nights | The new nights are locked first, then the booking moves, then the old nights open. If the server stops half-way, no night is sold twice | [dateChange.js](services/dateChange.js) |
+| A host is paid twice for one stay | A unique index lets a stay be in only one payout, and test money and real money never mix | [payouts.js](services/payouts.js), [payouts.test.js](tests/payouts.test.js) |
 | The browser closes after paying, or a webhook gets lost | The browser and the webhook share one settlement path that confirms only once. A scheduled job compares open payments with Razorpay | [settlement.js](services/settlement.js), [reconcile.js](services/reconcile.js) |
 | A refund is sent twice after a timeout | A retry first asks Razorpay whether the refund already exists | [refunds.js](services/refunds.js) |
 | One stolen admin login sends large refunds | Big refunds need a second admin, and money actions need a recent login | [refundGuard.js](services/refundGuard.js) |
