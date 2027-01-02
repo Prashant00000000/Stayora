@@ -1,53 +1,53 @@
 <% layout('layouts/boilerplate') %>
 <div class="ap ap-narrow">
   <div class="sx-pagehead" data-tone="farm"><div>
-    <h1>Your refunds</h1>
-    <p>Money that goes back to you, with the latest status from our payment provider.</p>
+    <h1><%= t('Your refunds') %></h1>
+    <p><%= t('Money that goes back to you, with the latest status from our payment provider.') %></p>
   </div><%- include('../includes/house', { key: 'farm' }) %></div>
   <% if (!items.length) { %>
     <section class="ap-card rf-empty">
       <i class="fa-solid fa-receipt" aria-hidden="true"></i>
-      <h3>No refunds yet</h3>
-      <p class="ap-mute">When you cancel a booking you paid for, or move it to cheaper dates, the refund appears here so you can follow every step.</p>
-      <a class="sx-btn sx-btn-ghost" href="/trips">Go to my trips</a>
+      <h3><%= t('No refunds yet') %></h3>
+      <p class="ap-mute"><%= t('When you cancel a booking you paid for, or move it to cheaper dates, the refund appears here so you can follow every step.') %></p>
+      <a class="sx-btn sx-btn-ghost" href="/trips"><%= t('Go to my trips') %></a>
     </section>
   <% } %>
   <% items.forEach(({ b, part, info }) => { const c = b.cancel || {}, id = String(part ? part._id : b._id), rest = b.refundParts || []; %>
     <section class="ap-card rf-card<%= checked === id ? ' rf-checked' : '' %>" id="<%= part ? 'r' : 'b' %>-<%= id %>">
       <div class="rf-head">
-        <div><h3><%= (b.snapshot && b.snapshot.title) || 'Your stay' %></h3><small class="ap-mute">Booking <b><%= b.code %></b> · <%= fmtDate(b.checkIn) %> to <%= fmtDate(b.checkOut) %></small></div>
-        <span class="chip <%= info.tone %> rf-status"><%= info.label %></span>
+        <div><h3><%= (b.snapshot && b.snapshot.title) || t('Your stay') %></h3><small class="ap-mute"><%= t('Booking') %> <b><%= b.code %></b> · <%= fmtDate(b.checkIn) %> <%= t('to') %> <%= fmtDate(b.checkOut) %></small></div>
+        <span class="chip <%= info.tone %> rf-status"><%= t(info.label) %></span>
       </div>
-      <% if (info.test) { %><div class="ap-note rf-test"><i class="fa-solid fa-flask"></i><div><strong>Test mode</strong><p><%= info.timeline %></p></div></div><% } %>
-      <% if (part) { %><p class="rf-why"><i class="fa-regular fa-calendar"></i> <%= part.kind === 'dates' ? 'You moved this booking to cheaper dates, so the difference goes back to you.' : 'You paid for other dates, but they could not be booked any more. Your booking kept its dates, and this payment goes back to you in full.' %></p><% } %>
+      <% if (info.test) { %><div class="ap-note rf-test"><i class="fa-solid fa-flask"></i><div><strong><%= t('Test mode') %></strong><p><%= t(info.timeline) %></p></div></div><% } %>
+      <% if (part) { %><p class="rf-why"><i class="fa-regular fa-calendar"></i> <%= part.kind === 'dates' ? t('You moved this booking to cheaper dates, so the difference goes back to you.') : t('You paid for other dates, but they could not be booked any more. Your booking kept its dates, and this payment goes back to you in full.') %></p><% } %>
       <dl class="rf-grid">
-        <% if (!part) { %><div><dt>Amount paid</dt><dd><%= inr(b.total) %></dd></div><% } %>
-        <div><dt>Refund amount</dt><dd><%= inr(c.refundAmount || 0) %><% if (c.refundPercent != null) { %> <small>(<%= c.refundPercent %>%)</small><% } %></dd></div>
-        <div><dt>Refund reference</dt><dd><%= c.refundId || '—' %><% if (rest.length) { %> <small>(<%= inr(c.refundAmount - rest.reduce((n, x) => n + x.amount, 0)) %>)</small><% } %></dd></div>
-        <% rest.forEach(x => { %><div><dt>Second refund reference</dt><dd><%= x.refundId || '—' %> <small>(<%= inr(x.amount) %>)</small></dd></div><% }) %>
-        <% if (c.refundArn) { %><div><dt>Bank reference (ARN)</dt><dd><%= c.refundArn %></dd></div><% } %>
-        <div><dt><%= part ? 'Started on' : 'Cancelled on' %></dt><dd><%= (part ? part.createdAt : c.at) ? fmtDateTime(part ? part.createdAt : c.at) : '—' %></dd></div>
-        <div><dt>Refund initiated</dt><dd><%= c.refundInitiatedAt ? fmtDateTime(c.refundInitiatedAt) : '—' %></dd></div>
-        <% if (c.refundProcessedAt) { %><div><dt>Processed</dt><dd><%= fmtDateTime(c.refundProcessedAt) %></dd></div><% } %>
-        <div><dt>Last update</dt><dd><%= c.refundUpdatedAt ? fmtDateTime(c.refundUpdatedAt) : (c.at ? fmtDateTime(c.at) : '—') %></dd></div>
+        <% if (!part) { %><div><dt><%= t('Amount paid') %></dt><dd><%= inr(b.total) %></dd></div><% } %>
+        <div><dt><%= t('Refund amount') %></dt><dd><%= inr(c.refundAmount || 0) %><% if (c.refundPercent != null) { %> <small>(<%= c.refundPercent %>%)</small><% } %></dd></div>
+        <div><dt><%= t('Refund reference') %></dt><dd><%= c.refundId || '—' %><% if (rest.length) { %> <small>(<%= inr(c.refundAmount - rest.reduce((n, x) => n + x.amount, 0)) %>)</small><% } %></dd></div>
+        <% rest.forEach(x => { %><div><dt><%= t('Second refund reference') %></dt><dd><%= x.refundId || '—' %> <small>(<%= inr(x.amount) %>)</small></dd></div><% }) %>
+        <% if (c.refundArn) { %><div><dt><%= t('Bank reference (ARN)') %></dt><dd><%= c.refundArn %></dd></div><% } %>
+        <div><dt><%= part ? t('Started on') : t('Cancelled on') %></dt><dd><%= (part ? part.createdAt : c.at) ? fmtDateTime(part ? part.createdAt : c.at) : '—' %></dd></div>
+        <div><dt><%= t('Refund initiated') %></dt><dd><%= c.refundInitiatedAt ? fmtDateTime(c.refundInitiatedAt) : '—' %></dd></div>
+        <% if (c.refundProcessedAt) { %><div><dt><%= t('Processed') %></dt><dd><%= fmtDateTime(c.refundProcessedAt) %></dd></div><% } %>
+        <div><dt><%= t('Last update') %></dt><dd><%= c.refundUpdatedAt ? fmtDateTime(c.refundUpdatedAt) : (c.at ? fmtDateTime(c.at) : '—') %></dd></div>
       </dl>
-      <% if (rest.length) { %><p class="ap-mute">You paid in <%= rest.length + 1 %> payments, so the refund comes back in <%= rest.length + 1 %> parts.</p><% } %>
-      <% if (info.next) { %><p class="rf-next"><%= info.next %></p><% } %>
-      <% if (info.timeline && !info.test) { %><p class="ap-mute rf-time"><i class="fa-regular fa-clock"></i> <%= info.timeline %></p><% } %>
+      <% if (rest.length) { %><p class="ap-mute"><%= t('You paid in {n} payments, so the refund comes back in {n} parts.', { n: rest.length + 1 }) %></p><% } %>
+      <% if (info.next) { %><p class="rf-next"><%= t(info.next) %></p><% } %>
+      <% if (info.timeline && !info.test) { %><p class="ap-mute rf-time"><i class="fa-regular fa-clock"></i> <%= t(info.timeline) %></p><% } %>
       <% if (c.refundAmount > 0 && !info.test) { %>
         <div class="rf-actions">
-          <form method="POST" action="/refunds/<%= id %>/check" data-busy="Checking…"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-rotate"></i> My refund hasn't arrived</button></form>
+          <form method="POST" action="/refunds/<%= id %>/check" data-busy="Checking…"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-rotate"></i> <%= t("My refund hasn't arrived") %></button></form>
           <% if (checked === id || info.canComplain) { %>
-            <form method="POST" action="/refunds/<%= id %>/complain" data-busy="Opening…"><button class="sx-btn" type="submit"><i class="fa-regular fa-life-ring"></i> Raise a support request</button></form>
+            <form method="POST" action="/refunds/<%= id %>/complain" data-busy="Opening…"><button class="sx-btn" type="submit"><i class="fa-regular fa-life-ring"></i> <%= t('Raise a support request') %></button></form>
           <% } %>
         </div>
         <% if (checked === id && !info.canComplain && ['initiated', 'processed'].includes(info.status)) { %>
-          <p class="ap-mute rf-hint">Your refund is still within the usual time. You can raise a support request anyway if something looks wrong.</p>
+          <p class="ap-mute rf-hint"><%= t('Your refund is still within the usual time. You can raise a support request anyway if something looks wrong.') %></p>
         <% } %>
       <% } %>
-      <p class="rf-links"><a href="/bookings/<%= b._id %>">Open booking</a></p>
+      <p class="rf-links"><a href="/bookings/<%= b._id %>"><%= t('Open booking') %></a></p>
     </section>
   <% }) %>
-  <p class="ap-mute rf-foot"><i class="fa-solid fa-lock"></i> Stayora never asks for your card number, CVV, OTP or UPI PIN, and never stores them.</p>
+  <p class="ap-mute rf-foot"><i class="fa-solid fa-lock"></i> <%= t('Stayora never asks for your card number, CVV, OTP or UPI PIN, and never stores them.') %></p>
 </div>
 <script src="<%= asset('/js/care.js') %>" defer></script>

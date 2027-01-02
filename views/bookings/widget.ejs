@@ -11,14 +11,14 @@
   <p class="sy-price">&#8377;<%= price.toLocaleString("en-IN") %> <small><%= t('/ night') %></small></p>
 
   <% if (isOwner) { %>
-    <div class="bw-own"><i class="fa-solid fa-house-user"></i> This is your listing. Guests book it from here.<br><a href="/host">Open your host dashboard</a></div>
+    <div class="bw-own"><i class="fa-solid fa-house-user"></i> <%= t('This is your listing. Guests book it from here.') %><br><a href="/host"><%= t('Open your host dashboard') %></a></div>
   <% } else if (!listing.owner) { %>
-    <div class="bw-own"><i class="fa-solid fa-circle-info"></i> This is a demo listing and can't be booked.</div>
+    <div class="bw-own"><i class="fa-solid fa-circle-info"></i> <%= t("This is a demo listing and can't be booked.") %></div>
   <% } else if (listing.ownerSuspended || listing.hidden) { %>
-    <div class="bw-own"><i class="fa-solid fa-circle-pause"></i> This listing isn't taking bookings right now.</div>
+    <div class="bw-own"><i class="fa-solid fa-circle-pause"></i> <%= t("This listing isn't taking bookings right now.") %></div>
   <% } else { %>
   <% if (_needVerify) { %>
-    <div class="bw-own bw-verify" role="note"><i class="fa-solid fa-envelope-circle-check"></i> <b>Verify your email to book.</b> We sent a link to your inbox when you signed up. You can still check dates and prices.<br><a href="/profile#verify">Resend the verification email</a></div>
+    <div class="bw-own bw-verify" role="note"><i class="fa-solid fa-envelope-circle-check"></i> <b><%= t('Verify your email to book.') %></b> <%= t('We sent a link to your inbox when you signed up. You can still check dates and prices.') %><br><a href="/profile#verify"><%= t('Resend the verification email') %></a></div>
   <% } %>
   <form method="POST" action="/listings/<%= listing._id %>/book" id="bwForm" novalidate>
     <input type="hidden" name="checkIn" id="bwIn">
@@ -33,23 +33,23 @@
     <div class="bw-guests">
       <label for="bwGuests"><%= t('Guests') %></label>
       <select id="bwGuests" name="guests">
-        <% for (let g = 1; g <= _max; g++) { %><option value="<%= g %>"><%= g %> guest<%= g > 1 ? 's' : '' %></option><% } %>
+        <% for (let g = 1; g <= _max; g++) { %><option value="<%= g %>"><%= guestsText(g) %></option><% } %>
       </select>
     </div>
 
     <details class="bw-coupon" id="bwCouponBox">
       <summary><i class="fa-solid fa-tag"></i> <%= t('Have a coupon code?') %></summary>
       <div class="bw-coupon-row">
-        <input type="text" name="coupon" id="bwCoupon" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. FIRST10" aria-label="Coupon code">
-        <button type="button" class="sy-btn sy-btn-ghost" id="bwCouponGo">Apply</button>
+        <input type="text" name="coupon" id="bwCoupon" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="<%= t('e.g. FIRST10') %>" aria-label="<%= t('Coupon code') %>">
+        <button type="button" class="sy-btn sy-btn-ghost" id="bwCouponGo"><%= t('Apply') %></button>
       </div>
       <p class="bw-coupon-msg" id="bwCouponMsg" aria-live="polite" hidden></p>
     </details>
     <% if (listing.minNights > 1 || listing.weekendPrice || listing.weeklyDiscount > 0) { %>
       <ul class="bw-rules">
-        <% if (listing.minNights > 1) { %><li><i class="fa-regular fa-calendar"></i> Minimum stay <%= listing.minNights %> nights</li><% } %>
-        <% if (listing.weekendPrice) { %><li><i class="fa-solid fa-champagne-glasses"></i> Fri and Sat nights <%= inr(listing.weekendPrice) %></li><% } %>
-        <% if (listing.weeklyDiscount > 0) { %><li><i class="fa-solid fa-percent"></i> <%= listing.weeklyDiscount %>% off stays of 7+ nights</li><% } %>
+        <% if (listing.minNights > 1) { %><li><i class="fa-regular fa-calendar"></i> <%= t('Minimum stay {n} nights', { n: listing.minNights }) %></li><% } %>
+        <% if (listing.weekendPrice) { %><li><i class="fa-solid fa-champagne-glasses"></i> <%= t('Fri and Sat nights {n}', { n: inr(listing.weekendPrice) }) %></li><% } %>
+        <% if (listing.weeklyDiscount > 0) { %><li><i class="fa-solid fa-percent"></i> <%= t('{n}% off stays of 7+ nights', { n: listing.weeklyDiscount }) %></li><% } %>
       </ul>
     <% } %>
 
@@ -62,10 +62,10 @@
     <div class="bw-break" id="bwBreak" aria-live="polite" hidden>
       <div><span id="bwCalc"></span><span id="bwBase"></span></div>
       <div id="bwWkRow" hidden><span id="bwWkCalc"></span><span id="bwWk"></span></div>
-      <div id="bwLenRow" class="disc" hidden><span id="bwLenL">Long stay discount</span><span id="bwLen"></span></div>
+      <div id="bwLenRow" class="disc" hidden><span id="bwLenL"><%= t('Long stay discount') %></span><span id="bwLen"></span></div>
       <div><span><%= t('Service fee') %></span><span id="bwFee"></span></div>
       <div><span id="bwTaxL">GST</span><span id="bwTax"></span></div>
-      <div id="bwCpRow" class="disc" hidden><span id="bwCpL">Coupon</span><span id="bwCp"></span></div>
+      <div id="bwCpRow" class="disc" hidden><span id="bwCpL"><%= t('Coupon') %></span><span id="bwCp"></span></div>
       <div class="total"><span><%= t('Total') %></span><span id="bwTotal"></span></div>
     </div>
   </form>

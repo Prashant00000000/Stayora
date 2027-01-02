@@ -2,6 +2,7 @@
 // The server side is routes/recovery.js + services/passkeys.js.
 (function () {
   "use strict";
+  var T = window.stayoraT || function (s) { return s; };
   var supported = !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
 
   document.querySelectorAll("[data-pk-only]").forEach(function (el) { el.hidden = !supported; });
@@ -29,7 +30,7 @@
       headers: { "Content-Type": "application/json", "Accept": "application/json" },
       body: JSON.stringify(body || {})
     }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, message: r.status === 429 ? "Too many tries. Please wait a few minutes." : "Something went wrong. Please try again." }; });
+      return r.json().catch(function () { return { ok: false, message: r.status === 429 ? "Too many tries. Please wait a few minutes." : T("Something went wrong. Please try again.") }; });
     });
   }
 
@@ -61,12 +62,12 @@
   function niceError(e) {
     if (e && e.site) return { text: "Passkeys only work on the main Stayora site. You opened a different address (" + location.hostname + ").", link: e.site, linkText: "Open " + e.rpId };
     if (e && e.name === "SecurityError") return "Passkeys don't work on this address. Open the main Stayora site and try again.";
-    if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) return "Cancelled. Try again when you're ready.";
-    if (e && e.name === "InvalidStateError") return "This device already has a passkey for your account.";
-    return (e && e.message) || "That didn't work. Please try again.";
+    if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) return T("Cancelled. Try again when you're ready.");
+    if (e && e.name === "InvalidStateError") return T("This device already has a passkey for your account.");
+    return (e && e.message) || T("That didn't work. Please try again.");
   }
   function busy(btn, on) {
-    if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.textContent = "Waiting for your device…"; }
+    if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.textContent = T("Waiting for your device…"); }
     else { btn.disabled = false; if (btn.dataset.label) btn.innerHTML = btn.dataset.label; }
   }
 

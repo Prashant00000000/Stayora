@@ -66,6 +66,7 @@
     <!-- The look of the whole site: home page, buttons, cards, footer and the finishing touches on every page. Loaded last. -->
     <link rel="stylesheet" href="<%= asset('/css/look.css') %>">
     <!-- "Are you sure?" box; in the head so every other script can use it -->
+    <% if (typeof lang !== 'undefined' && lang === 'hi') { %><script src="<%= asset('/js/hi.js') %>" defer></script><% } %>
     <script src="<%= asset('/js/ask.js') %>" defer></script>
 
 </head>
@@ -81,7 +82,7 @@
         <div class="sx-annbar <%= a.level %>" role="<%= a.level === 'warning' ? 'alert' : 'status' %>">
             <i class="fa-solid <%= a.level === 'warning' ? 'fa-triangle-exclamation' : a.level === 'success' ? 'fa-circle-check' : 'fa-bullhorn' %>" aria-hidden="true"></i>
             <span><b><%= a.title %></b><% if (a.body) { %> <%= a.body %><% } %></span>
-            <form method="POST" action="/announcements/<%= a._id %>/dismiss"><input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>"><button type="submit" aria-label="Close this message" title="Close"><i class="fa-solid fa-xmark"></i></button></form>
+            <form method="POST" action="/announcements/<%= a._id %>/dismiss"><input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>"><button type="submit" aria-label="<%= t('Close this message') %>" title="<%= t('Close') %>"><i class="fa-solid fa-xmark"></i></button></form>
         </div>
     <% }) %>
 
@@ -96,8 +97,8 @@
     <% if (typeof accountWarning !== 'undefined' && accountWarning) { %>
         <div class="sx-warnbar" role="alert">
             <i class="fa-solid fa-triangle-exclamation"></i>
-            <span><b>Warning from Stayora:</b> <%= accountWarning.reason %></span>
-            <form method="POST" action="/account/warnings/seen"><input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>"><button type="submit">I understand</button></form>
+            <span><b><%= t('Warning from Stayora:') %></b> <%= accountWarning.reason %></span>
+            <form method="POST" action="/account/warnings/seen"><input type="hidden" name="next" value="<%= (typeof currentPath !== 'undefined' && currentPath) || '/' %>"><button type="submit"><%= t('I understand') %></button></form>
         </div>
     <% } %>
 
@@ -144,7 +145,7 @@
             <span class="sx-flash-ic" aria-hidden="true"><i class="fa-solid <%= _ok ? 'fa-circle-check' : 'fa-circle-exclamation' %>"></i></span>
             <div class="sx-flash-txt">
                 <p class="alert-heading sx-flash-title"><%= _title %></p>
-                <p class="sx-flash-msg"><%= flash.msg %></p>
+                <p class="sx-flash-msg"><%= t(String(flash.msg || '')) %></p>
             </div>
             <button type="button" class="btn-close sx-flash-x" data-dismiss="flash" aria-label="<%= t('Dismiss') %>"></button>
             <% if (_ok) { %><span class="sx-flash-timer" aria-hidden="true"></span><% } %>

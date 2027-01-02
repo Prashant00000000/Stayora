@@ -40,6 +40,7 @@
       btn.setAttribute("aria-busy", "true");
       load().then(function () {
         if (!fp) {
+          if (window.stayoraCal) window.stayoraCal();
           fp = window.flatpickr(box.querySelector("[data-when-input]"), {
             mode: "range", minDate: say.today, maxDate: say.max, dateFormat: "Y-m-d", disableMobile: true, positionElement: btn,
             showMonths: window.innerWidth > 760 ? 2 : 1, defaultDate: a.value && b.value ? [a.value, b.value] : null, onChange: pick,

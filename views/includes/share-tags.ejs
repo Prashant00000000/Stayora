@@ -9,7 +9,7 @@
   const own = !!(s && s.image);
   const image = own ? (s.image.startsWith('/') ? base + s.image : s.image) : base + asset('/share.jpg');
 %>
-<title><%= (typeof pageTitle !== 'undefined' && pageTitle) ? pageTitle + ' | Stayora' : 'Stayora | ' + tagline %></title>
+<title><%= (typeof pageTitle !== 'undefined' && pageTitle) ? t(pageTitle) + ' | Stayora' : 'Stayora | ' + tagline %></title>
     <meta name="description" content="<%= about %>">
     <% if (s && !s.noindex) { %><link rel="canonical" href="<%= base + s.path %>"><% } else { %><meta name="robots" content="noindex"><% } %>
     <meta property="og:site_name" content="Stayora">

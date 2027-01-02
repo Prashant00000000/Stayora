@@ -10,11 +10,11 @@
   const _wished = (typeof isWished !== 'undefined') && !!isWished;
   const _cat = (typeof CATEGORIES !== 'undefined') ? CATEGORIES.find(c => c.key === listing.category) : null;
   const _am = (typeof AMENITIES !== 'undefined' && Array.isArray(listing.amenities)) ? AMENITIES.filter(a => listing.amenities.includes(a.key)) : [];
-  const _facts = [];
-  if (listing.guests) _facts.push(['fa-user-group', listing.guests + (listing.guests > 1 ? ' guests' : ' guest')]);
-  if (listing.bedrooms !== undefined && listing.bedrooms !== null) _facts.push(['fa-door-open', listing.bedrooms + (listing.bedrooms === 1 ? ' bedroom' : ' bedrooms')]);
-  if (listing.beds) _facts.push(['fa-bed', listing.beds + (listing.beds > 1 ? ' beds' : ' bed')]);
-  if (listing.bathrooms) _facts.push(['fa-bath', listing.bathrooms + (listing.bathrooms > 1 ? ' bathrooms' : ' bathroom')]);
+  const _facts = [], _count = (n, word) => Number(n) === 1 ? t('1 ' + word) : t('{n} ' + word + 's', { n });
+  if (listing.guests) _facts.push(['fa-user-group', guestsText(listing.guests)]);
+  if (listing.bedrooms !== undefined && listing.bedrooms !== null) _facts.push(['fa-door-open', _count(listing.bedrooms, 'bedroom')]);
+  if (listing.beds) _facts.push(['fa-bed', _count(listing.beds, 'bed')]);
+  if (listing.bathrooms) _facts.push(['fa-bath', _count(listing.bathrooms, 'bathroom')]);
   const price = Number(listing.price) || 0;
   // Server (app.js) ye variables bhejta hai: pageReviews (latest page), reviewStats (saare reviews ka count/avg/bars)
   const _pageReviews = (typeof pageReviews !== 'undefined' && Array.isArray(pageReviews)) ? pageReviews : null;
@@ -33,8 +33,8 @@
       + '<span class="sy-rated-base">' + starRow + '</span><span class="sy-rated-fill">' + starRow + '</span></span>';
   };
   const _reviewers = (typeof reviewers !== 'undefined' && reviewers) || {};
-  const nameOf = r => (r.author && r.author.username) || r.name || 'Guest';
-  const dateOf = r => r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '';
+  const nameOf = r => (r.author && r.author.username) || r.name || t('Guest');
+  const dateOf = r => r.createdAt ? new Date(r.createdAt).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { month: 'short', year: 'numeric' }) : '';
   // Login / permission info (app.js se aata hai)
   const _user = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
   const _uid = _user ? String(_user._id) : '';
@@ -57,9 +57,9 @@
       <h1 class="sy-title"><%= listing.title %></h1>
       <div class="sy-meta">
         <span><i class="fa-solid fa-location-dot"></i><%= listing.location %>, <%= listing.country %></span>
-        <% if (_host) { %><% const _hostPic = avatarImg(listing.owner, 26); %><span><% if (_hostPic) { %><span class="sy-hostpic" aria-hidden="true"><%- _hostPic %></span><% } else { %><i class="fa-regular fa-user"></i><% } %>Hosted by <strong><%= _host %></strong></span><% if (_canAsk) { %><a class="sy-askhost" href="/listings/<%= listing._id %>/ask" rel="nofollow"><i class="fa-regular fa-comments"></i> <%= t('Ask the host') %></a><% } %><% } %>
+        <% if (_host) { %><% const _hostPic = avatarImg(listing.owner, 26); %><span><% if (_hostPic) { %><span class="sy-hostpic" aria-hidden="true"><%- _hostPic %></span><% } else { %><i class="fa-regular fa-user"></i><% } %><%= t('Hosted by') %> <strong><%= _host %></strong></span><% if (_canAsk) { %><a class="sy-askhost" href="/listings/<%= listing._id %>/ask" rel="nofollow"><i class="fa-regular fa-comments"></i> <%= t('Ask the host') %></a><% } %><% } %>
         <% if (total) { %>
-          <span><i class="fa-solid fa-star" style="color:#f5a623"></i><strong><%= avg.toFixed(1) %></strong> · <%= total %> review<%= total > 1 ? 's' : '' %></span>
+          <span><i class="fa-solid fa-star" style="color:#f5a623"></i><strong><%= avg.toFixed(1) %></strong> · <%= reviewsText(total) %></span>
         <% } %>
       </div>
     </div>
@@ -70,20 +70,20 @@
   </div>
 
   <% if (listing.hidden && (_canManage || (_user && _user.role === 'admin'))) { %>
-    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-eye-slash"></i><div><strong>Hidden by Stayora</strong><p>This listing doesn't show in search and can't be booked.<% if (listing.hiddenReason) { %> Reason: <%= listing.hiddenReason %>.<% } %> Contact us if you think this is a mistake.</p></div></div>
+    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-eye-slash"></i><div><strong><%= t('Hidden by Stayora') %></strong><p><%= t("This listing doesn't show in search and can't be booked.") %><% if (listing.hiddenReason) { %> <%= t('Reason') %>: <%= listing.hiddenReason %>.<% } %> <%= t('Contact us if you think this is a mistake.') %></p></div></div>
   <% } %>
   <% const _appr = listing.approval; const _adminView = typeof isAdmin !== 'undefined' && isAdmin; %>
   <% if (_appr === 'pending' && _adminView) { %>
     <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-hourglass-half"></i><div><strong>New listing waiting for your approval</strong><p>Check the photos, rent and details below. Approve or reject it at the bottom of the page.</p></div></div>
   <% } else if (_appr === 'pending') { %>
-    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-hourglass-half"></i><div><strong>Request pending</strong><p>Your listing is waiting for approval from the Stayora team. Only you can see it for now. It will appear in search and can be booked after it is approved.</p></div></div>
+    <div class="ap-note ap-note-warn sy-hiddennote"><i class="fa-solid fa-hourglass-half"></i><div><strong><%= t('Request pending') %></strong><p><%= t('Your listing is waiting for approval from the Stayora team. Only you can see it for now. It will appear in search and can be booked after it is approved.') %></p></div></div>
   <% } else if (_appr === 'rejected') { %>
-    <div class="ap-note ap-note-bad sy-hiddennote"><i class="fa-solid fa-circle-xmark"></i><div><strong>Not approved</strong><p>The Stayora team did not approve this listing.<% if (listing.rejectReason) { %> Reason: <%= listing.rejectReason %><% } %><% if (_canManage) { %> <a href="/listings/<%= listing._id %>/edit">Edit the listing</a> to send it for review again.<% } %></p></div></div>
+    <div class="ap-note ap-note-bad sy-hiddennote"><i class="fa-solid fa-circle-xmark"></i><div><strong><%= t('Not approved') %></strong><p><%= t('The Stayora team did not approve this listing.') %><% if (listing.rejectReason) { %> <%= t('Reason') %>: <%= listing.rejectReason %><% } %><% if (_canManage) { %> <a href="/listings/<%= listing._id %>/edit"><%= t('Edit the listing') %></a> <%= t('to send it for review again.') %><% } %></p></div></div>
   <% } %>
   <%# Slider: ek time par ek photo. Arrows, ungli se swipe ya trackpad se aage/peeche. Photo par click = poori screen gallery. %>
   <div class="sy-hero sy-hero-n<%= Math.min(_photos.length, 5) %>" <% if (_photos.length) { %>data-photos="<%= JSON.stringify(_galleryData) %>"<% } %>>
     <div class="sy-hero-track" id="syHeroTrack">
-      <% if (!_photos.length) { %><div class="sy-hero-cell sy-hero-none"><i class="fa-solid fa-house"></i><span>No photos yet</span></div><% } %>
+      <% if (!_photos.length) { %><div class="sy-hero-cell sy-hero-none"><i class="fa-solid fa-house"></i><span><%= t('No photos yet') %></span></div><% } %>
       <% _photos.forEach((p, i) => { const _w = [640, 960, 1400, 1800]; const _set = _ss(p.url, _w); %>
         <button type="button" class="sy-hero-cell" data-i="<%= i %>" aria-label="Open photo <%= i + 1 %> of <%= _photos.length %>: <%= _lbl(p.category) %>">
           <img src="<%= _sz(p.url, 1400) %>"<% if (_set) { %> srcset="<%= _set %>" sizes="(max-width: 1200px) 100vw, 1200px"<% } %>
@@ -93,11 +93,11 @@
       <% }) %>
     </div>
     <% if (_favourite) { %><span class="sy-badge"><i class="fa-solid fa-heart" style="color:var(--sy-accent)"></i> <%= t('Guest favourite') %></span><% } %>
-    <% if (_photos.length > 1) { %><button type="button" class="sy-hero-nav sy-hero-prev" id="syHeroPrev" aria-label="Previous photo"><i class="fa-solid fa-chevron-left"></i></button><button type="button" class="sy-hero-nav sy-hero-next" id="syHeroNext" aria-label="Next photo"><i class="fa-solid fa-chevron-right"></i></button><% } %>
+    <% if (_photos.length > 1) { %><button type="button" class="sy-hero-nav sy-hero-prev" id="syHeroPrev" aria-label="<%= t('Previous photo') %>"><i class="fa-solid fa-chevron-left"></i></button><button type="button" class="sy-hero-nav sy-hero-next" id="syHeroNext" aria-label="<%= t('Next photo') %>"><i class="fa-solid fa-chevron-right"></i></button><% } %>
     <% if (_photos.length > 1) { %><span class="sy-hero-count" aria-hidden="true"><b id="syHeroAt">1</b> / <%= _photos.length %></span><% } %>
-    <% if (_photos.length) { %><button type="button" class="sy-allphotos" id="syAllPhotos"><i class="fa-solid fa-images"></i> <%= _photos.length > 1 ? 'Show all ' + _photos.length + ' photos' : 'View photo' %></button><% } %>
+    <% if (_photos.length) { %><button type="button" class="sy-allphotos" id="syAllPhotos"><i class="fa-solid fa-images"></i> <%= _photos.length > 1 ? t('Show all {n} photos', { n: _photos.length }) : t('View photo') %></button><% } %>
   </div>
-  <% if (_credits.length) { %><p class="sy-credit">Photos: <%= _credits.join(', ') %></p><% } %>
+  <% if (_credits.length) { %><p class="sy-credit"><%= t('Photos') %>: <%= _credits.join(', ') %></p><% } %>
 
   <div class="sy-grid">
 
@@ -105,30 +105,30 @@
     <div>
       <% if (_cat || _facts.length) { %>
         <div class="sx-facts" data-tone="<%= listing.category || '' %>">
-          <% if (_cat) { %><a class="sx-cat" href="/listings?category=<%= _cat.key %>"><i class="fa-solid <%= _cat.icon %>"></i> <%= _cat.label %></a><% } %>
+          <% if (_cat) { %><a class="sx-cat" href="/listings?category=<%= _cat.key %>"><i class="fa-solid <%= _cat.icon %>"></i> <%= t(_cat.label) %></a><% } %>
           <% if (_facts.length) { %><ul class="sy-facts"><% _facts.forEach(x => { %><li><i class="fa-solid <%= x[0] %>" aria-hidden="true"></i><%= x[1] %></li><% }) %></ul><% } %>
         </div>
       <% } %>
       <h3><%= t('About this place') %></h3>
       <p class="sy-desc clamp" id="syDesc"><%= listing.description %></p>
-      <button type="button" class="sy-link" id="syMore" hidden>Show more</button>
+      <button type="button" class="sy-link" id="syMore" hidden><%= t('Show more') %></button>
 
       <hr>
 
       <% if (_am.length) { %>
-        <h3>What this place offers</h3>
+        <h3><%= t('What this place offers') %></h3>
         <ul class="sx-amen">
-          <% _am.forEach(a => { %><li><i class="fa-solid <%= a.icon %>" aria-hidden="true"></i><span><%= a.label %></span></li><% }) %>
+          <% _am.forEach(a => { %><li><i class="fa-solid <%= a.icon %>" aria-hidden="true"></i><span><%= t(a.label) %></span></li><% }) %>
         </ul>
         <hr>
       <% } %>
 
-      <h3>Where you'll be</h3>
+      <h3><%= t("Where you'll be") %></h3>
       <p class="sy-desc" style="margin-bottom:12px"><i class="fa-solid fa-map-pin" style="color:var(--sy-accent)"></i> <%= listing.location %>, <%= listing.country %></p>
 <% if (typeof geo !== 'undefined' && geo) { %>
         <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
         <div class="sy-map" id="syLeaflet" role="region" aria-label="Map of <%= listing.location %>" data-lat="<%= geo.lat %>" data-lng="<%= geo.lng %>"></div>
-        <p class="sy-fine" style="margin-top:8px">Approximate area shown. The exact address is shared after you book.</p>
+        <p class="sy-fine" style="margin-top:8px"><%= t('Approximate area shown. The exact address is shared after you book.') %></p>
         <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
         <script nonce="<%= cspNonce %>">
         (function () {
@@ -150,7 +150,7 @@
       <!-- REVIEWS -->
       <section id="reviews" aria-labelledby="syRevTitle">
         <div class="sy-rev-head">
-          <h3 id="syRevTitle" style="margin:0">Guest reviews<% if (total) { %> <span class="sy-rev-count">· <%= total %></span><% } %></h3>
+          <h3 id="syRevTitle" style="margin:0"><%= t('Guest reviews') %><% if (total) { %> <span class="sy-rev-count">· <%= total %></span><% } %></h3>
         </div>
 
         <% if (total) { %>
@@ -158,7 +158,7 @@
             <div class="sy-sum-score">
               <div class="sy-sum-num"><%= avg.toFixed(1) %></div>
               <%- stars(avg, true) %>
-              <div class="sy-sum-sub"><%= total %> review<%= total > 1 ? 's' : '' %></div>
+              <div class="sy-sum-sub"><%= reviewsText(total) %></div>
             </div>
             <div class="sy-bars">
               <% dist.forEach(d => { %>
@@ -177,38 +177,38 @@
                 <div class="sy-rev-top">
                   <span class="sy-avatar" aria-hidden="true"><%= nameOf(r).charAt(0).toUpperCase() %><%- avatarImg(r.author && _reviewers[String(r.author)], 48) %></span>
                   <div class="sy-rev-who">
-                    <div class="sy-rev-name"><%= nameOf(r) %><% if (isMine(r)) { %> <span class="sy-you">You</span><% } %></div>
+                    <div class="sy-rev-name"><%= nameOf(r) %><% if (isMine(r)) { %> <span class="sy-you"><%= t('You') %></span><% } %></div>
                     <% if (dateOf(r)) { %><div class="sy-rev-date"><%= dateOf(r) %></div><% } %>
                   </div>
                   <% if (canDel(r)) { %>
-                    <button type="button" class="sy-rev-del" data-id="<%= r._id %>" aria-label="Delete review" title="Delete review"><i class="fa-regular fa-trash-can"></i></button>
+                    <button type="button" class="sy-rev-del" data-id="<%= r._id %>" aria-label="<%= t('Delete review') %>" title="<%= t('Delete review') %>"><i class="fa-regular fa-trash-can"></i></button>
                   <% } else if (_user && !isMine(r)) { %>
-                    <button type="button" class="sy-rev-flag" data-report="review" data-target="<%= r._id %>" aria-label="Report review" title="Report review"><i class="fa-regular fa-flag"></i></button>
+                    <button type="button" class="sy-rev-flag" data-report="review" data-target="<%= r._id %>" aria-label="<%= t('Report review') %>" title="<%= t('Report review') %>"><i class="fa-regular fa-flag"></i></button>
                   <% } %>
                 </div>
                 <%- stars(Number(r.rating) || 0) %>
                 <p class="sy-rev-text clamp"><%= r.comment || r.review || '' %></p>
-                <button type="button" class="sy-rev-more" hidden>Show more <i class="fa-solid fa-chevron-right"></i></button>
+                <button type="button" class="sy-rev-more" hidden><%= t('Show more') %> <i class="fa-solid fa-chevron-right"></i></button>
                 <%- include('../includes/review-photos', { photos: r.photos, who: nameOf(r), when: dateOf(r) }) %>
                 <% const _have = (r.photos || []).length; if (isMine(r) && _have < MAX_REVIEW_PHOTOS) { %>
                   <form class="rv-more" method="POST" action="/listings/<%= listing._id %>/reviews/<%= r._id %>/photos" enctype="multipart/form-data" data-rv-more="<%= MAX_REVIEW_PHOTOS - _have %>" <%= _have ? 'data-has' : '' %>>
                     <input type="hidden" name="photoCount"><% if (reviews.length > 6) { %><input type="hidden" name="rl" value="<%= reviews.length %>"><% } %>
-                    <label><i class="fa-solid fa-camera" aria-hidden="true"></i> <span><%= _have ? 'Add more photos' : 'Add photos' %></span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required></label>
-                    <button class="sx-btn" type="submit">Upload</button>
+                    <label><i class="fa-solid fa-camera" aria-hidden="true"></i> <span><%= _have ? t('Add more photos') : t('Add photos') %></span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required></label>
+                    <button class="sx-btn" type="submit"><%= t('Upload') %></button>
                     <p class="rv-say" role="status"></p>
                   </form>
                 <% } %>
                 <% const _rp = r.reply && r.reply.text ? r.reply : null, _rh = !!(_uid && _host && String(listing.owner._id) === _uid), _rn = '/listings/' + listing._id + (reviews.length > 6 ? '?rl=' + reviews.length : '') + '#rev-' + r._id; %>
                 <% if (_rp) { %>
                   <div class="rr">
-                    <div class="rr-top"><span class="rr-av" aria-hidden="true"><%= (_host || 'H').charAt(0).toUpperCase() %><%- avatarImg(listing.owner, 34) %></span><span><b>Reply from <%= _host || 'the host' %></b><small>Host · <%= fmtDate(_rp.at) %><%= _rp.editedAt ? ' · edited' : '' %></small></span></div>
+                    <div class="rr-top"><span class="rr-av" aria-hidden="true"><%= (_host || 'H').charAt(0).toUpperCase() %><%- avatarImg(listing.owner, 34) %></span><span><b><%= t('Reply from {name}', { name: _host || t('the host') }) %></b><small><%= t('Host') %> · <%= fmtDate(_rp.at) %><%= _rp.editedAt ? ' · ' + t('edited') : '' %></small></span></div>
                     <p class="rr-text"><%= _rp.text %></p>
                   </div>
                 <% } %>
                 <% if (_rh || (_rp && _user && _user.role === 'admin')) { %>
                   <div class="rr-act">
                     <% if (_rh) { %><%- include('../includes/review-reply-form', { r, listingId: listing._id, next: _rn }) %><% } %>
-                    <% if (_rp) { %><form method="POST" action="/listings/<%= listing._id %>/reviews/<%= r._id %>/reply/remove" data-confirm="Remove this reply? The review itself stays."><input type="hidden" name="next" value="<%= _rn %>"><button class="rr-x" type="submit"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Remove reply</button></form><% } %>
+                    <% if (_rp) { %><form method="POST" action="/listings/<%= listing._id %>/reviews/<%= r._id %>/reply/remove" data-confirm="<%= t('Remove this reply? The review itself stays.') %>"><input type="hidden" name="next" value="<%= _rn %>"><button class="rr-x" type="submit"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> <%= t('Remove reply') %></button></form><% } %>
                   </div>
                 <% } %>
               </article>
@@ -216,76 +216,76 @@
           </div>
           <% if (_hasMore) { %>
             <div class="sy-more-wrap" id="syMoreWrap">
-              <div class="sy-more-count">Showing <%= reviews.length %> of <%= total %> reviews</div>
-              <a class="sy-more" id="syMoreBtn" href="/listings/<%= listing._id %>?rl=<%= _nextLimit %>#reviews">Show more reviews</a>
+              <div class="sy-more-count"><%= t('Showing {a} of {b} reviews', { a: reviews.length, b: total }) %></div>
+              <a class="sy-more" id="syMoreBtn" href="/listings/<%= listing._id %>?rl=<%= _nextLimit %>#reviews"><%= t('Show more reviews') %></a>
             </div>
           <% } %>
         <% } else { %>
           <div class="sy-empty">
             <svg class="sy-s" aria-hidden="true"><use href="#sy-star"/></svg>
-            <strong>No reviews yet</strong>
-            Be the first to share your experience at this stay.
+            <strong><%= t('No reviews yet') %></strong>
+            <%= t('Be the first to share your experience at this stay.') %>
           </div>
         <% } %>
 
         <% if (!_user) { %>
           <div class="sy-login-card">
             <i class="fa-regular fa-comment-dots"></i>
-            <h4>Stayed here? Share your experience</h4>
-            <p>Log in to write a review. It only takes a minute.</p>
+            <h4><%= t('Stayed here? Share your experience') %></h4>
+            <p><%= t('Log in to write a review. It only takes a minute.') %></p>
             <div class="sy-login-actions">
-              <a href="/login?next=<%= _next %>" class="sy-btn sy-btn-primary">Log in</a>
-              <a href="/signup" class="sy-btn sy-btn-ghost">Create account</a>
+              <a href="/login?next=<%= _next %>" class="sy-btn sy-btn-primary"><%= t('Log in') %></a>
+              <a href="/signup" class="sy-btn sy-btn-ghost"><%= t('Create account') %></a>
             </div>
           </div>
         <% } else if (typeof reviewGate !== 'undefined' && reviewGate) { %>
           <div class="sy-login-card">
             <i class="<%= reviewGate === 'owner' ? 'fa-solid fa-house' : 'fa-regular fa-calendar-check' %>"></i>
-            <h4><%= reviewGate === 'owner' ? "This is your listing" : "Reviews come from real guests" %></h4>
-            <p><%= reviewGate === 'owner' ? "Hosts can't review their own place." : "You can write a review after you have stayed here. Book your dates above, and once you have checked in the review form opens up." %></p>
+            <h4><%= reviewGate === 'owner' ? t('This is your listing') : t('Reviews come from real guests') %></h4>
+            <p><%= reviewGate === 'owner' ? t("Hosts can't review their own place.") : t('You can write a review after you have stayed here. Book your dates above, and once you have checked in the review form opens up.') %></p>
           </div>
         <% } else if (_hasReviewed) { %>
           <div class="sy-login-card">
             <i class="fa-regular fa-circle-check"></i>
-            <h4>You've reviewed this stay</h4>
-            <p>Thanks for sharing your experience. You can add photos to your review in the list above, up to <%= MAX_REVIEW_PHOTOS %>. To change the text or the stars, delete it there and write a new one.</p>
+            <h4><%= t("You've reviewed this stay") %></h4>
+            <p><%= t('Thanks for sharing your experience. You can add photos to your review in the list above, up to {n}. To change the text or the stars, delete it there and write a new one.', { n: MAX_REVIEW_PHOTOS }) %></p>
           </div>
         <% } else { %>
         <form class="sy-form" method="POST" action="/listings/<%= listing._id %>/reviews" enctype="multipart/form-data" id="syReviewForm" novalidate>
           <div class="sy-form-head">
-            <h4 class="sy-form-title">Rate your stay</h4>
-            <p class="sy-form-sub">Your honest feedback helps other travellers choose better.</p>
+            <h4 class="sy-form-title"><%= t('Rate your stay') %></h4>
+            <p class="sy-form-sub"><%= t('Your honest feedback helps other travellers choose better.') %></p>
           </div>
 
           <div class="sy-rate-box">
-            <div class="sy-rate" role="radiogroup" aria-label="Rating">
+            <div class="sy-rate" role="radiogroup" aria-label="<%= t('Rating') %>">
               <% for (let i = 5; i >= 1; i--) { %>
                 <input type="radio" id="star<%= i %>" name="review[rating]" value="<%= i %>">
-                <label for="star<%= i %>" title="<%= i %> star<%= i > 1 ? 's' : '' %>"><svg class="sy-s" aria-hidden="true"><use href="#sy-star"/></svg><span class="sy-sr"><%= i %> star<%= i > 1 ? 's' : '' %></span></label>
+                <label for="star<%= i %>" title="<%= _count(i, 'star') %>"><svg class="sy-s" aria-hidden="true"><use href="#sy-star"/></svg><span class="sy-sr"><%= _count(i, 'star') %></span></label>
               <% } %>
             </div>
-            <span class="sy-rate-text" id="syRateText" aria-live="polite">Tap a star to rate</span>
+            <span class="sy-rate-text" id="syRateText" aria-live="polite"><%= t('Tap a star to rate') %></span>
           </div>
 
-          <div class="sy-chips" role="group" aria-label="Quick highlights">
-            <span class="sy-chips-label">Add a quick highlight</span>
-            <% ['Spotlessly clean', 'Great location', 'Friendly host', 'Good value for money', 'Peaceful and quiet', 'Would stay again'].forEach(t => { %>
-              <button type="button" class="sy-chip" data-text="<%= t %>"><%= t %></button>
+          <div class="sy-chips" role="group" aria-label="<%= t('Quick highlights') %>">
+            <span class="sy-chips-label"><%= t('Add a quick highlight') %></span>
+            <% ['Spotlessly clean', 'Great location', 'Friendly host', 'Good value for money', 'Peaceful and quiet', 'Would stay again'].map(x => t(x)).forEach(x => { %>
+              <button type="button" class="sy-chip" data-text="<%= x %>"><%= x %></button>
             <% }) %>
           </div>
 
           <div class="sy-field">
             <textarea id="syComment" name="review[comment]" maxlength="500" placeholder=" "></textarea>
-            <label for="syComment">Share your experience</label>
+            <label for="syComment"><%= t('Share your experience') %></label>
             <span class="sy-count"><span id="syCount">0</span>/500</span>
           </div>
 
           <input type="hidden" name="photoCount">
           <div class="rv-add" data-rv-add data-max="<%= MAX_REVIEW_PHOTOS %>">
-            <p class="rv-add-top" id="rvAddTop"><b>Photos of your stay</b> <span>Optional, up to <%= MAX_REVIEW_PHOTOS %></span></p>
+            <p class="rv-add-top" id="rvAddTop"><b><%= t('Photos of your stay') %></b> <span><%= t('Optional, up to {n}', { n: MAX_REVIEW_PHOTOS }) %></span></p>
             <div class="rv-tiles">
               <label class="rv-pick">
-                <i class="fa-solid fa-camera" aria-hidden="true"></i><b>Add photos</b><small>JPG, PNG or WEBP</small>
+                <i class="fa-solid fa-camera" aria-hidden="true"></i><b><%= t('Add photos') %></b><small><%= t('JPG, PNG or WEBP') %></small>
                 <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="rvAddTop rvSay">
               </label>
             </div>
@@ -293,27 +293,27 @@
           </div>
 
           <p class="sy-err" id="syErr" role="alert" hidden></p>
-          <button type="submit" class="sy-btn sy-btn-primary" id="syPost">Post review</button>
-          <p class="sy-fine">Posting as <strong><%= _user.username %></strong>. Your review and photos will be visible to everyone.</p>
+          <button type="submit" class="sy-btn sy-btn-primary" id="syPost"><%= t('Post review') %></button>
+          <p class="sy-fine"><%= t('Posting as') %> <strong><%= _user.username %></strong>. <%= t('Your review and photos will be visible to everyone.') %></p>
         </form>
         <% } %>
       </section>
     </div>
 
     <!-- RIGHT -->
-    <aside class="sy-card" id="booking" aria-label="Booking">
+    <aside class="sy-card" id="booking" aria-label="<%= t('Booking') %>">
       <% const _sold = (typeof sold !== "undefined" && sold) ? sold : { soldOut: false }; const _wanted = (typeof wanted !== "undefined") ? wanted : null; %>
       <% if (_wanted) { %>
         <div class="so-box" role="alert">
           <i class="fa-solid fa-calendar-xmark" aria-hidden="true"></i>
-          <div><b>Sorry, <%= fmtDate(_wanted.checkIn) %> to <%= fmtDate(_wanted.checkOut) %> is already booked here.</b>
-          <span>Pick other dates below, or <a href="#similar">see similar places free on these dates</a>.</span></div>
+          <div><b><%= t('Sorry, {a} to {b} is already booked here.', { a: fmtDate(_wanted.checkIn), b: fmtDate(_wanted.checkOut) }) %></b>
+          <span><%= t('Pick other dates below, or') %> <a href="#similar"><%= t('see similar places free on these dates') %></a>.</span></div>
         </div>
       <% } else if (_sold.soldOut) { %>
         <div class="so-box" role="alert">
           <i class="fa-solid fa-calendar-xmark" aria-hidden="true"></i>
-          <div><b>Sorry, all dates in the next <%= _sold.days %> days are booked.</b>
-          <span><% if (_sold.nextFree) { %>The next free night is <b><%= fmtDate(_sold.nextFree) %></b>. <% } else { %>There are no free nights in the coming year. <% } %><a href="#similar">See similar places you can book now</a>.</span></div>
+          <div><b><%= t('Sorry, all dates in the next {n} days are booked.', { n: _sold.days }) %></b>
+          <span><% if (_sold.nextFree) { %><%= t('The next free night is') %> <b><%= fmtDate(_sold.nextFree) %></b>. <% } else { %><%= t('There are no free nights in the coming year.') %> <% } %><a href="#similar"><%= t('See similar places you can book now') %></a>.</span></div>
         </div>
       <% } %>
       <%- include('../bookings/widget', { listing, price, maxGuests: (typeof maxGuests !== 'undefined' ? maxGuests : listing.guests), isOwner: (typeof isOwner !== 'undefined') && !!isOwner, user: _user }) %>
@@ -321,14 +321,14 @@
       <hr style="margin:20px 0">
 
       <% if (_canManage) { %>
-        <a href="/listings/<%= listing._id %>/edit" class="sy-btn sy-btn-ghost"><i class="fa-regular fa-pen-to-square"></i> Edit listing</a>
+        <a href="/listings/<%= listing._id %>/edit" class="sy-btn sy-btn-ghost"><i class="fa-regular fa-pen-to-square"></i> <%= t('Edit listing') %></a>
       <% } %>
-      <a href="/listings" class="sy-btn sy-btn-ghost"><i class="fa-solid fa-arrow-left"></i> All listings</a>
+      <a href="/listings" class="sy-btn sy-btn-ghost"><i class="fa-solid fa-arrow-left"></i> <%= t('All listings') %></a>
       <% if (_canManage) { %>
-        <button type="button" class="sy-btn sy-btn-danger" id="syDelOpen"><i class="fa-regular fa-trash-can"></i> Delete listing</button>
+        <button type="button" class="sy-btn sy-btn-danger" id="syDelOpen"><i class="fa-regular fa-trash-can"></i> <%= t('Delete listing') %></button>
       <% } %>
 
-      <p class="sy-safe"><i class="fa-solid fa-shield-halved"></i> Always verify listing details before making a booking.</p>
+      <p class="sy-safe"><i class="fa-solid fa-shield-halved"></i> <%= t('Always verify listing details before making a booking.') %></p>
       <% if (_user && !_canManage && !isOwner) { %>
         <button type="button" class="sy-report-link" data-report="listing" data-target="<%= listing._id %>"><i class="fa-regular fa-flag"></i> <%= t('Report this listing') %></button>
       <% } %>
@@ -339,8 +339,8 @@
   <% const _sim = (typeof similarStays !== "undefined" && Array.isArray(similarStays)) ? similarStays : []; %>
   <% if (_sim.length) { const _wl = new Set((_user && Array.isArray(_user.wishlist)) ? _user.wishlist.map(String) : []); %>
     <section class="so-similar" id="similar" aria-labelledby="soSimTitle">
-      <h2 id="soSimTitle"><%= _wanted ? "Similar places free on your dates" : _sold.soldOut ? "Similar places you can book now" : "Similar places you may like" %></h2>
-      <p class="so-sub"><%= listing.location %><%= listing.country ? ", " + listing.country : "" %> and nearby, at a similar price.</p>
+      <h2 id="soSimTitle"><%= _wanted ? t('Similar places free on your dates') : _sold.soldOut ? t('Similar places you can book now') : t('Similar places you may like') %></h2>
+      <p class="so-sub"><%= t('{place} and nearby, at a similar price.', { place: listing.location + (listing.country ? ", " + listing.country : "") }) %></p>
       <div class="lc-grid">
         <% _sim.forEach(l => { %><%- include("../includes/listing-card", { l, wished: _wl.has(String(l._id)), nextPath: "/listings/" + listing._id, dates: _wanted }) %><% }) %>
       </div>
@@ -350,7 +350,7 @@
   <% if (_appr === 'pending' && _adminView) { %>
     <section class="ap-card sy-decide" id="decide">
       <h3>Approve this listing?</h3>
-      <p class="ap-mute">Host: <b><%= listing.owner ? listing.owner.username : '-' %></b> · Rent <b><%= inr(listing.price) %></b> a night · <%= listing.location %><%= listing.country ? ', ' + listing.country : '' %></p>
+      <p class="ap-mute"><%= t('Host') %>: <b><%= listing.owner ? listing.owner.username : '-' %></b> · Rent <b><%= inr(listing.price) %></b> a night · <%= listing.location %><%= listing.country ? ', ' + listing.country : '' %></p>
       <div class="sy-decide-row">
         <form method="POST" action="/admin/listings/<%= listing._id %>/approve"><button class="sx-btn sy-approve" type="submit"><i class="fa-solid fa-check"></i> Approve</button></form>
         <form method="POST" action="/admin/listings/<%= listing._id %>/reject" class="sy-reject">
@@ -378,11 +378,11 @@
 <!-- Delete dialog (sirf owner ko) -->
 <% if (_canManage) { %>
 <dialog class="sy-dialog" id="syDialog">
-  <h4>Delete this listing?</h4>
-  <p>"<%= listing.title %>" will be removed for good. This can't be undone.</p>
+  <h4><%= t('Delete this listing?') %></h4>
+  <p><%= t("\"{name}\" will be removed for good. This can't be undone.", { name: listing.title }) %></p>
   <form method="POST" action="/listings/<%= listing._id %>?_method=DELETE" class="sy-row">
-    <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syDelCancel">Cancel</button>
-    <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f">Yes, delete</button>
+    <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syDelCancel"><%= t('Cancel') %></button>
+    <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f"><%= t('Yes, delete') %></button>
   </form>
 </dialog>
 <% } %>
@@ -390,11 +390,11 @@
 <!-- Delete review dialog (sirf logged-in user ko) -->
 <% if (_user) { %>
 <dialog class="sy-dialog" id="syRevDialog">
-  <h4>Delete this review?</h4>
-  <p>This review will be permanently removed from this listing.</p>
+  <h4><%= t('Delete this review?') %></h4>
+  <p><%= t('This review will be permanently removed from this listing.') %></p>
   <form method="POST" action="#" class="sy-row" id="syRevDelForm">
-    <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syRevCancel">Cancel</button>
-    <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f" id="syRevConfirm">Yes, delete</button>
+    <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="syRevCancel"><%= t('Cancel') %></button>
+    <button type="submit" class="sy-btn sy-btn-primary" style="background:#c0152f" id="syRevConfirm"><%= t('Yes, delete') %></button>
   </form>
 </dialog>
 <% } %>
@@ -405,13 +405,13 @@
 <dialog class="gl" id="glDialog" aria-label="Photos of <%= listing.title %>">
   <div class="gl-top">
     <span id="glCount" aria-live="polite"></span>
-    <nav class="gl-tour" id="glTour" aria-label="Jump to"></nav>
-    <button type="button" class="gl-x" id="glClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+    <nav class="gl-tour" id="glTour" aria-label="<%= t('Jump to') %>"></nav>
+    <button type="button" class="gl-x" id="glClose" aria-label="<%= t('Close') %>"><i class="fa-solid fa-xmark"></i></button>
   </div>
   <div class="gl-stage" id="glStage"><img id="glImg" alt="" draggable="false"></div>
   <p class="gl-cap" id="glCap"></p>
-  <button type="button" class="gl-nav gl-prev" id="glPrev" aria-label="Previous photo"><i class="fa-solid fa-chevron-left"></i></button>
-  <button type="button" class="gl-nav gl-next" id="glNext" aria-label="Next photo"><i class="fa-solid fa-chevron-right"></i></button>
+  <button type="button" class="gl-nav gl-prev" id="glPrev" aria-label="<%= t('Previous photo') %>"><i class="fa-solid fa-chevron-left"></i></button>
+  <button type="button" class="gl-nav gl-next" id="glNext" aria-label="<%= t('Next photo') %>"><i class="fa-solid fa-chevron-right"></i></button>
   <div class="gl-strip" id="glStrip"></div>
 </dialog>
 <script src="<%= asset('/js/gallery.js') %>" defer></script>
@@ -420,7 +420,7 @@
 
 <% if (_user) { %>
 <dialog class="sy-dialog" id="rpDialog">
-  <h4 id="rpTitle">Report</h4>
+  <h4 id="rpTitle"><%= t('Report') %></h4>
   <form method="POST" action="/report" id="rpForm">
     <input type="hidden" name="kind" id="rpKind">
     <input type="hidden" name="target" id="rpTarget">
@@ -428,10 +428,10 @@
     <div class="rp-reasons">
       <% Object.entries(REPORT_REASONS).forEach(([k, label]) => { %><label><input type="radio" name="reason" value="<%= k %>" required> <%= label %></label><% }) %>
     </div>
-    <label class="ap-form" style="display:block;margin:10px 0 14px">More details (optional)<textarea name="details" maxlength="500" rows="3"></textarea></label>
+    <label class="ap-form" style="display:block;margin:10px 0 14px"><%= t('More details (optional)') %><textarea name="details" maxlength="500" rows="3"></textarea></label>
     <div class="sy-row">
-      <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="rpCancel">Cancel</button>
-      <button type="submit" class="sy-btn sy-btn-primary" style="margin:0">Send report</button>
+      <button type="button" class="sy-btn sy-btn-ghost" style="margin:0" id="rpCancel"><%= t('Cancel') %></button>
+      <button type="submit" class="sy-btn sy-btn-primary" style="margin:0"><%= t('Send report') %></button>
     </div>
   </form>
 </dialog>
@@ -444,7 +444,7 @@
     if (!b) return;
     document.getElementById("rpKind").value = b.dataset.report;
     document.getElementById("rpTarget").value = b.dataset.target;
-    document.getElementById("rpTitle").textContent = b.dataset.report === "review" ? "Report this review" : "Report this listing";
+    document.getElementById("rpTitle").textContent = b.dataset.report === "review" ? window.stayoraT("Report this review") : window.stayoraT("Report this listing");
     d.showModal ? d.showModal() : d.setAttribute("open", "");
   });
   document.getElementById("rpCancel").addEventListener("click", function () { d.close(); });
@@ -460,27 +460,28 @@
   var PRICE = Number(root.dataset.price) || 0, FEE = 0.10, LID = root.dataset.id || "";
   var inr = function (n) { return "₹" + Math.round(n).toLocaleString("en-IN"); };
   var toastEl = $("syToast"), tt;
+  var T = function (s, v) { return window.stayoraT ? window.stayoraT(s, v) : s; };   // public/js/ask.js, which runs after this script
   function toast(m) { toastEl.textContent = m; toastEl.classList.add("show"); clearTimeout(tt); tt = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600); }
 
   // Description show more/less
   var d = $("syDesc"), more = $("syMore");
   if (d.scrollHeight > d.clientHeight + 2) { more.hidden = false; }
   more.addEventListener("click", function () {
-    var c = d.classList.toggle("clamp"); more.textContent = c ? "Show more" : "Show less";
+    var c = d.classList.toggle("clamp"); more.textContent = c ? T("Show more") : T("Show less");
   });
 
   // Share
   $("syShare").addEventListener("click", function () {
     var data = { title: document.title, url: location.href };
     if (navigator.share) { navigator.share(data).catch(function(){}); return; }
-    if (navigator.clipboard) { navigator.clipboard.writeText(location.href).then(function(){ toast("Link copied!"); }); }
+    if (navigator.clipboard) { navigator.clipboard.writeText(location.href).then(function(){ toast(T("Link copied!")); }); }
   });
 
   // Wishlist: server par save hota hai (login chahiye)
   var wb = $("syWish"), wi = wb.querySelector("i"), ws = wb.querySelector("span");
   function wset(on) {
     wb.classList.toggle("active", on); wb.setAttribute("aria-pressed", on); wb.dataset.wished = on ? "1" : "0";
-    wi.className = on ? "fa-solid fa-heart" : "fa-regular fa-heart"; ws.textContent = on ? "Saved" : "Save";
+    wi.className = on ? "fa-solid fa-heart" : "fa-regular fa-heart"; ws.textContent = on ? T("Saved") : T("Save");
   }
   wb.addEventListener("click", function () {
     if (document.body.dataset.auth !== "1") { location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
@@ -489,10 +490,10 @@
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
       .then(function (x) {
         if (x.status === 401 && x.j && x.j.login) { location.href = x.j.login + "?next=" + encodeURIComponent(location.pathname + location.search); return; }
-        if (!x.ok) { toast(x.j && x.j.message ? x.j.message : "Could not update wishlist"); return; }
-        wset(!!x.j.wished); toast(x.j.wished ? "Saved to wishlist" : "Removed from wishlist");
+        if (!x.ok) { toast(x.j && x.j.message ? x.j.message : T("Could not update wishlist")); return; }
+        wset(!!x.j.wished); toast(x.j.wished ? T("Saved to wishlist") : T("Removed from wishlist"));
       })
-      .catch(function () { toast("Network problem. Please try again."); })
+      .catch(function () { toast(T("Network problem. Please try again.")); })
       .then(function () { delete wb.dataset.busy; });
   });
 
@@ -503,7 +504,7 @@
   var ta = $("syComment"), cnt = $("syCount"), err = $("syErr"), rtxt = $("syRateText"), post = $("syPost");
   var LABELS = ["", "Terrible", "Poor", "Okay", "Good", "Excellent"], picked = 0;
   function showText(n) {
-    rtxt.textContent = n ? n + " \u00B7 " + LABELS[n] : "Tap a star to rate";
+    rtxt.textContent = n ? n + " \u00B7 " + T(LABELS[n]) : T("Tap a star to rate");
     rtxt.classList.toggle("on", !!n);
   }
   form.querySelectorAll(".sy-rate input").forEach(function (i) {
@@ -535,17 +536,18 @@
     if (star) { picked = Number(star.value); showText(picked); }
     if (!picked) msg = "Please select a star rating.";
     else if (ta.value.trim().length < 10) msg = "Please write at least 10 characters.";
-    if (msg) { e.preventDefault(); err.textContent = msg; err.hidden = false; return; }
-    post.disabled = true; post.textContent = "Posting\u2026";
+    if (msg) { e.preventDefault(); err.textContent = T(msg); err.hidden = false; return; }
+    post.disabled = true; post.textContent = T("Posting\u2026");
   });
-  window.addEventListener("pageshow", function () { post.disabled = false; post.textContent = "Post review"; });
+  window.addEventListener("pageshow", function () { post.disabled = false; post.textContent = T("Post review"); });
   }
 
   // Redirect ke baad toast (review posted / deleted, photos added)
-  var said = new URLSearchParams(location.search), phs = Math.min(Number(said.get("photos")) || 0, 99), phText = phs === 1 ? "1 photo" : phs + " photos";
-  if (said.has("reviewed")) toast(phs > 0 ? "Thank you! Your review and " + phText + " have been posted." : "Thank you! Your review has been posted.");
-  else if (phs > 0) toast(phText + " added to your review.");
-  if (said.has("deleted")) toast("Review deleted.");
+  var said = new URLSearchParams(location.search), phs = Math.min(Number(said.get("photos")) || 0, 99), say = null;
+  if (said.has("reviewed")) say = phs === 0 ? "Thank you! Your review has been posted." : phs === 1 ? "Thank you! Your review and 1 photo have been posted." : "Thank you! Your review and {n} photos have been posted.";
+  else if (phs > 0) say = phs === 1 ? "1 photo added to your review." : "{n} photos added to your review.";
+  if (said.has("deleted")) say = "Review deleted.";
+  if (say) document.addEventListener("DOMContentLoaded", function () { toast(T(say, { n: phs })); });
   if (said.has("reviewed") || said.has("deleted") || said.has("photos")) {
     try { history.replaceState(null, "", location.pathname + (said.has("rl") ? "?rl=" + encodeURIComponent(said.get("rl")) : "") + location.hash); } catch (e) {}
   }
@@ -563,8 +565,8 @@
     });
     $("syRevCancel").addEventListener("click", function () { rdlg.close(); });
     rdlg.addEventListener("click", function (e) { if (e.target === rdlg) rdlg.close(); });
-    rform.addEventListener("submit", function () { rconfirm.disabled = true; rconfirm.textContent = "Deleting\u2026"; });
-    window.addEventListener("pageshow", function () { rconfirm.disabled = false; rconfirm.textContent = "Yes, delete"; });
+    rform.addEventListener("submit", function () { rconfirm.disabled = true; rconfirm.textContent = T("Deleting\u2026"); });
+    window.addEventListener("pageshow", function () { rconfirm.disabled = false; rconfirm.textContent = T("Yes, delete"); });
   }
 
   // Har review: lamba ho to 3 line par kaato + "Show more / Show less"
@@ -581,7 +583,7 @@
     if (!b) return;
     var t = b.parentNode.querySelector(".sy-rev-text");
     var open = t.classList.toggle("clamp") === false;
-    b.innerHTML = (open ? "Show less" : "Show more") + ' <i class="fa-solid fa-chevron-' + (open ? "up" : "right") + '"></i>';
+    b.innerHTML = (open ? T("Show less") : T("Show more")) + ' <i class="fa-solid fa-chevron-' + (open ? "up" : "right") + '"></i>';
     b.setAttribute("aria-expanded", open ? "true" : "false");
   });
   initClamps();
@@ -593,7 +595,7 @@
     if (!a || !window.fetch || !window.DOMParser) return;
     e.preventDefault();
     if (a.dataset.busy) return;
-    a.dataset.busy = "1"; var label = a.textContent; a.textContent = "Loading\u2026"; a.setAttribute("aria-busy", "true");
+    a.dataset.busy = "1"; var label = a.textContent; a.textContent = T("Loading\u2026"); a.setAttribute("aria-busy", "true");
     fetch(a.href, { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
       .then(function (r) { if (!r.ok) throw new Error("bad"); return r.text(); })
       .then(function (html) {

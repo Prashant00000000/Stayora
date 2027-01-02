@@ -1,6 +1,7 @@
 // Booking page par guest <-> host chat. Har 8 second (tab khula ho to) naye messages laata hai.
 (function () {
   "use strict";
+  var T = window.stayoraT || function (s) { return s; };
   var box = document.getElementById("chat");
   if (!box) return;
   var url = box.dataset.url, thread = document.getElementById("chatThread"), empty = document.getElementById("chatEmpty");
@@ -9,7 +10,7 @@
 
   function when(iso) {
     var d = new Date(iso);
-    return d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString(window.stayoraLoc || "en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   }
   function add(m) {
     if (seen[m.id]) return;
@@ -33,7 +34,7 @@
         if (!j.ok) return;
         var before = thread.children.length;
         (j.messages || []).forEach(add);
-        if (empty) empty.textContent = "No messages yet. Say hello!";
+        if (empty) empty.textContent = T("No messages yet. Say hello!");
         if (thread.children.length !== before) scroll();
       })
       .catch(function () { /* agli baar */ })
@@ -57,10 +58,10 @@
     })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (!j.ok) { window.stayoraTell(j.message || "Couldn't send the message."); return; }
+        if (!j.ok) { window.stayoraTell(j.message || T("Couldn't send the message.")); return; }
         input.value = ""; add(j.message); scroll();
       })
-      .catch(function () { window.stayoraTell("Network problem. Please try again."); })
+      .catch(function () { window.stayoraTell(T("Network problem. Please try again.")); })
       .then(function () { send.disabled = false; input.focus(); });
   });
 })();

@@ -493,7 +493,7 @@ describe("suspended hosts, wishlist double-click, unowned listings", () => {
     assert.deepEqual(await visible(), { search: false, suggest: false }, "hidden from search and suggestions");
 
     const page = await (await guest.get(`/listings/${lid}`)).text();
-    assert.ok(page.includes("isn't taking bookings right now"), "listing page says it's not taking bookings");
+    assert.ok(page.includes("isn&#39;t taking bookings right now"), "listing page says it's not taking bookings");
     const day = (n) => { const d = pricing.todayIST(); d.setUTCDate(d.getUTCDate() + n); return pricing.toISO(d); };
     const r = await guest.post(`/listings/${lid}/book`, { checkIn: day(20), checkOut: day(22), guests: "2" });
     assert.equal(r.status, 302);
@@ -531,7 +531,7 @@ describe("suspended hosts, wishlist double-click, unowned listings", () => {
     const day = (n) => { const d = pricing.todayIST(); d.setUTCDate(d.getUTCDate() + n); return pricing.toISO(d); };
 
     assert.ok((await (await guest.get("/listings?q=Seaside+Demo")).text()).includes("Seaside Demo Villa"), "still listed in search");
-    assert.ok((await (await guest.get(`/listings/${demo._id}`)).text()).includes("demo listing and can't be booked"));
+    assert.ok((await (await guest.get(`/listings/${demo._id}`)).text()).includes("demo listing and can&#39;t be booked"));
     const q = await (await guest.get(`/listings/${demo._id}/quote?checkIn=${day(10)}&checkOut=${day(12)}&guests=1`)).json();
     assert.equal(q.ok, false);
 
@@ -619,7 +619,7 @@ describe("booking widget, JSON errors, help pages", () => {
 
   it("a listing that can't be booked doesn't load the booking script (it used to crash)", async () => {
     const page = await (await guest.get(`/listings/${demoId}`)).text();
-    assert.ok(page.includes("demo listing and can't be booked"));
+    assert.ok(page.includes("demo listing and can&#39;t be booked"));
     assert.ok(!page.includes("/js/booking.js"));
     assert.ok(!page.includes('id="bwForm"'));
   });

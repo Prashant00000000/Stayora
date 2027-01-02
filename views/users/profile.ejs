@@ -1,48 +1,48 @@
 <% layout('layouts/boilerplate') %>
 <%
   const u = me;
-  const since = u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : '';
+  const since = fmtMonth(u.createdAt);
   const shown = u.name || u.username;
 %>
 <div class="ap">
-  <div class="sx-pagehead" data-tone="countryside"><div><h1>Your profile</h1><p>Manage your details, verification and security.</p></div><%- include('../includes/house', { key: 'countryside' }) %></div>
+  <div class="sx-pagehead" data-tone="countryside"><div><h1><%= t('Your profile') %></h1><p><%= t('Manage your details, verification and security.') %></p></div><%- include('../includes/house', { key: 'countryside' }) %></div>
 
   <div class="pf-grid">
 
     <!-- Overview -->
     <aside class="ap-card pf-side">
       <form class="pf-photo" id="photo" method="POST" action="/profile/photo" enctype="multipart/form-data" data-avatar-form>
-        <label class="pf-pick" for="pfPhoto" title="<%= u.avatar ? 'Change photo' : 'Add photo' %>">
+        <label class="pf-pick" for="pfPhoto" title="<%= u.avatar ? t('Change photo') : t('Add photo') %>">
           <span class="pf-avatar"><%= String(shown).charAt(0).toUpperCase() %><%- avatarImg(u, 96) %></span>
           <span class="pf-cam"><i class="fa-solid fa-camera" aria-hidden="true"></i></span>
         </label>
-        <input type="file" id="pfPhoto" name="photo" accept="image/jpeg,image/png,image/webp" required aria-label="<%= u.avatar ? 'Change profile photo' : 'Add profile photo' %>">
+        <input type="file" id="pfPhoto" name="photo" accept="image/jpeg,image/png,image/webp" required aria-label="<%= u.avatar ? t('Change profile photo') : t('Add profile photo') %>">
         <div class="pf-photo-row">
-          <label class="pf-photo-btn" for="pfPhoto"><%= u.avatar ? 'Change photo' : 'Add photo' %></label>
-          <% if (u.avatar) { %><button class="pf-photo-btn pf-photo-x" type="submit" form="pfPhotoRemove">Remove</button><% } %>
+          <label class="pf-photo-btn" for="pfPhoto"><%= u.avatar ? t('Change photo') : t('Add photo') %></label>
+          <% if (u.avatar) { %><button class="pf-photo-btn pf-photo-x" type="submit" form="pfPhotoRemove"><%= t('Remove') %></button><% } %>
         </div>
-        <button class="sx-btn pf-photo-send" type="submit">Upload photo</button>
+        <button class="sx-btn pf-photo-send" type="submit"><%= t('Upload photo') %></button>
         <p class="pf-photo-msg" role="status" data-avatar-msg></p>
       </form>
-      <% if (u.avatar) { %><form id="pfPhotoRemove" method="POST" action="/profile/photo/remove" data-confirm="Remove your profile photo? The first letter of your name will show instead."></form><% } %>
+      <% if (u.avatar) { %><form id="pfPhotoRemove" method="POST" action="/profile/photo/remove" data-confirm="<%= t('Remove your profile photo? The first letter of your name will show instead.') %>"></form><% } %>
       <h2><%= shown %></h2>
-      <p class="ap-mute">@<%= u.username %><% if (since) { %> · Member since <%= since %><% } %></p>
+      <p class="ap-mute">@<%= u.username %><% if (since) { %> · <%= t('Member since {d}', { d: since }) %><% } %></p>
       <div class="pf-badges">
-        <span class="chip <%= u.emailVerified ? 'ok' : 'warn' %>"><i class="fa-solid <%= u.emailVerified ? 'fa-circle-check' : 'fa-envelope' %>"></i> Email <%= u.emailVerified ? 'verified' : 'not verified' %></span>
-        <span class="chip <%= u.phoneVerified ? 'ok' : 'done' %>"><i class="fa-solid fa-mobile-screen"></i> Phone <%= u.phoneVerified ? 'verified' : 'not added' %></span>
-        <% if (u.role === 'admin') { %><span class="chip bad"><i class="fa-solid fa-shield-halved"></i> Admin</span><% } %>
+        <span class="chip <%= u.emailVerified ? 'ok' : 'warn' %>"><i class="fa-solid <%= u.emailVerified ? 'fa-circle-check' : 'fa-envelope' %>"></i> <%= t('Email') %> <%= u.emailVerified ? t('verified') : t('not verified') %></span>
+        <span class="chip <%= u.phoneVerified ? 'ok' : 'done' %>"><i class="fa-solid fa-mobile-screen"></i> <%= t('Phone') %> <%= u.phoneVerified ? t('verified') : t('not added') %></span>
+        <% if (u.role === 'admin') { %><span class="chip bad"><i class="fa-solid fa-shield-halved"></i> <%= t('Admin') %></span><% } %>
       </div>
       <nav class="pf-links">
-        <a href="/trips"><i class="fa-solid fa-suitcase-rolling"></i> My trips</a>
-        <a href="/payments"><i class="fa-regular fa-credit-card"></i> Payments</a>
-        <a href="/refunds"><i class="fa-solid fa-receipt"></i> Refunds</a>
-        <a href="/support"><i class="fa-regular fa-life-ring"></i> Help & support</a>
-        <% if (typeof isHost !== 'undefined' && isHost) { %><a href="/host"><i class="fa-solid fa-chart-line"></i> Host dashboard</a><% } %>
-        <a href="/wishlist"><i class="fa-regular fa-heart"></i> Wishlist</a>
-        <a href="/inbox"><i class="fa-regular fa-comments"></i> Messages</a>
-        <a href="/saved-searches"><i class="fa-regular fa-bookmark"></i> Saved searches</a>
-        <% if (u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-user-shield"></i> Admin panel</a><% } %>
-        <a class="pf-del" href="/account/delete"><i class="fa-regular fa-trash-can"></i> Delete account</a>
+        <a href="/trips"><i class="fa-solid fa-suitcase-rolling"></i> <%= t('My trips') %></a>
+        <a href="/payments"><i class="fa-regular fa-credit-card"></i> <%= t('Payments') %></a>
+        <a href="/refunds"><i class="fa-solid fa-receipt"></i> <%= t('Refunds') %></a>
+        <a href="/support"><i class="fa-regular fa-life-ring"></i> <%= t('Help & support') %></a>
+        <% if (typeof isHost !== 'undefined' && isHost) { %><a href="/host"><i class="fa-solid fa-chart-line"></i> <%= t('Host dashboard') %></a><% } %>
+        <a href="/wishlist"><i class="fa-regular fa-heart"></i> <%= t('Wishlist') %></a>
+        <a href="/inbox"><i class="fa-regular fa-comments"></i> <%= t('Messages') %></a>
+        <a href="/saved-searches"><i class="fa-regular fa-bookmark"></i> <%= t('Saved searches') %></a>
+        <% if (u.role === 'admin') { %><a href="/admin"><i class="fa-solid fa-user-shield"></i> <%= t('Admin panel') %></a><% } %>
+        <a class="pf-del" href="/account/delete"><i class="fa-regular fa-trash-can"></i> <%= t('Delete account') %></a>
       </nav>
     </aside>
 
@@ -50,65 +50,65 @@
 
       <!-- Details -->
       <section class="ap-card">
-        <h3>Personal details</h3>
+        <h3><%= t('Personal details') %></h3>
         <form method="POST" action="/profile" class="ap-form">
-          <label>Full name<input type="text" name="name" maxlength="60" value="<%= u.name || '' %>" placeholder="e.g. Bharat Singh" autocomplete="name"></label>
-          <label>Username<input type="text" value="<%= u.username %>" disabled></label>
-          <label>Email<input type="email" value="<%= u.email %>" disabled></label>
-          <button class="sx-btn" type="submit">Save changes</button>
+          <label><%= t('Full name') %><input type="text" name="name" maxlength="60" value="<%= u.name || '' %>" placeholder="<%= t('e.g. Bharat Singh') %>" autocomplete="name"></label>
+          <label><%= t('Username') %><input type="text" value="<%= u.username %>" disabled></label>
+          <label><%= t('Email') %><input type="email" value="<%= u.email %>" disabled></label>
+          <button class="sx-btn" type="submit"><%= t('Save changes') %></button>
         </form>
       </section>
 
       <!-- Email verification -->
       <section class="ap-card" id="verify">
-        <h3>Email verification</h3>
+        <h3><%= t('Email verification') %></h3>
         <% if (u.emailVerified) { %>
-          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <b><%= u.email %></b> is verified. You can book stays and host.</p>
+          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <b><%= u.email %></b> <%= t('is verified. You can book stays and host.') %></p>
         <% } else { %>
-          <p>Verify <b><%= u.email %></b> to book stays and list your property. We have sent you a link; it works for 24 hours.</p>
-          <form method="POST" action="/verify-email/resend"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-regular fa-paper-plane"></i> Send the email again</button></form>
+          <p><%= t('Verify {e} to book stays and list your property. We have sent you a link; it works for 24 hours.', { e: u.email }) %></p>
+          <form method="POST" action="/verify-email/resend"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-regular fa-paper-plane"></i> <%= t('Send the email again') %></button></form>
           <% if (devVerifyLink) { %><div class="ap-dev"><b>Dev mode</b> (no email server set up): <a href="<%= devVerifyLink %>">click to verify now</a></div><% } %>
         <% } %>
       </section>
 
       <!-- Phone / OTP -->
       <section class="ap-card" id="phone">
-        <h3>Mobile number</h3>
+        <h3><%= t('Mobile number') %></h3>
         <% if (pendingPhone) { %>
-          <p>Enter the 6 digit code we sent to <b><%= pendingPhone %></b>. It is valid for 10 minutes.</p>
+          <p><%= t('Enter the 6 digit code we sent to') %> <b><%= pendingPhone %></b>. <%= t('It is valid for 10 minutes.') %></p>
           <form method="POST" action="/profile/phone/verify" class="ap-inline">
             <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" placeholder="000000" class="ap-otp" required>
-            <button class="sx-btn" type="submit">Verify</button>
+            <button class="sx-btn" type="submit"><%= t('Verify') %></button>
           </form>
           <% if (devOtp) { %><div class="ap-dev"><b>Dev mode</b> (no SMS provider set up): your code is <b><%= devOtp %></b></div><% } %>
-          <p class="ap-mute">Wrong number? Enter it again below to get a new code.</p>
+          <p class="ap-mute"><%= t('Wrong number? Enter it again below to get a new code.') %></p>
         <% } %>
         <% if (u.phoneVerified) { %>
-          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> Verified: ••••••<%= u.phoneLast4 %>. We use it for booking alerts. It is stored encrypted.</p>
-          <form method="POST" action="/profile/phone/remove"><button class="sx-link-btn" type="submit">Remove number</button></form>
+          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <%= t('Verified: {p}. We use it for booking alerts. It is stored encrypted.', { p: '••••••' + u.phoneLast4 }) %></p>
+          <form method="POST" action="/profile/phone/remove"><button class="sx-link-btn" type="submit"><%= t('Remove number') %></button></form>
         <% } else if (!pendingPhone) { %>
-          <p>Add your mobile number to get booking alerts by SMS. We will send a one-time code to confirm it.</p>
+          <p><%= t('Add your mobile number to get booking alerts by SMS. We will send a one-time code to confirm it.') %></p>
         <% } %>
         <form method="POST" action="/profile/phone" class="ap-inline">
           <input type="tel" name="phone" placeholder="98765 43210" autocomplete="tel" maxlength="20" required>
-          <button class="sx-btn sx-btn-ghost" type="submit"><%= u.phoneVerified ? 'Change number' : 'Send code' %></button>
+          <button class="sx-btn sx-btn-ghost" type="submit"><%= u.phoneVerified ? t('Change number') : t('Send code') %></button>
         </form>
       </section>
 
       <!-- Google / GitHub -->
       <% if (typeof oauthProviders !== 'undefined' && oauthProviders.length) { %>
       <section class="ap-card" id="connected">
-        <h3>Connected accounts</h3>
-        <p class="ap-mute">Log in with one click. We only receive your name and verified email, never your password.</p>
+        <h3><%= t('Connected accounts') %></h3>
+        <p class="ap-mute"><%= t('Log in with one click. We only receive your name and verified email, never your password.') %></p>
         <ul class="oa-connected">
           <% oauthProviders.forEach(p => { const on = !!u[p.key + 'Id']; %>
             <li>
               <span><i class="fa-brands fa-<%= p.key %>" aria-hidden="true"></i> <%= p.name %>
-                <% if (on) { %><span class="chip ok">Connected</span><% } %></span>
+                <% if (on) { %><span class="chip ok"><%= t('Connected') %></span><% } %></span>
               <% if (on) { %>
-                <form method="POST" action="/profile/connected/<%= p.key %>/remove"><button class="sx-btn sx-btn-ghost" type="submit">Remove</button></form>
+                <form method="POST" action="/profile/connected/<%= p.key %>/remove"><button class="sx-btn sx-btn-ghost" type="submit"><%= t('Remove') %></button></form>
               <% } else { %>
-                <a class="sx-btn sx-btn-ghost" href="/auth/<%= p.key %>">Connect</a>
+                <a class="sx-btn sx-btn-ghost" href="/auth/<%= p.key %>"><%= t('Connect') %></a>
               <% } %>
             </li>
           <% }) %>
@@ -119,49 +119,49 @@
       <!-- Security -->
       <section class="ap-card" id="security">
         <% const hasPw = u.passwordSet !== false; %>
-        <h3><%= hasPw ? 'Change password' : 'Set a password' %></h3>
-        <% if (!hasPw) { %><p class="ap-mute">You sign in with Google or GitHub. Set a password if you also want to log in with your username or email.</p><% } %>
+        <h3><%= hasPw ? t('Change password') : t('Set a password') %></h3>
+        <% if (!hasPw) { %><p class="ap-mute"><%= t('You sign in with Google or GitHub. Set a password if you also want to log in with your username or email.') %></p><% } %>
         <form method="POST" action="/profile/password" class="ap-form">
-          <% if (hasPw && (typeof viaPasskey !== 'undefined' && viaPasskey)) { %><p class="ap-ok"><i class="fa-solid fa-fingerprint"></i> You just logged in with a passkey, so you can choose a new password without the old one (for the next 10 minutes).</p><% } else if (hasPw) { %><label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label><% } %>
-          <label>New password<input type="password" name="password" id="pfNewPw" autocomplete="new-password" maxlength="64" required
+          <% if (hasPw && (typeof viaPasskey !== 'undefined' && viaPasskey)) { %><p class="ap-ok"><i class="fa-solid fa-fingerprint"></i> <%= t('You just logged in with a passkey, so you can choose a new password without the old one (for the next 10 minutes).') %></p><% } else if (hasPw) { %><label><%= t('Current password') %><input type="password" name="current" autocomplete="current-password" maxlength="128" required></label><% } %>
+          <label><%= t('New password') %><input type="password" name="password" id="pfNewPw" autocomplete="new-password" maxlength="64" required
                  data-pw-rules data-pw-confirm="#pfConfPw" data-pw-user="#pfUserName" data-pw-email="#pfUserEmail"></label>
-          <label>Confirm new password<input type="password" name="confirm" id="pfConfPw" autocomplete="new-password" maxlength="64" required></label>
+          <label><%= t('Confirm new password') %><input type="password" name="confirm" id="pfConfPw" autocomplete="new-password" maxlength="64" required></label>
           <input type="hidden" id="pfUserName" value="<%= u.username %>"><input type="hidden" id="pfUserEmail" value="<%= u.email %>">
-          <button class="sx-btn" type="submit"><%= hasPw ? 'Update password' : 'Set password' %></button>
+          <button class="sx-btn" type="submit"><%= hasPw ? t('Update password') : t('Set password') %></button>
         </form>
         <script src="<%= asset('/js/password.js') %>" defer></script>
       </section>
 
       <!-- 2-step verification -->
       <section class="ap-card" id="twofa">
-        <h3>2-step verification</h3>
+        <h3><%= t('2-step verification') %></h3>
         <% if (u.totpEnabled) { %>
-          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> On. You need a code from your authenticator app when you log in.</p>
-          <details class="pf-more"><summary class="sx-link-btn">Turn off</summary>
+          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <%= t('On. You need a code from your authenticator app when you log in.') %></p>
+          <details class="pf-more"><summary class="sx-link-btn"><%= t('Turn off') %></summary>
             <form method="POST" action="/account/2fa/disable" class="ap-form">
-              <% if (u.passwordSet !== false) { %><label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
-              <label>Code from the app (or a backup code)<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required></label>
-              <button class="sx-btn sx-btn-ghost" type="submit">Turn off 2-step verification</button>
+              <% if (u.passwordSet !== false) { %><label><%= t('Password') %><input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
+              <label><%= t('Code from the app (or a backup code)') %><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required></label>
+              <button class="sx-btn sx-btn-ghost" type="submit"><%= t('Turn off 2-step verification') %></button>
             </form>
           </details>
         <% } else { %>
-          <p>Add a second step to your login. Even if someone learns your password, they can't log in without the code on your phone.</p>
-          <form method="POST" action="/account/2fa/setup"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-shield-halved"></i> Set up with an authenticator app</button></form>
+          <p><%= t("Add a second step to your login. Even if someone learns your password, they can't log in without the code on your phone.") %></p>
+          <form method="POST" action="/account/2fa/setup"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-shield-halved"></i> <%= t('Set up with an authenticator app') %></button></form>
         <% } %>
       </section>
 
       <!-- Passkeys -->
       <section class="ap-card" id="passkeys">
-        <h3>Passkeys</h3>
-        <p class="ap-mute">Log in with your fingerprint, face or phone PIN instead of a password. A passkey can't be phished or guessed, and it also helps if you forget your password.</p>
+        <h3><%= t('Passkeys') %></h3>
+        <p class="ap-mute"><%= t("Log in with your fingerprint, face or phone PIN instead of a password. A passkey can't be phished or guessed, and it also helps if you forget your password.") %></p>
         <% const pks = (typeof myPasskeys !== 'undefined' && myPasskeys) || []; %>
         <% if (pks.length) { %>
           <ul class="pk-list">
             <% pks.forEach(k => { %>
               <li>
                 <span><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> <b><%= k.name %></b>
-                  <small class="ap-mute">Added <%= new Date(k.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) %><% if (k.lastUsedAt) { %> · last used <%= new Date(k.lastUsedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) %><% } %></small></span>
-                <form method="POST" action="/account/passkeys/<%= k._id %>/remove" data-confirm="Remove this passkey? You won't be able to log in with it any more."><button class="sx-btn sx-btn-ghost" type="submit">Remove</button></form>
+                  <small class="ap-mute"><%= t('Added {d}', { d: fmtDate(k.createdAt) }) %><% if (k.lastUsedAt) { %> · <%= t('last used {d}', { d: fmtDate(k.lastUsedAt) }) %><% } %></small></span>
+                <form method="POST" action="/account/passkeys/<%= k._id %>/remove" data-confirm="<%= t("Remove this passkey? You won't be able to log in with it any more.") %>"><button class="sx-btn sx-btn-ghost" type="submit"><%= t('Remove') %></button></form>
               </li>
             <% }) %>
           </ul>
@@ -169,59 +169,59 @@
         <div data-pk-only hidden>
           <p class="sa-err" role="alert" data-pk-error hidden></p>
           <div class="pk-add">
-            <label class="pk-name">Name (optional)<input type="text" maxlength="40" placeholder="e.g. My phone" data-pk-name></label>
-            <button class="sx-btn sx-btn-ghost" type="button" data-pk-add><i class="fa-solid fa-plus"></i> Add a passkey</button>
+            <label class="pk-name"><%= t('Name (optional)') %><input type="text" maxlength="40" placeholder="<%= t('e.g. My phone') %>" data-pk-name></label>
+            <button class="sx-btn sx-btn-ghost" type="button" data-pk-add><i class="fa-solid fa-plus"></i> <%= t('Add a passkey') %></button>
           </div>
         </div>
-        <p class="ap-mute" data-pk-none hidden>This browser doesn't support passkeys. Try a recent Chrome, Edge, Safari or Firefox.</p>
+        <p class="ap-mute" data-pk-none hidden><%= t("This browser doesn't support passkeys. Try a recent Chrome, Edge, Safari or Firefox.") %></p>
         <script src="<%= asset('/js/passkey.js') %>" defer></script>
       </section>
 
       <!-- Recovery codes -->
       <section class="ap-card" id="recovery">
-        <h3>Recovery codes</h3>
-        <p class="ap-mute">10 one-time codes to get back in if you forget your password and can't open your email. Print them or keep them in a safe place.</p>
+        <h3><%= t('Recovery codes') %></h3>
+        <p class="ap-mute"><%= t("10 one-time codes to get back in if you forget your password and can't open your email. Print them or keep them in a safe place.") %></p>
         <% const rl = (typeof recoveryLeft !== 'undefined' && recoveryLeft) || 0; %>
-        <% if (rl) { %><p class="ap-ok"><i class="fa-solid fa-circle-check"></i> You have <b><%= rl %></b> unused code<%= rl === 1 ? '' : 's' %>.</p><% } %>
-        <details class="pf-more" <%- rl ? '' : 'open' %>><summary class="sx-link-btn"><%= rl ? 'Make new codes (the old ones stop working)' : 'Make my recovery codes' %></summary>
+        <% if (rl) { %><p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <%= rl === 1 ? t('You have 1 unused code.') : t('You have {n} unused codes.', { n: rl }) %></p><% } %>
+        <details class="pf-more" <%- rl ? '' : 'open' %>><summary class="sx-link-btn"><%= rl ? t('Make new codes (the old ones stop working)') : t('Make my recovery codes') %></summary>
           <form method="POST" action="/account/recovery-codes" class="ap-form">
-            <% if (u.passwordSet !== false && !(typeof viaPasskey !== 'undefined' && viaPasskey)) { %><label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
-            <button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-key"></i> <%= rl ? 'Make new codes' : 'Make codes' %></button>
+            <% if (u.passwordSet !== false && !(typeof viaPasskey !== 'undefined' && viaPasskey)) { %><label><%= t('Password') %><input type="password" name="password" autocomplete="current-password" maxlength="128" required></label><% } %>
+            <button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-key"></i> <%= rl ? t('Make new codes') : t('Make codes') %></button>
           </form>
         </details>
       </section>
       <!-- Sessions -->
       <section class="ap-card" id="sessions">
-        <h3>Where you're logged in</h3>
-        <p class="ap-mute">If you see a device you don't know, log it out and change your password. Logins end by themselves after 7 days without use<%= u.role === 'admin' ? ' (2 hours for admins)' : '' %>.</p>
+        <h3><%= t("Where you're logged in") %></h3>
+        <p class="ap-mute"><%= t("If you see a device you don't know, log it out and change your password. Logins end by themselves after 7 days without use.") %><%= u.role === 'admin' ? ' Admins: after 2 hours.' : '' %></p>
         <% const ss = (typeof sessions !== 'undefined' && sessions) || []; const cur = (typeof thisSession !== 'undefined' && thisSession) || ''; const ml = (typeof methodLabel !== 'undefined' && methodLabel) || {}; %>
         <ul class="sec-list">
           <% ss.forEach(s => { const mine = String(s._id) === String(cur); %>
             <li>
               <span><i class="fa-solid <%= /Android|iOS/.test(s.device || '') ? 'fa-mobile-screen' : 'fa-laptop' %>" aria-hidden="true"></i>
-                <b><%= s.device || 'Unknown device' %></b><% if (mine) { %> <span class="chip ok">This device</span><% } %>
-                <small class="ap-mute">Logged in <%= fmtDateTime(s.createdAt) %> with <%= ml[s.method] || s.method %> · last active <%= fmtDateTime(s.lastSeenAt) %><%= s.ip ? ' · IP ' + s.ip : '' %></small></span>
+                <b><%= s.device || t('Unknown device') %></b><% if (mine) { %> <span class="chip ok"><%= t('This device') %></span><% } %>
+                <small class="ap-mute"><%= t('Logged in {d} with {how}', { d: fmtDateTime(s.createdAt), how: t(ml[s.method] || s.method) }) %> · <%= t('last active {d}', { d: fmtDateTime(s.lastSeenAt) }) %><%= s.ip ? ' · IP ' + s.ip : '' %></small></span>
               <% if (!mine) { %>
-                <form method="POST" action="/account/sessions/<%= s._id %>/end"><button class="sx-btn sx-btn-ghost" type="submit">Log out</button></form>
+                <form method="POST" action="/account/sessions/<%= s._id %>/end"><button class="sx-btn sx-btn-ghost" type="submit"><%= t('Log out') %></button></form>
               <% } %>
             </li>
           <% }) %>
         </ul>
         <% if (ss.length > 1) { %>
-          <form method="POST" action="/account/sessions/end-others"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-right-from-bracket"></i> Log out of all other devices</button></form>
+          <form method="POST" action="/account/sessions/end-others"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-right-from-bracket"></i> <%= t('Log out of all other devices') %></button></form>
         <% } %>
       </section>
 
       <!-- Recent security activity -->
       <section class="ap-card" id="activity">
-        <h3>Recent security activity</h3>
+        <h3><%= t('Recent security activity') %></h3>
         <% const ev = (typeof events !== 'undefined' && events) || []; %>
         <% const EV = { login: 'Logged in', login_failed: 'Wrong password', login_locked: 'Login blocked (too many tries)', account_locked: 'Password login paused', '2fa_failed': 'Wrong 2-step code', account_delete_failed: 'Wrong password when deleting the account', '2fa_backup_used': '2-step backup code used', '2fa_enabled': '2-step verification turned on', '2fa_disabled': '2-step verification turned off', '2fa_disable_failed': 'Failed try to turn off 2-step', passkey_added: 'Passkey added', passkey_removed: 'Passkey removed', password_changed: 'Password changed', password_reset: 'Password reset', reset_requested: 'Password reset email asked for', recovery_codes_made: 'Recovery codes made', recovery_code_used: 'Recovery code used', recovery_code_failed: 'Wrong recovery code', oauth_connected: 'Account connected', oauth_removed: 'Account removed', session_ended: 'A device was logged out', sessions_ended: 'Other devices logged out', logout: 'Logged out', login_suspended: 'Login refused (suspended)', oauth_failed: 'Google/GitHub sign-in failed', admin_action: 'Admin action', payout_details: 'Bank details for payouts changed', payout_started: 'Payout started', payout_sent: 'Payout marked as sent', payout_returned: 'Payout marked as sent back' }; %>
-        <% if (!ev.length) { %><p class="ap-mute">Nothing yet.</p><% } else { %>
+        <% if (!ev.length) { %><p class="ap-mute"><%= t('Nothing yet.') %></p><% } else { %>
           <ul class="sec-list sec-events">
             <% ev.forEach(e => { %>
               <li class="<%= e.ok ? '' : 'sec-bad' %>"><span><i class="fa-solid <%= e.ok ? 'fa-circle-check' : 'fa-triangle-exclamation' %>" aria-hidden="true"></i>
-                <b><%= EV[e.type] || e.type.replace(/_/g, ' ') %></b><% if ((e.count || 1) > 1) { %> × <%= e.count %><% } %><% if (e.meta && e.meta.provider) { %> (<%= e.meta.provider === 'github' ? 'GitHub' : e.meta.provider === 'google' ? 'Google' : e.meta.provider %>)<% } %><% if (e.meta && e.meta.newDevice) { %> <span class="chip warn">New device</span><% } %>
+                <b><%= t(EV[e.type] || '') || e.type.replace(/_/g, ' ') %></b><% if ((e.count || 1) > 1) { %> × <%= e.count %><% } %><% if (e.meta && e.meta.provider) { %> (<%= e.meta.provider === 'github' ? 'GitHub' : e.meta.provider === 'google' ? 'Google' : e.meta.provider %>)<% } %><% if (e.meta && e.meta.newDevice) { %> <span class="chip warn"><%= t('New device') %></span><% } %>
                 <small class="ap-mute"><%= fmtDateTime(e.lastAt || e.at) %><%= e.device ? ' · ' + e.device : '' %><%= e.ip ? ' · IP ' + e.ip : '' %></small></span></li>
             <% }) %>
           </ul>
@@ -230,31 +230,31 @@
 
       <!-- Email alerts -->
       <section class="ap-card" id="alerts">
-        <h3>Alerts</h3>
+        <h3><%= t('Alerts') %></h3>
         <%- include('../includes/push-card') %>
         <form method="POST" action="/account/alerts" class="pf-toggle">
           <input type="hidden" name="priceAlerts" value="<%= u.priceAlerts === false ? '1' : '0' %>">
-          <p><b>Price drops on your wishlist:</b> <%= u.priceAlerts === false ? 'off' : 'on' %>. We email you when a place you saved gets cheaper.</p>
-          <button class="sx-btn sx-btn-ghost" type="submit"><%= u.priceAlerts === false ? 'Turn on' : 'Turn off' %></button>
+          <p><b><%= t('Price drops on your wishlist:') %></b> <%= u.priceAlerts === false ? t('off') : t('on') %>. <%= t('We email you when a place you saved gets cheaper.') %></p>
+          <button class="sx-btn sx-btn-ghost" type="submit"><%= u.priceAlerts === false ? t('Turn on') : t('Turn off') %></button>
         </form>
-        <p class="ap-mute">New places for a search: open <a href="/saved-searches">Saved searches</a>.</p>
+        <p class="ap-mute"><%= t('New places for a search: open') %> <a href="/saved-searches"><%= t('Saved searches') %></a>.</p>
       </section>
 
       <% if (Array.isArray(u.warnings) && u.warnings.length) { %>
       <section class="ap-card" id="warnings">
-        <h3>Warnings from Stayora</h3>
+        <h3><%= t('Warnings from Stayora') %></h3>
         <ul class="pf-warn">
           <% u.warnings.slice().reverse().forEach(w => { %><li><b><%= fmtDateTime(w.at) %></b> <%= w.reason %></li><% }) %>
         </ul>
-        <p class="ap-mute">Please follow the <a href="/terms">terms</a>. Repeated problems can lead to suspension.</p>
+        <p class="ap-mute"><%= t('Please follow the') %> <a href="/terms"><%= t('terms') %></a>. <%= t('Repeated problems can lead to suspension.') %></p>
       </section>
       <% } %>
 
       <!-- Delete account -->
       <section class="ap-card" id="delete">
-        <h3>Delete account</h3>
-        <p>Close your account and remove your personal details. You see exactly what goes before you confirm.</p>
-        <a class="sx-btn sx-btn-ghost sp-danger" href="/account/delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Delete my account</a>
+        <h3><%= t('Delete account') %></h3>
+        <p><%= t('Close your account and remove your personal details. You see exactly what goes before you confirm.') %></p>
+        <a class="sx-btn sx-btn-ghost sp-danger" href="/account/delete"><i class="fa-regular fa-trash-can" aria-hidden="true"></i> <%= t('Delete my account') %></a>
       </section>
 
     </div>

@@ -23,34 +23,34 @@
     <!-- LEFT: payment -->
     <section class="ap-card ck-pay">
 
-      <% if (_err) { %><p class="ck-err" role="alert"><i class="fa-solid fa-circle-exclamation"></i> <%= _err %></p><% } %>
+      <% if (_err) { %><p class="ck-err" role="alert"><i class="fa-solid fa-circle-exclamation"></i> <%= t(_err) %></p><% } %>
 
       <% if (sandbox) { %>
       <form method="POST" action="/bookings/<%= b._id %><%= mv ? '/change-dates' : '' %>/pay/sandbox" id="ckForm" novalidate autocomplete="off">
         <input type="hidden" name="method" id="ckMethod" value="card">
-        <h3>Pay with</h3>
+        <h3><%= t('Pay with') %></h3>
         <div class="ck-tabs" role="tablist">
-          <button type="button" role="tab" class="on" data-m="card"><i class="fa-regular fa-credit-card"></i> Card</button>
+          <button type="button" role="tab" class="on" data-m="card"><i class="fa-regular fa-credit-card"></i> <%= t('Card') %></button>
           <button type="button" role="tab" data-m="upi"><i class="fa-solid fa-mobile-screen-button"></i> UPI</button>
-          <button type="button" role="tab" data-m="netbanking"><i class="fa-solid fa-building-columns"></i> Netbanking</button>
-          <button type="button" role="tab" data-m="wallet"><i class="fa-solid fa-wallet"></i> Wallet</button>
+          <button type="button" role="tab" data-m="netbanking"><i class="fa-solid fa-building-columns"></i> <%= t('Netbanking') %></button>
+          <button type="button" role="tab" data-m="wallet"><i class="fa-solid fa-wallet"></i> <%= t('Wallet') %></button>
         </div>
 
         <div class="ck-pane on" data-pane="card">
           <div class="ck-brands" aria-hidden="true"><span data-b="visa">VISA</span><span data-b="mastercard">Mastercard</span><span data-b="rupay">RuPay</span><span data-b="amex">AMEX</span></div>
-          <label class="ck-f">Card number<input type="text" name="number" id="ckNum" inputmode="numeric" autocomplete="off" placeholder="1234 5678 9012 3456" maxlength="23"></label>
+          <label class="ck-f"><%= t('Card number') %><input type="text" name="number" id="ckNum" inputmode="numeric" autocomplete="off" placeholder="1234 5678 9012 3456" maxlength="23"></label>
           <div class="ck-row">
-            <label class="ck-f">Expiry<input type="text" name="expiry" id="ckExp" inputmode="numeric" autocomplete="off" placeholder="MM/YY" maxlength="5"></label>
+            <label class="ck-f"><%= t('Expiry') %><input type="text" name="expiry" id="ckExp" inputmode="numeric" autocomplete="off" placeholder="MM/YY" maxlength="5"></label>
             <label class="ck-f">CVV<input type="password" name="cvv" id="ckCvv" inputmode="numeric" autocomplete="off" placeholder="•••" maxlength="4"></label>
           </div>
-          <label class="ck-f">Name on card<input type="text" name="name" autocomplete="off" maxlength="60" placeholder="As printed on the card"></label>
-          <% if (sandbox) { %><p class="ck-hint">Test card: <b>4111 1111 1111 1111</b>, any future expiry and CVV</p><% } %>
+          <label class="ck-f"><%= t('Name on card') %><input type="text" name="name" autocomplete="off" maxlength="60" placeholder="<%= t('As printed on the card') %>"></label>
+          <% if (sandbox) { %><p class="ck-hint"><%= t('Test card:') %> <b>4111 1111 1111 1111</b><%= t(', any future expiry and CVV') %></p><% } %>
         </div>
 
         <div class="ck-pane" data-pane="upi">
-          <label class="ck-f">UPI ID<input type="text" name="upi" autocomplete="off" maxlength="60" placeholder="yourname@bank"></label>
-          <% if (sandbox) { %><p class="ck-hint">Test UPI ID: <b>test@upi</b></p><% } %>
-          <p class="ap-mute">You will approve the request in your UPI app (GPay, PhonePe, Paytm...).</p>
+          <label class="ck-f"><%= t('UPI ID') %><input type="text" name="upi" autocomplete="off" maxlength="60" placeholder="yourname@bank"></label>
+          <% if (sandbox) { %><p class="ck-hint"><%= t('Test UPI ID:') %> <b>test@upi</b></p><% } %>
+          <p class="ap-mute"><%= t('You will approve the request in your UPI app (GPay, PhonePe, Paytm...).') %></p>
         </div>
 
         <div class="ck-pane" data-pane="netbanking">
@@ -66,27 +66,27 @@
         </div>
 
         <button type="submit" class="sx-btn ck-submit" id="ckPay"><i class="fa-solid fa-lock"></i> <%= t('Pay {n}', { n: inr(due) }) %></button>
-        <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> Your card details are never stored on our servers.</p>
+        <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> <%= t('Your card details are never stored on our servers.') %></p>
       </form>
 
       <% } else { %>
         <% if (typeof testMode !== 'undefined' && testMode) { %>
-        <div class="ap-note ap-note-warn"><i class="fa-solid fa-flask"></i><div><strong>Razorpay test mode</strong>
-          <p>No real money is charged. The easiest test is <b>Netbanking</b>: pick any bank, and Razorpay's test bank page lets you choose <b>Success</b> or <b>Failure</b>. You can also use a card from the <a href="https://razorpay.com/docs/payments/payments/test-card-details/" target="_blank" rel="noopener noreferrer">Razorpay test card list</a>. UPI shows a QR code that can't be paid in test mode. Never enter a real card, UPI PIN or OTP here.</p></div></div>
+        <div class="ap-note ap-note-warn"><i class="fa-solid fa-flask"></i><div><strong><%= t('Razorpay test mode') %></strong>
+          <p><%- t("No real money is charged. The easiest test is {b}Netbanking{x}: pick any bank, and Razorpay's test bank page lets you choose {b}Success{x} or {b}Failure{x}. You can also use a card from the {l}Razorpay test card list{m}. UPI shows a QR code that can't be paid in test mode. Never enter a real card, UPI PIN or OTP here.", { b: '<b>', x: '</b>', l: '<a href="https://razorpay.com/docs/payments/payments/test-card-details/" target="_blank" rel="noopener noreferrer">', m: '</a>' }) %></p></div></div>
         <% } %>
-        <h3>Pay securely</h3>
-        <p class="ap-mute">Choose how you want to pay. Razorpay opens in a secure window on that method, and you can still switch to another one there.</p>
-        <div class="pm-grid" role="group" aria-label="Payment methods">
-          <button type="button" class="pm-m" data-method="upi" aria-pressed="false"><i class="fa-solid fa-mobile-screen-button"></i><div><strong>UPI</strong><span>Google Pay, PhonePe, Paytm, BHIM or any UPI app: scan the QR code, or open the app on your phone</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
-          <button type="button" class="pm-m" data-method="card" aria-pressed="false"><i class="fa-regular fa-credit-card"></i><div><strong>Cards</strong><span>Debit and credit cards: Visa, Mastercard, RuPay and more</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
-          <button type="button" class="pm-m" data-method="netbanking" aria-pressed="false"><i class="fa-solid fa-building-columns"></i><div><strong>Netbanking</strong><span>SBI, HDFC, ICICI, Axis, Kotak and other banks</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
-          <button type="button" class="pm-m" data-method="wallet" aria-pressed="false"><i class="fa-solid fa-wallet"></i><div><strong>Wallets</strong><span>Only the wallets Razorpay lists for this account</span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+        <h3><%= t('Pay securely') %></h3>
+        <p class="ap-mute"><%= t('Choose how you want to pay. Razorpay opens in a secure window on that method, and you can still switch to another one there.') %></p>
+        <div class="pm-grid" role="group" aria-label="<%= t('Payment methods') %>">
+          <button type="button" class="pm-m" data-method="upi" aria-pressed="false"><i class="fa-solid fa-mobile-screen-button"></i><div><strong>UPI</strong><span><%= t('Google Pay, PhonePe, Paytm, BHIM or any UPI app: scan the QR code, or open the app on your phone') %></span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+          <button type="button" class="pm-m" data-method="card" aria-pressed="false"><i class="fa-regular fa-credit-card"></i><div><strong><%= t('Cards') %></strong><span><%= t('Debit and credit cards: Visa, Mastercard, RuPay and more') %></span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+          <button type="button" class="pm-m" data-method="netbanking" aria-pressed="false"><i class="fa-solid fa-building-columns"></i><div><strong><%= t('Netbanking') %></strong><span><%= t('SBI, HDFC, ICICI, Axis, Kotak and other banks') %></span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
+          <button type="button" class="pm-m" data-method="wallet" aria-pressed="false"><i class="fa-solid fa-wallet"></i><div><strong><%= t('Wallets') %></strong><span><%= t('Only the wallets Razorpay lists for this account') %></span></div><i class="fa-solid fa-chevron-right pm-go" aria-hidden="true"></i></button>
         </div>
         <button type="button" class="sx-btn ck-submit" id="ckRzp" data-key="<%= order.keyId %>" data-order="<%= order.id %>" data-amount="<%= order.amountPaise %>"
                 data-name="<%= (currentUser && (currentUser.name || currentUser.username)) || '' %>" data-email="<%= (currentUser && currentUser.email) || '' %>"
                 data-verify="/bookings/<%= b._id %>/pay/razorpay" data-code="<%= b.code %>"<% if (mv) { %> data-move="1"<% } %>><i class="fa-solid fa-lock"></i> <%= t('Pay {n}', { n: inr(due) }) %></button>
         <p class="ck-err" id="ckRzpErr" role="alert" hidden></p>
-        <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> Payments are processed by Razorpay. Stayora never sees or stores your card number, CVV, OTP or UPI PIN. Your booking is confirmed only after we verify the payment with Razorpay.</p>
+        <p class="ck-secure"><i class="fa-solid fa-shield-halved"></i> <%= t('Payments are processed by Razorpay. Stayora never sees or stores your card number, CVV, OTP or UPI PIN. Your booking is confirmed only after we verify the payment with Razorpay.') %></p>
         <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
       <% } %>
 

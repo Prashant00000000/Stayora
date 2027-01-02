@@ -1036,7 +1036,7 @@ describe("forgot password: recovery codes and passkeys", () => {
     assert.equal(u.recoveryCodes.length, 10);
     assert.ok(!u.recoveryCodes.some(h => codes.some(c => h.includes(c.replace(/-/g, "")))), "only hashes are saved");
     const prof = await (await owner.get("/profile")).text();
-    assert.match(prof, /<b>10<\/b> unused codes/, prof.slice(prof.indexOf('id="recovery"'), prof.indexOf('id="recovery"') + 900));
+    assert.match(prof, /You have 10 unused codes/, prof.slice(prof.indexOf('id="recovery"'), prof.indexOf('id="recovery"') + 900));
 
     const stranger = client();
     assert.equal((await stranger.post("/forgot/recovery", { login: "rosa", code: "aaaa-bbbb-cccc" })).status, 401, "a made-up code fails");

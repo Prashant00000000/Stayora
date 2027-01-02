@@ -1,6 +1,7 @@
 // English / Hindi. Template mein t("English text") likho: Hindi chuni ho to Hindi milti hai, warna wahi English.
 // Jo text yahan nahi hai wo English hi rehta hai (kuch bhi toot'ta nahi). {n} jaisi jagah values se bharti hai.
-// Bhasha "lang" cookie se (footer ka switch ise set karta hai).
+// Bhasha "lang" cookie se (footer ka switch ise set karta hai). Browser scripts ke shabd: public/js/hi.js
+const { PAGES, MESSAGES } = require("./i18n-pages.js");
 const HI = {
     // Navbar
     "Search stays or places": "स्टे या जगह खोजें",
@@ -328,15 +329,51 @@ const HI = {
     "Write to support or ask for a call, in English or Hindi.": "सपोर्ट को लिखें या कॉल माँगें, अंग्रेज़ी या हिंदी में।"
 };
 
+Object.assign(HI, PAGES, MESSAGES);
 const DICTS = { hi: HI };
+// Ready-made messages with a changing part ("Blocked 3 nights.") come as one text: find the entry they were made from
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SHAPES = Object.keys(MESSAGES).filter(k => k.includes("{")).map(k => ({
+    names: [...k.matchAll(/\{(\w+)\}/g)].map(m => m[1]),
+    re: new RegExp("^" + k.split(/\{\w+\}/).map(esc).join("((?:(?![.!?] ).)+?)") + "$"), out: MESSAGES[k]
+}));
+const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? vars[k] : m));
+// "18 Mar 2027" inside a ready-made message
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const hindiDate = (s) => s.replace(/^(\d{1,2}) ([A-Z][a-z]{2})[a-z]?(?= \d{4}$|$)/, (all, d, m) => MONTHS.includes(m) ? d + " " + new Date(Date.UTC(2027, MONTHS.indexOf(m), 1)).toLocaleDateString("hi-IN", { month: "short", timeZone: "UTC" }) : all);
+function message(s) {
+    if (HI[s]) return HI[s];
+    for (const p of SHAPES) { const m = p.re.exec(s); if (m) return fill(p.out, Object.fromEntries(p.names.map((n, i) => [n, hindiDate(m[i + 1])]))); }
+    return null;
+}
+// A text of several sentences is translated sentence by sentence, but only when all of them are known: never half and half
+function messages(s) {
+    const whole = message(s);
+    if (whole || s.length > 600) return whole;
+    const parts = s.split(/(?<=[.!?]) +/).map(message);
+    return parts.length > 1 && parts.every(Boolean) ? parts.join(" ") : null;
+}
 const LANGS = [{ code: "en", label: "English" }, { code: "hi", label: "हिन्दी" }];
 
 function translator(lang) {
     const d = DICTS[lang];
     return (s, vars) => {
-        let out = (d && d[s]) || s;
-        if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? vars[k] : m));
-        return out;
+        const out = (d && (d[s] || (!vars && typeof s === "string" && messages(s)))) || s;
+        return vars ? fill(out, vars) : out;
+    };
+}
+
+// Dates in the language of the page, and "1 night" / "2 nights"
+function formats(lang) {
+    const loc = lang === "hi" ? "hi-IN" : "en-IN", t = translator(lang);
+    const date = (d, o) => d ? new Date(d).toLocaleDateString(loc, { timeZone: "UTC", ...o }) : "";
+    const count = (one, many) => (n) => Number(n) === 1 ? t(one) : t(many, { n });
+    return {
+        fmtDate: (d) => date(d, { day: "numeric", month: "short", year: "numeric" }),
+        fmtDay: (d) => date(d, { weekday: "short", day: "numeric", month: "short" }),
+        fmtMonth: (d) => date(d, { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }),
+        fmtDateTime: (d) => d ? new Date(d).toLocaleString(loc, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "",
+        nightsText: count("1 night", "{n} nights"), guestsText: count("1 guest", "{n} guests"), reviewsText: count("1 review", "{n} reviews")
     };
 }
 
@@ -346,4 +383,4 @@ function langOf(req) {
     return m ? m[1] : "en";
 }
 
-module.exports = { translator, langOf, LANGS, HI };
+module.exports = { translator, formats, langOf, LANGS, HI };

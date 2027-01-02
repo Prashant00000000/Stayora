@@ -55,6 +55,7 @@
   // Two months side by side where they fit, one on a phone
   function months() { return cal.clientWidth >= 600 ? 2 : 1; }
   if (window.flatpickr) {
+    if (window.stayoraCal) window.stayoraCal();
     fp = window.flatpickr($("cdRange"), {
       mode: "range", inline: true, minDate: D.today, maxDate: D.max, showMonths: months(), dateFormat: "Y-m-d", disableMobile: true,
       onDayCreate: function (a, b, inst, el) {
