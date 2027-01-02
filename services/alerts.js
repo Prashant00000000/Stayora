@@ -17,6 +17,7 @@ const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
 const { notify } = require("./notify.js");
 const stayGuide = require("./stayGuide.js");
+const calendarSync = require("./calendarSync.js");
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const BATCH = 200;
@@ -108,7 +109,7 @@ async function runAll(now = new Date()) {
     running = true;
     try {
         const out = {};
-        for (const [k, fn] of /** @type {Array<[string, (now: Date) => Promise<number>]>} */ ([["checkin", checkinReminders], ["review", reviewReminders], ["searches", savedSearchDigests]])) {
+        for (const [k, fn] of /** @type {Array<[string, (now: Date) => Promise<number>]>} */ ([["checkin", checkinReminders], ["review", reviewReminders], ["searches", savedSearchDigests], ["calendars", calendarSync.runDue]])) {
             try { out[k] = await fn(now); } catch (e) { console.error(`[alerts] ${k}:`, e.message); out[k] = -1; }
         }
         return out;

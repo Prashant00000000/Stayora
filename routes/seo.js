@@ -44,7 +44,7 @@ function seoRoutes({ Listing, VISIBLE, wrapAsync, cached, pages, CATEGORY_KEYS }
         const closed = process.env.VERCEL_ENV === "preview";
         res.type("text/plain").set("Cache-Control", "public, max-age=3600").send(closed ? "User-agent: *\nDisallow: /\n" : [
             "User-agent: *",
-            ...["/admin", "/api/", "/account/", "/auth/", "/bookings/", "/verify/", "/verify-email/", "/reset/", "/internal/"].map(p => "Disallow: " + p),
+            ...["/admin", "/api/", "/account/", "/auth/", "/bookings/", "/verify/", "/verify-email/", "/calendar/", "/reset/", "/internal/"].map(p => "Disallow: " + p),
             "", `Sitemap: ${baseUrl(req)}/sitemap.xml`, ""
         ].join("\n"));
     });

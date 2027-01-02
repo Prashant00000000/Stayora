@@ -228,6 +228,15 @@ const templates = {
             html: layout("Booking cancelled", p(`Booking <strong>${esc(b.code)}</strong> for ${esc(b.snapshot && b.snapshot.title)} (${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}) was cancelled by ${esc(who)}.`) + p(esc(refund)), { url: link, label: "View booking" })
         };
     },
+    // A calendar of another site has a booking on nights that are booked on Stayora too (services/calendarSync.js)
+    calendarClash(user, b, name, link) {
+        const t = b.snapshot && b.snapshot.title, when = `${dateStr(b.checkIn)} to ${dateStr(b.checkOut)}`, say = `${name} also has a booking on some of these nights. Please check both calendars now, so two guests don't arrive at the same time.`;
+        return {
+            subject: `These nights may be booked twice: ${t} (${b.code})`,
+            text: `Hello ${user.username}, ${say}\n${t}, ${when}\nBooking ${b.code}: ${link}`,
+            html: layout("These nights may be booked twice", p(`Hello ${esc(user.username)}, ${esc(say)}`) + p(`<strong>${esc(t)}</strong><br>${when}<br>Booking code: ${esc(b.code)}`), { url: link, label: "Open the booking" })
+        };
+    },
     // The host wrote, moved or updated the address and check-in details (services/stayGuide.js). The email never says what they
     // are: the booking page always shows the newest.
     stayGuide(user, b, what, link) {

@@ -7,7 +7,7 @@
   const _says = { open: 'Open', booked: 'Booked', held: 'Being paid', closed: 'Closed' };
 %>
 <div class="ap">
-  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1><%= t('Calendar') %></h1><p><%= t('See every night at a glance, and close or open dates.') %></p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/host"><i class="fa-solid fa-arrow-left"></i> <%= t('Host dashboard') %></a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+  <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1><%= t('Calendar') %></h1><p><%= t('See every night at a glance, and close or open dates.') %></p></div><div class="hd-actions"><% if (l) { %><a class="sx-btn sx-btn-ghost" href="/host/listings/<%= l._id %>/calendar-sync"><i class="fa-solid fa-rotate"></i> <%= t('Calendar sync') %></a><% } %><a class="sx-btn sx-btn-ghost" href="/host"><i class="fa-solid fa-arrow-left"></i> <%= t('Host dashboard') %></a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
 <% if (!l) { %>
   <div class="sx-empty"><i class="fa-regular fa-calendar"></i><strong><%= t("You haven't listed a property yet.") %></strong><a class="sx-btn" href="/listings/new"><%= t('New listing') %></a></div>
 <% } else { const _next = _url(cal.key); %>
@@ -27,6 +27,7 @@
       <% for (let b = 0; b < cal.blanks; b++) { %><span class="cal-gap"></span><% } %>
       <% cal.cells.forEach(c => { const _cls = 'cal-day ' + c.state + (c.past ? ' past' : '') + (c.today ? ' today' : ''), _name = _fmt(c.iso, { day: 'numeric', month: 'long' }) + ': ' + t(_says[c.state]); %>
         <% if (c.booking) { %><a class="<%= _cls %>" href="/bookings/<%= c.booking._id %>" aria-label="<%= _name %>, <%= c.booking.guestName %>" title="<%= c.booking.guestName %> · <%= c.booking.code %>"><b><%= c.day %></b><small><%= c.booking.guestName %></small></a>
+        <% } else if (c.from) { %><span class="<%= _cls %> synced" title="<%= c.from %>" aria-label="<%= _name %>, <%= c.from %>"><b><%= c.day %></b><small><%= c.from === '-' ? t('Closed') : c.from %></small></span>
         <% } else if (c.state === 'closed' && !c.past) { %><form method="POST" action="/host/listings/<%= l._id %>/unblock"><input type="hidden" name="night" value="<%= c.iso %>"><input type="hidden" name="next" value="<%= _next %>"><button class="<%= _cls %>" type="submit" aria-label="<%= _name %>. <%= t('Open this night') %>" title="<%= t('Open this night') %>"><b><%= c.day %></b><small class="lg"><%= t('Closed') %></small></button></form>
         <% } else if (c.state === 'open' && !c.past) { %><button class="<%= _cls %>" type="button" data-night="<%= c.iso %>" aria-pressed="false" aria-label="<%= _name %>, <%= inr(c.price) %>"><b><%= c.day %></b><small class="lg"><%= inr(c.price) %></small><small class="sm"><%= _k(c.price) %></small></button>
         <% } else { %><span class="<%= _cls %>"><b><%= c.day %></b><small><%= c.state === 'open' ? '' : t(_says[c.state]) %></small></span><% } %>
@@ -40,6 +41,7 @@
       <button class="sx-btn" type="submit"><i class="fa-solid fa-lock"></i> <%= t('Close these nights') %></button>
     </form>
     <p class="ap-mute cal-hint"><%= t('Tap an open night, then the last night, and press the button. Tap a closed night to open it again. Booked nights never change.') %></p>
+    <p class="ap-mute cal-hint"><%= t('Is this place on Airbnb or Booking.com too?') %> <a href="/host/listings/<%= l._id %>/calendar-sync"><%= t('Connect the calendars') %></a></p>
   </section>
 <% } %>
 </div>

@@ -119,7 +119,7 @@ describe("templates render", () => {
   const render = (f, data) => new Promise((res, rej) => ejs.renderFile(path.join(views, f), { t: (s) => s, ...L, ...data }, { views: [views] }, (e, h) => e ? rej(e) : res(h)));
   const bk = { _id: "b1", code: "STY-AB12CD", listing: "l1", checkIn: new Date(), checkOut: new Date(), nights: 2, guests: 2, guestName: "G", pricePerNight: 1000, subtotal: 2000, serviceFee: 160, tax: 240, taxRate: 0.12, total: 2400, paymentStatus: "paid", status: "confirmed", snapshot: { title: "T", location: "L", country: "C" }, createdAt: new Date() };
   // layout() ejs-mate ke bina nahi chalta, isliye yahan sirf body fragment compile check
-  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "bookings/inbox.ejs", "bookings/price-lines.ejs", "bookings/arrive.ejs", "includes/house-rules.ejs", "host/check-in.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "users/twofa.ejs", "users/login2fa.ejs", "listings/saved.ejs", "listings/index.ejs", "listings/show.ejs", "home.ejs", "includes/verify-banner.ejs", "includes/navbar.ejs", "includes/footer.ejs"]) {
+  for (const f of ["bookings/detail.ejs", "bookings/trips.ejs", "bookings/verify.ejs", "bookings/checkout.ejs", "bookings/inbox.ejs", "bookings/price-lines.ejs", "bookings/arrive.ejs", "includes/house-rules.ejs", "host/check-in.ejs", "host/calendar-sync.ejs", "host/calendar.ejs", "host/dashboard.ejs", "admin/dashboard.ejs", "users/profile.ejs", "users/forgot.ejs", "users/reset.ejs", "users/twofa.ejs", "users/login2fa.ejs", "listings/saved.ejs", "listings/index.ejs", "listings/show.ejs", "home.ejs", "includes/verify-banner.ejs", "includes/navbar.ejs", "includes/footer.ejs"]) {
     it("compiles " + f, () => { ejs.compile(fs.readFileSync(path.join(views, f), "utf8").replace(/<% layout\([^)]*\) %>/, ""), { filename: path.join(views, f), views: [views] }); });
   }
   it("verify banner renders only for unverified users", async () => {
@@ -805,6 +805,46 @@ describe("address and check-in details", () => {
     assert.ok(!/ADDRESS/.test(none.t)); assert.match(one.t, /ADDRESS 12 Lake Road, Udaipur 313001/); assert.match(hindi.t, /ADDRESS You find the address on your booking page on Stayora\./);
     for (const w of long.split(" ").slice(0, -1)) assert.ok(big.t.includes(w), w);
     assert.deepEqual([none.pages, one.pages, big.pages, hindi.pages], [1, 1, 1, 1]);
+  });
+});
+
+describe("calendars of other sites (iCal)", () => {
+  const I = require("../utils/ical.js"), F = require("../utils/safeFetch.js");
+  const cal = (...lines) => ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR"].join("\r\n"), ev = (...lines) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"];
+  const days = (text) => I.parse(text).events.map(e => P.toISO(e.start) + ">" + P.toISO(e.end));
+
+  it("reads whole days, times, lengths and folded lines", () => {
+    assert.deepEqual(days(cal(...ev("DTSTART;VALUE=DATE:20270310", "DTEND;VALUE=DATE:20270313", "UID:a@airbnb.com", "SUMMARY:Reserved"))), ["2027-03-10>2027-03-13"]);
+    assert.deepEqual(days(cal(...ev("DTSTART;VALUE=DATE:20270310"))), ["2027-03-10>2027-03-11"], "no end: one night");
+    assert.deepEqual(days(cal(...ev("DTSTART;VALUE=DATE:20270310", "DURATION:P3D"), ...ev("DTSTART;VALUE=DATE:20270310", "DURATION:P1W"))), ["2027-03-10>2027-03-13", "2027-03-10>2027-03-17"]);
+    assert.deepEqual(days(cal(...ev('DTSTART;TZID="Asia/Kolkata: x":20270310T140000', "DTEND;TZID=Asia/Kolkata:20270312T110000"))), ["2027-03-10>2027-03-12"]);
+    assert.deepEqual(days(cal(...ev("DTSTART:20270310T200000Z", "DTEND:20270312T053000Z"))), ["2027-03-11>2027-03-12"], "UTC is moved to India");
+    assert.equal(I.parse(cal(...ev("DTSTART;VALUE=DATE:20270310", "SUMMARY:Not avail", " able")).replace(/\r/g, "")).events[0].summary, "Not available");
+  });
+  it("leaves out what takes no night: cancelled, free, an hour long, broken; an alarm inside an event does no harm", () => {
+    assert.deepEqual(days(cal(...ev("DTSTART;VALUE=DATE:20270310", "STATUS:CANCELLED"), ...ev("DTSTART;VALUE=DATE:20270310", "TRANSP:TRANSPARENT"), ...ev("DTSTART:20270310T040000Z", "DTEND:20270310T050000Z"), ...ev("DTSTART:20270231"), ...ev("SUMMARY:x"))), []);
+    assert.deepEqual(days(cal(...ev("DTSTART;VALUE=DATE:20270310", "BEGIN:VALARM", "DTSTART:20200101", "END:VALARM", "DTEND;VALUE=DATE:20270312"))), ["2027-03-10>2027-03-12"]);
+    assert.equal(I.parse(cal(...ev("DTSTART;VALUE=DATE:20270310", "RRULE:FREQ=WEEKLY"))).repeats, true);
+  });
+  it("an error page, half a file or a huge one is no calendar; an empty calendar is", () => {
+    const whole = cal(...ev("DTSTART;VALUE=DATE:20270310"));
+    for (const s of ["", "<html>Login</html>", whole.slice(0, -10), whole.slice(20), cal(...Array.from({ length: 3001 }, () => ev("DTSTART:20270310")).flat())]) assert.equal(I.parse(s), null);
+    assert.deepEqual(I.parse(cal()), { events: [], repeats: false });
+  });
+  it("what we write can be read again, and no line is too long", () => {
+    const text = I.build("Stayora: झील का घर; " + "x".repeat(90), [{ start: new Date("2027-03-10"), end: new Date("2027-03-12"), uid: "u@stayora", summary: "Stayora (Booked)" }]);
+    assert.ok(text.endsWith("\r\n") && text.split("\r\n").every(l => Buffer.byteLength(l) <= 75)); assert.ok(!text.includes("\ufffd"));
+    assert.deepEqual(I.parse(text).events.map(e => [P.toISO(e.start), P.toISO(e.end), e.uid, e.summary]), [["2027-03-10", "2027-03-12", "u@stayora", "Stayora (Booked)"]]);
+  });
+  it("opens only public https addresses", async () => {
+    for (const u of ["https://www.airbnb.com/calendar/ical/1.ics?s=2", "webcal://p01.icloud.com/x", " https://ical.booking.com/v1/export?t=1 "]) assert.match(F.safeUrl(u).href, /^https:\/\//);
+    for (const u of ["", "x", "http://airbnb.com/a.ics", "file:///etc/passwd", "ftp://a.com/x", "https://localhost/x", "https://127.0.0.1/x", "https://2130706433/x", "https://0x7f.1/x", "https://[::1]/x", "https://169.254.169.254/latest", "https://a.com:8443/x", "https://me:pw@a.com/x"]) assert.equal(F.safeUrl(u), null, u);
+    for (const ip of ["8.8.8.8", "142.250.1.1", "2606:4700::1111"]) assert.ok(F.isPublic(ip), ip);
+    for (const ip of ["0.0.0.0", "10.1.2.3", "100.64.0.1", "127.0.0.1", "169.254.169.254", "172.31.0.1", "192.168.1.1", "224.0.0.1", "255.255.255.255", "::1", "::", "::ffff:10.0.0.1", "::ffff:8.8.8.8", "64:ff9b::a00:1", "fe80::1", "fd00::1", "2002:a00:1::", "2001:db8::1", "x"]) assert.ok(!F.isPublic(ip), ip);
+    // A name that answers with an inside address is refused while connecting, before anything is sent
+    const look = (o) => new Promise(r => F.lookup("localhost", o, (e, a) => r(e ? e.message : a)));
+    assert.equal(await look({}), "not a public address"); assert.equal(await look({ all: true }), "not a public address");
+    await assert.rejects(F.getText("https://127.0.0.1/"), /not allowed/); await assert.rejects(F.getText("http://example.com/"), /not allowed/);
   });
 });
 

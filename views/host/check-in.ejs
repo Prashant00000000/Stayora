@@ -5,7 +5,7 @@
   <div class="sx-pagehead" data-tone="luxury"><div><h1><%= t('Address and check-in') %></h1><p><%= l.title %></p></div><%- include('../includes/house', { key: 'luxury' }) %></div>
 
   <% if (error) { %><div class="ap-note ap-note-bad cg-note" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><div><strong><%= t(error) %></strong><p><%= t('Nothing is saved yet.') %></p></div></div><% } %>
-  <% if (!PAYMENTS_LIVE) { %><div class="ap-note ap-note-warn cg-note"><i class="fa-solid fa-flask" aria-hidden="true"></i><div><strong><%= t('Test mode') %></strong><p><%= t("Anyone can book here with a test payment, and then sees what you write. Please don't enter a real home address or a real door code yet.") %></p></div></div><% } %>
+  <% if (!PAYMENTS_LIVE || l.demo) { /* a sample listing always takes the test checkout, also when real payments are on */ %><div class="ap-note ap-note-warn cg-note"><i class="fa-solid fa-flask" aria-hidden="true"></i><div><strong><%= t('Test mode') %></strong><p><%= t("Anyone can book this place with a test payment, and then sees what you write. Please don't enter a real home address or a real door code yet.") %></p></div></div><% } %>
   <% if (l.demo && !saved) { %><p class="ap-mute cg-note"><%= t('This is a sample listing. Guests see made-up details until you write your own.') %></p><% } %>
 
   <form method="POST" action="<%= url %>" autocomplete="off">

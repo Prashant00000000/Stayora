@@ -10,6 +10,7 @@ const { EARNING, HOST_SHARE, hostShare, byMonth } = require("../services/hostMon
 const hostCalendar = require("../services/hostCalendar.js");
 const payouts = require("../services/payouts.js");
 const stayGuide = require("../services/stayGuide.js");
+const calendarSync = require("../services/calendarSync.js");
 
 module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }) {
     const router = express.Router();
@@ -35,7 +36,7 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
             Booking.aggregate([{ $match: { host: uid, ...EARNING, checkIn: { $gte: monthStart, $lt: monthEnd } } }, { $group: { _id: null, earned: { $sum: HOST_SHARE } } }]),
             // expireAt: null = sirf paid (permanent) raatein; 15 minute ke payment hold wali raatein occupancy nahi hain
             ids.length ? BookingNight.countDocuments({ listing: { $in: ids }, booking: { $ne: null }, blocked: { $ne: true }, expireAt: null, night: { $gte: today, $lt: in30 } }) : 0,
-            ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : [],
+            ids.length ? BookingNight.find({ listing: { $in: ids }, blocked: true, source: null, night: { $gte: today } }).sort({ night: 1 }).limit(300).lean() : [],
             reviewWork,
             byMonth(uid, today),
             payouts.forHost(uid),
@@ -126,7 +127,9 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         const r = await BookingNight.bulkWrite(nights.map(night => ({
             updateOne: { filter: { listing: l._id, night }, update: { $setOnInsert: { listing: l._id, night, blocked: true } }, upsert: true }
         })), { ordered: false });
-        const added = r.upsertedCount || 0;
+        // Closed until now only because another calendar said so: from here on it is the host's own block
+        const own = await BookingNight.updateMany({ listing: l._id, night: { $in: nights }, blocked: true, source: { $ne: null } }, { $unset: { source: 1 } });
+        const added = (r.upsertedCount || 0) + own.modifiedCount;
         setFlash(req, "success", added === n ? `Blocked ${added} night${added > 1 ? "s" : ""}.` : `Blocked ${added} night${added === 1 ? "" : "s"}. ${n - added} were already booked or blocked.`);
         res.redirect(backTo(req));
     }));
@@ -136,8 +139,10 @@ module.exports = function ({ Listing, Review, Booking, BookingNight, wrapAsync, 
         const { error, value } = parse(V.unblock, req.body);
         const night = !error && pricing.parseISODate(value.night);
         if (!night) { setFlash(req, "error", "Invalid date."); return res.redirect(backTo(req)); }
-        await BookingNight.deleteOne({ listing: l._id, night, blocked: true });   // sirf host ke block ki hui raat, kisi guest ki booking nahi
-        setFlash(req, "success", "Date opened again.");
+        await BookingNight.deleteOne({ listing: l._id, night, blocked: true, source: null });   // sirf host ke block ki hui raat, kisi guest ki booking nahi
+        await calendarSync.apply(l._id);                                                        // another calendar may still have it
+        if (await BookingNight.exists({ listing: l._id, night, source: { $ne: null } })) setFlash(req, "error", "This night is booked in a connected calendar, so it stays closed.");
+        else setFlash(req, "success", "Date opened again.");
         res.redirect(backTo(req));
     }));
 
