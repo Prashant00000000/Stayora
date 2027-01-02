@@ -98,6 +98,7 @@ const PAGES = {
         // ---- Hosting
         { c: "Hosting", q: "How do I list my property?", a: "Verify your email, then open List your property. Add a title, description, photos, nightly price, location and country. The Stayora team checks every new listing; it goes live after an admin approves it, and you see its status on your Host dashboard." },
         { c: "Hosting", q: "Where do I write the address and the door code?", a: `Open your Host dashboard and press Address and check-in next to your listing. You write it once for all guests. Only a guest with a confirmed booking sees it: the address straight away, the door code, WiFi and how to get in from ${spanHours(R.HALF_REFUND_HOURS)} before check-in. Your listing page never shows it.` },
+        { c: "Hosting", q: "My place is also on Airbnb or Booking.com. How do I avoid double bookings?", a: "Open your Host dashboard, press Calendar next to your listing and then Calendar sync. Paste the calendar link of the other site there: nights booked on that site are closed on Stayora, and we look again about every half hour. Then copy your Stayora calendar link and import it on the other site. The other sites decide how often they look, so a double booking is rare but still possible. If we notice one, we tell you." },
         { c: "Hosting", q: "Can I set house rules?", a: "Yes. Edit your listing and choose them under House rules, for example no smoking or quiet after 10 PM, and add your own words if you like. Guests see them on your listing, when they pay and on their booking page." },
         { c: "Hosting", q: "How do I see my bookings and earnings?", a: "Open your Host dashboard. It shows upcoming guests, your earnings month by month, occupancy, and lets you check guests in with their booking code. Press Calendar there to see all your bookings on one page and to block dates." },
         { c: "Hosting", q: "How do I get paid?", a: "Open your Host dashboard, choose Payouts and add your UPI ID or bank account. A stay is ready for payout the day after checkout. The Stayora team makes the transfer, and you get a message with its reference. Stays that were paid with the test checkout only get a test payout, without real money." },
@@ -262,6 +263,7 @@ const PAGES = {
     sub: "Product updates from the team.",
     blocks: [
       { type: "timeline", items: [
+        { date: "January 2027", tag: "Hosting", h: "One calendar with Airbnb and Booking.com", p: "Connect the calendar of another site, and nights booked there are closed on Stayora on their own. Your Stayora bookings can go to the other site the same way." },
         { date: "January 2027", tag: "Bookings", h: "The exact address and the door code", p: `Your booking page now shows the exact address as soon as you have paid, and the door code, WiFi and how to get in from ${spanHours(R.HALF_REFUND_HOURS)} before check-in. Hosts can also set house rules.` },
         { date: "January 2027", tag: "Hosting", h: "Your calendar and your earnings", p: "Hosts see every booking and blocked date of all their places in one calendar, and what they earned each month in a chart." },
         { date: "January 2027", tag: "Hosting", h: "Payouts", p: "Hosts can add a UPI ID or bank account and follow every payout, from a finished stay to the reference of the transfer." },
@@ -294,6 +296,7 @@ const PAGES = {
         "Your mobile number, if you add one. It is stored encrypted and only the last 4 digits are shown.",
         "Bookings: dates, guests, price and the booking code. For payments we keep the method, card brand and last 4 digits, never the full card number or CVV.",
         "If you host and add them: your UPI ID or bank account for payouts. They are stored encrypted, and pages show only the last digits. An admin sees them in full only while making a payout to you.",
+        "If you host and connect a calendar of another site: its link (stored encrypted) and which nights are taken. We don't keep names or anything else from that calendar. Your own calendar link shows only which nights are taken.",
         "If you host and add them: the exact address of your place, how to get in, the door code, WiFi and a phone number. They are stored encrypted. Only a guest with a confirmed booking sees them, until the day of checkout. The address is also in that guest's emails and e-ticket.",
         "If you turn on notifications: the address your browser gives us for that device, stored encrypted. It is removed when you turn them off.",
         "Content you post: listings, photos, reviews and replies to reviews. People who join a shared wishlist see each other's names, and the stays and votes in it.",

@@ -1363,6 +1363,8 @@ app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, w
 app.use(require("./routes/payouts.js")({ wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter }));   // after admin.js: its /admin checks and log run first
 
 // Exact address, door code, WiFi: the host writes them here, the guest of a confirmed booking sees them
+// Calendar links to and from other booking sites
+app.use(require("./routes/calendarSync.js")({ Listing, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
 app.use(require("./routes/stayGuide.js")({ Listing, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
 
 // Guest <-> host messages + inbox

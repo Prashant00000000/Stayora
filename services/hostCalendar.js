@@ -2,6 +2,7 @@
 const BookingNight = require("../Models/bookingNight.js");
 const Booking = require("../Models/booking.js");
 const pricing = require("../utils/pricing.js");
+const calendarSync = require("./calendarSync.js");
 
 /** "2027-03" -> Date of the first day, kept between last year and the last month that can be booked. */
 function monthOf(text, today) {
@@ -16,13 +17,14 @@ async function month(listing, text, today = pricing.todayIST()) {
     const { at, min, max } = monthOf(text, today), y = at.getUTCFullYear(), m = at.getUTCMonth();
     const next = new Date(Date.UTC(y, m + 1, 1)), days = pricing.nightsBetween(at, next);
     const rows = await BookingNight.find({ listing: listing._id, night: { $gte: at, $lt: next }, $or: [{ expireAt: null }, { expireAt: { $gt: new Date() } }] }).lean();
+    const names = rows.some(r => r.source) ? await calendarSync.names(listing._id) : new Map();
     const bookings = await Booking.find({ _id: { $in: rows.filter(r => r.booking).map(r => r.booking) } }).select("guestName code checkIn checkOut guests").lean();
     const byId = new Map(bookings.map(b => [String(b._id), b])), byNight = new Map(rows.map(r => [pricing.toISO(r.night), r]));
     const cells = pricing.enumerateNights(at, days).map(d => {
         const iso = pricing.toISO(d), r = byNight.get(iso), b = r && r.booking && byId.get(String(r.booking));
         const state = !r ? "open" : r.blocked ? "closed" : r.expireAt ? "held" : "booked";
         return {
-            iso, day: d.getUTCDate(), state, past: d < today, today: +d === +today,
+            iso, day: d.getUTCDate(), state, from: (r && r.source && (names.get(String(r.source)) || "-")) || "",   // closed by another site's calendar past: d < today, today: +d === +today,
             price: listing.weekendPrice && pricing.isWeekendNight(d) ? listing.weekendPrice : listing.price,
             booking: state === "booked" ? b : null, first: !!b && pricing.toISO(b.checkIn) === iso
         };

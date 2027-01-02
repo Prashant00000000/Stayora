@@ -1,0 +1,49 @@
+<% layout('layouts/boilerplate') %>
+<% const url = '/host/listings/' + l._id + '/calendar-sync'; %>
+<div class="ap">
+  <a class="ap-back" href="/host/calendar?listing=<%= l._id %>"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> <%= t('Calendar') %></a>
+  <div class="sx-pagehead" data-tone="luxury"><div><h1><%= t('Calendar sync') %></h1><p><%= l.title %></p></div><%- include('../includes/house', { key: 'luxury' }) %></div>
+
+  <% if (error) { %><div class="ap-note ap-note-bad cg-note" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><div><strong><%= t(error) %></strong></div></div><% } %>
+  <% if (!PAYMENTS_LIVE || l.demo) { %><div class="ap-note ap-note-warn cg-note"><i class="fa-solid fa-flask" aria-hidden="true"></i><div><strong><%= t('Test mode') %></strong><p><%= t("Anyone can book this place with a test payment, and that would close nights on your other sites too. Please don't connect a real listing yet.") %></p></div></div><% } %>
+  <p class="ap-mute cg-note"><%= t('Is your place on Airbnb, Booking.com or another site too? Do both steps, so nobody can book the same night twice.') %></p>
+
+  <section class="ap-card">
+    <h3><span class="cs-n">1</span> <%= t('Bring their bookings here') %></h3>
+    <p class="ap-mute"><%= t('Nights that are booked there are closed on Stayora. We look again about every half hour.') %></p>
+    <% if (s.links.length) { %>
+    <ul class="cs-list">
+      <% s.links.forEach(x => { %><li>
+        <i class="fa-solid <%= x.bad ? 'fa-triangle-exclamation bad' : 'fa-circle-check ok' %>" aria-hidden="true"></i>
+        <div><b><%= x.name %></b>
+          <small><%= x.nights === 1 ? t('1 night taken') : t('{n} nights taken', { n: x.nights }) %> · <%= t('Last read: {d}', { d: fmtDateTime(x.okAt) }) %></small>
+          <% if (x.bad) { %><small class="bad"><%= t("We can't read it right now and will try again. If the link changed there, remove it here and add the new one.") %></small><% } %>
+          <% if (x.repeats) { %><small class="bad"><%= t('Repeating events are copied only once. Please close the other nights yourself.') %></small><% } %></div>
+        <form method="POST" action="<%= url %>/remove" data-confirm="<%= t('Remove this calendar? Its nights open again on Stayora.') %>"><input type="hidden" name="link" value="<%= x.id %>"><button class="sx-link-btn" type="submit" aria-label="<%= t('Remove') %>: <%= x.name %>"><%= t('Remove') %></button></form>
+      </li><% }) %>
+    </ul>
+    <form method="POST" action="<%= url %>/now"><button class="sx-btn sx-btn-ghost" type="submit"><i class="fa-solid fa-rotate" aria-hidden="true"></i> <%= t('Sync now') %></button></form>
+    <% } %>
+    <% if (!s.full) { %>
+    <form class="ap-form cs-add" method="POST" action="<%= url %>" autocomplete="off">
+      <label><%= t('Calendar link of the other site') %><input type="text" name="url" maxlength="2000" required value="<%= typed %>" placeholder="https://www.airbnb.co.in/calendar/ical/....ics" inputmode="url" autocapitalize="none" spellcheck="false">
+        <small><%= t('On the other site, open the calendar of your listing and look for "Export calendar". It gives you a link that often ends with .ics') %></small></label>
+      <button class="sx-btn" type="submit"><%= t('Connect') %></button>
+    </form>
+    <% } %>
+  </section>
+
+  <section class="ap-card">
+    <h3><span class="cs-n">2</span> <%= t('Send your Stayora bookings there') %></h3>
+    <p class="ap-mute"><%= t('Copy this link and paste it on the other site, where it says "Import calendar".') %></p>
+    <div class="cs-out"><code id="csOut"><%= s.out %></code><%- include('../includes/copy', { value: s.out }) %></div>
+    <p class="ap-mute"><%= s.readAt ? t('Another site last read it: {d}', { d: fmtDateTime(s.readAt) }) : t('No other site has read it yet.') %></p>
+    <ul class="ar-sees">
+      <li><i class="fa-solid fa-lock" aria-hidden="true"></i> <%= t('The link shows only which nights are taken: no names, prices or booking codes.') %></li>
+      <li><i class="fa-regular fa-clock" aria-hidden="true"></i> <%= t('The other sites decide how often they look, often every few hours. So a double booking is rare, but still possible.') %></li>
+      <li><i class="fa-solid fa-link" aria-hidden="true"></i> <%= t('Do you use more than one other site? Connect them with each other too. Stayora only passes on its own bookings.') %></li>
+    </ul>
+    <form method="POST" action="<%= url %>/renew" data-confirm="<%= t('Make a new link? The old one stops working, and you have to paste the new one on the other sites.') %>"><button class="sx-link-btn" type="submit"><%= t('Make a new link') %></button></form>
+  </section>
+</div>
+<script src="<%= asset('/js/copy.js') %>" defer></script>

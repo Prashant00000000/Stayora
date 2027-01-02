@@ -26,6 +26,7 @@ A full-stack stay-booking web app. Guests search for a place, book it and pay. H
 - List a property with a photo gallery, amenities, house rules and pricing options
 - Write the address, door code and WiFi once, and only guests with a booking see them
 - See all bookings in one calendar, block dates and check guests in
+- Sync the calendar with Airbnb, Booking.com and others through iCal links, in both directions
 - Follow earnings by month, add bank details and track payouts, and download bookings and earnings as CSV
 
 **Admins**
@@ -51,6 +52,7 @@ The site has light and dark mode, works on phones, can be installed as an app, a
 | Two people book the same night at the same moment | One document per night with a unique index on listing + night, so the database lets only one booking win | [bookingService.js](services/bookingService.js), [booking-race.test.js](tests/booking-race.test.js) |
 | Dates blocked by people who never pay | Dates are held for 15 minutes, then released | [bookingService.js](services/bookingService.js) |
 | A guest moves a booking while someone else books those nights | The new nights are locked first, then the booking moves, then the old nights open. If the server stops half-way, no night is sold twice | [dateChange.js](services/dateChange.js) |
+| A host pastes a calendar link that points into our own network | HTTPS only, and the IP address is checked while connecting, on every redirect, with limits on size and time | [safeFetch.js](utils/safeFetch.js), [calendar.test.js](tests/calendar.test.js) |
 | Someone books, reads the door code and cancels for free | The address shows once the booking is paid, the door code only when cancelling is no longer refunded. Both are encrypted and kept apart from the listing, so no listing page can show them | [stayGuide.js](services/stayGuide.js), [arrival.test.js](tests/arrival.test.js) |
 | A host is paid twice for one stay | A unique index lets a stay be in only one payout, and test money and real money never mix | [payouts.js](services/payouts.js), [payouts.test.js](tests/payouts.test.js) |
 | The browser closes after paying, or a webhook gets lost | The browser and the webhook share one settlement path that confirms only once. A scheduled job compares open payments with Razorpay | [settlement.js](services/settlement.js), [reconcile.js](services/reconcile.js) |

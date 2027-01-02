@@ -14,6 +14,7 @@ const bookingNightSchema = new Schema({
     night:   { type: Date, required: true },
     booking: { type: Schema.Types.ObjectId, ref: "Booking" },
     blocked: { type: Boolean, default: false },
+    source:  { type: Schema.Types.ObjectId },       // blocked because a calendar of another site says so (services/calendarSync.js)
     expireAt: { type: Date }
 });
 

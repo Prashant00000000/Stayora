@@ -9,6 +9,7 @@ const SharedList = require("../Models/sharedList.js");
 const BookingNight = require("../Models/bookingNight.js");
 const coupons = require("./coupons.js");
 const stayGuide = require("./stayGuide.js");
+const calendarSync = require("./calendarSync.js");
 const { photosOf } = require("../utils/photos.js");
 
 async function deleteListing(id) {
@@ -18,6 +19,7 @@ async function deleteListing(id) {
     await Review.deleteMany({ _id: { $in: listing.reviews } });
     await User.updateMany({ wishlist: listing._id }, { $pull: { wishlist: listing._id } });
     await SharedList.updateMany({ "stays.listing": listing._id }, { $pull: { stays: { listing: listing._id } } });
+    await calendarSync.remove(listing._id);
     await BookingNight.deleteMany({ listing: listing._id });
     await stayGuide.remove(listing._id);
     await Booking.updateMany({ listing: listing._id, status: "pending_payment" }, { status: "cancelled" });
