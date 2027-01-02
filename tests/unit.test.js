@@ -223,6 +223,32 @@ describe("production without mail/SMS providers", () => {
       assert.equal(r.error, "sms_not_configured");
       const all = logs.join("\n");
       assert.ok(!all.includes("482913") && !all.includes("9876543210"), "OTP or number leaked to logs");
+      assert.equal(smsMod.smsReady(), false);
+    });
+  });
+
+  it("sms by Fast2SMS: the right request, Indian numbers only, a refusal is not a success, nothing private in the log", async () => {
+    await loadProd("../utils/sms.js", async (smsMod, logs) => {
+      const realFetch = global.fetch, calls = []; let answer = { return: true, message: ["ok"] }, status = 200;
+      process.env.SMS_PROVIDER = "fast2sms";
+      global.fetch = /** @type {any} */ (async (url, o) => { calls.push({ url, o }); return new Response(JSON.stringify(answer), { status }); });
+      try {
+        assert.equal(smsMod.smsReady(), false, "no key yet");
+        assert.equal((await smsMod.sendSms("+919876543210", "x", { otp: "482913" })).error, "sms_not_configured");
+        process.env.FAST2SMS_KEY = "secret-key";
+        assert.equal(smsMod.smsReady(), true);
+        assert.deepEqual(await smsMod.sendSms("+919876543210", "Your code is 482913", { otp: "482913" }), { ok: true, dev: false });
+        assert.equal(calls[0].url, "https://www.fast2sms.com/dev/bulkV2"); assert.equal(calls[0].o.headers.authorization, "secret-key");
+        assert.deepEqual(JSON.parse(calls[0].o.body), { route: "q", message: "Your code is 482913", numbers: "9876543210" });
+        assert.equal((await smsMod.sendSms("+447700900123", "x", { otp: "1" })).error, "india_only");
+        assert.equal((await smsMod.sendSms("+919876543210", "booking confirmed")).error, "alerts_off");
+        assert.equal(calls.length, 1, "neither of the two cost money");
+        answer = { return: false, status_code: 416, message: "no balance 9876543210 482913" }; status = 400;
+        const no = await smsMod.sendSms("+919876543210", "Your code is 482913", { otp: "482913" });
+        assert.equal(no.ok, false); assert.equal(no.error, "Fast2SMS 416");
+        status = 200; assert.equal((await smsMod.sendSms("+919876543210", "x", { otp: "482913" })).ok, false, "HTTP 200 with return:false is a refusal");
+        const all = logs.join("\n"); assert.ok(!/482913|9876543210|secret-key/.test(all), all);
+      } finally { global.fetch = realFetch; delete process.env.FAST2SMS_KEY; }
     });
   });
 });

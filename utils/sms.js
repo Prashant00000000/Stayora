@@ -3,16 +3,41 @@
 // .env mein ek provider chuno:
 //   SMS_PROVIDER=twilio     TWILIO_SID=...  TWILIO_TOKEN=...  TWILIO_FROM=+1xxxxxxxxxx
 //   SMS_PROVIDER=msg91      MSG91_AUTHKEY=...  MSG91_TEMPLATE_ID=...      (India, DLT template chahiye)
+//   SMS_PROVIDER=fast2sms   FAST2SMS_KEY=...      (India, DLT ke bina "Quick SMS"; sirf +91 numbers)
 //   (kuch bhi set nahi) ->  console mode: OTP terminal mein print hota hai
 //
 // Node 18+ ka built-in fetch use hota hai, koi extra package nahi.
-const provider = () => (process.env.SMS_PROVIDER || "console").toLowerCase();
+const provider = () => (process.env.SMS_PROVIDER || "console").trim().toLowerCase();
+const NEEDS = { twilio: ["TWILIO_SID", "TWILIO_TOKEN", "TWILIO_FROM"], msg91: ["MSG91_AUTHKEY", "MSG91_TEMPLATE_ID"], fast2sms: ["FAST2SMS_KEY"] };
 const isProd = process.env.NODE_ENV === "production";
+
+// Can this server send a code at all? (false: the profile page says so, instead of a form that always fails)
+function smsReady() {
+    const need = NEEDS[provider()];
+    return need ? need.every(k => (process.env[k] || "").trim()) : !isProd;
+}
+// Booking messages by SMS. MSG91 (our template) can only send codes. Fast2SMS charges for every SMS, so only with SMS_ALERTS=on.
+const smsAlerts = () => smsReady() && provider() !== "msg91" && (provider() !== "fast2sms" || process.env.SMS_ALERTS === "on");
 
 // number = "+919876543210" (E.164)
 async function sendSms(number, text, meta = {}) {
     const p = provider();
+    if (!meta.otp && NEEDS[p] && !smsAlerts()) return { ok: false, error: "alerts_off" };
+    if (NEEDS[p] && !smsReady()) { console.error("[sms] " + p + ": keys poori nahi hain, SMS nahi bheja gaya."); return { ok: false, error: "sms_not_configured" }; }
     try {
+        if (p === "fast2sms") {
+            if (!/^\+91\d{10}$/.test(number)) return { ok: false, error: "india_only" };
+            const r = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+                method: "POST",
+                headers: { authorization: process.env.FAST2SMS_KEY.trim(), "Content-Type": "application/json" },
+                body: JSON.stringify({ route: "q", message: text, numbers: number.slice(3) }),
+                signal: AbortSignal.timeout(8000)
+            });
+            const body = await r.json().catch(() => ({}));
+            // Only the error number: their text could repeat the message with the code in it
+            if (!r.ok || body.return !== true) throw new Error("Fast2SMS " + (Number(body.status_code) || r.status));
+            return { ok: true, dev: false };
+        }
         if (p === "twilio") {
             const sid = process.env.TWILIO_SID, token = process.env.TWILIO_TOKEN;
             const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
@@ -62,4 +87,4 @@ function normalizePhone(input) {
     return s;
 }
 
-module.exports = { sendSms, normalizePhone, smsDevMode: () => provider() === "console" && !isProd };
+module.exports = { sendSms, smsReady, smsAlerts, normalizePhone, smsDevMode: () => provider() === "console" && !isProd };

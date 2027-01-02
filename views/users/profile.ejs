@@ -84,15 +84,17 @@
           <p class="ap-mute"><%= t('Wrong number? Enter it again below to get a new code.') %></p>
         <% } %>
         <% if (u.phoneVerified) { %>
-          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <%= t('Verified: {p}. We use it for booking alerts. It is stored encrypted.', { p: '••••••' + u.phoneLast4 }) %></p>
+          <p class="ap-ok"><i class="fa-solid fa-circle-check"></i> <%= t(smsAlerts ? 'Verified: {p}. We use it for booking alerts. It is stored encrypted.' : 'Verified: {p}. It is stored encrypted.', { p: '••••••' + u.phoneLast4 }) %></p>
           <form method="POST" action="/profile/phone/remove"><button class="sx-link-btn" type="submit"><%= t('Remove number') %></button></form>
+        <% } else if (!smsReady) { %>
+          <p class="ap-mute"><%= t("Phone verification isn't available right now.") %></p>
         <% } else if (!pendingPhone) { %>
-          <p><%= t('Add your mobile number to get booking alerts by SMS. We will send a one-time code to confirm it.') %></p>
+          <p><%= smsAlerts ? t('Add your mobile number to get booking alerts by SMS. We will send a one-time code to confirm it.') : t('Add your mobile number. We will send a one-time code by SMS to confirm it.') %></p>
         <% } %>
-        <form method="POST" action="/profile/phone" class="ap-inline">
+        <% if (smsReady) { %><form method="POST" action="/profile/phone" class="ap-inline">
           <input type="tel" name="phone" placeholder="98765 43210" autocomplete="tel" maxlength="20" required>
           <button class="sx-btn sx-btn-ghost" type="submit"><%= u.phoneVerified ? t('Change number') : t('Send code') %></button>
-        </form>
+        </form><% } %>
       </section>
 
       <!-- Google / GitHub -->
