@@ -15,6 +15,8 @@ const { AMENITY_KEYS } = require("../utils/constants.js");
 const { decrypt } = require("../utils/crypto.js");
 const { sendMail, templates } = require("../utils/mailer.js");
 const { sendSms } = require("../utils/sms.js");
+const { notify } = require("./notify.js");
+const stayGuide = require("./stayGuide.js");
 
 const baseUrl = () => (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const BATCH = 200;
@@ -28,16 +30,19 @@ async function checkinReminders(now = new Date()) {
         const b = await Booking.findOneAndUpdate({ _id, status: "confirmed", remindedAt: { $exists: false } }, { $set: { remindedAt: now } }, { returnDocument: "after" }).lean();
         if (!b) continue;   // kisi aur ne bhej diya
         const link = `${baseUrl()}/bookings/${b._id}`;
-        const [guest, host] = await Promise.all([
+        const [guest, host, place] = await Promise.all([
             User.findById(b.guest).select("+phoneEnc email phoneVerified").lean(),
-            b.host ? User.findById(b.host).select("email").lean() : null
+            b.host ? User.findById(b.host).select("email").lean() : null,
+            stayGuide.placeOf(b, now)
         ]);
-        if (guest && guest.email) await sendMail({ to: guest.email, ...templates.checkinReminderGuest(b, link) });
+        await notify(b.guest, `booking:${b._id}:tomorrow`, { kind: "booking", title: "Your trip starts tomorrow", body: `${b.code}: check-in is from 2 PM. ${place.missing ? "The exact address is still missing, so please ask your host now." : "The address and check-in details are on your booking page."}`, link: `/bookings/${b._id}#arrive` });
+        if (b.host && place.missing) await stayGuide.askHost(b, true);
+        if (guest && guest.email) await sendMail({ to: guest.email, ...templates.checkinReminderGuest(b, link, place) });
         if (guest && guest.phoneVerified && guest.phoneEnc) {
             const num = decrypt(guest.phoneEnc);
             if (num) await sendSms(num, `Stayora: your stay at ${b.snapshot && b.snapshot.title} starts tomorrow (check-in from 2 PM). Booking ${b.code}. ${link}`);
         }
-        if (host && host.email) await sendMail({ to: host.email, ...templates.checkinReminderHost(b, link) });
+        if (host && host.email) await sendMail({ to: host.email, ...templates.checkinReminderHost(b, link, place.missing ? baseUrl() + stayGuide.editUrl(b.listing) : "") });
         sent++;
     }
     return sent;

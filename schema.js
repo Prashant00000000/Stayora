@@ -1,6 +1,6 @@
 // Listing validation (Joi). Project root mein rakho.
 const Joi = require("joi");
-const { CATEGORY_KEYS, AMENITY_KEYS, PHOTO_CATEGORY_KEYS, MAX_PHOTOS } = require("./utils/constants.js");
+const { CATEGORY_KEYS, AMENITY_KEYS, HOUSE_RULE_KEYS, PHOTO_CATEGORY_KEYS, MAX_PHOTOS } = require("./utils/constants.js");
 
 module.exports.listingSchema = Joi.object({
     listing: Joi.object({
@@ -19,11 +19,14 @@ module.exports.listingSchema = Joi.object({
         category:    Joi.string().valid(...CATEGORY_KEYS).allow("", null),
         // checkbox: 0, 1 ya kai values; .single() ek value ko array bana deta hai
         amenities:   Joi.array().items(Joi.string().valid(...AMENITY_KEYS)).single().unique().default([]),
+        houseRules:  Joi.array().items(Joi.string().valid(...HOUSE_RULE_KEYS)).single().unique().default([]),
+        rulesNote:   Joi.string().trim().max(500).allow("").default("").messages({ "string.max": "The note on house rules can be at most 500 characters" }),
         guests:      Joi.number().integer().min(1).max(20).default(2),
         bedrooms:    Joi.number().integer().min(0).max(20).default(1),
         beds:        Joi.number().integer().min(0).max(40).default(1),
         bathrooms:   Joi.number().integer().min(0).max(20).default(1)
-    }).required(),
+    // "Pets allowed" and "No pets" can't both be true. The stricter one stays: better no dog at the door than one that is sent away
+    }).custom(l => l.houseRules.includes("no_pets") ? { ...l, amenities: l.amenities.filter(a => a !== "pets") } : l).required(),
     // Edit form: jin purani photos ko hatana hai
     removeImages: Joi.array().items(Joi.string().max(500)).max(MAX_PHOTOS).single().default([]),
     // Edit form: purani photos ka naya order (sirf wahi photos jo listing mein pehle se hain maani jaati hain)

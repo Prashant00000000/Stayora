@@ -1,0 +1,60 @@
+<%# "Address and check-in" on a booking page, and on the host's form as a preview. services/stayGuide.js has already left out
+    what this person may not see yet, so nothing is hidden with CSS here. Variables: g, role, snap (rules, rulesNote), edit (link to the form), chatOpen %>
+<%
+  const sample = g.kind === 'sample', say = (s) => sample ? t(s) : s;
+  const parts = [['code', t('Door code')], ['way', t('How to get in')], ['wifi', t('WiFi')], ['phone', t('Phone number')]].filter(x => g.has[x[0]]).map(x => x[1]).join(' · ');
+  const hasRules = !!((snap.rules && snap.rules.length) || snap.rulesNote);
+%>
+<section class="ap-card ar" id="arrive">
+  <h3><%= t('Address and check-in') %><% if (sample) { %> <span class="chip warn"><%= t('Sample') %></span><% } %></h3>
+
+  <% if (role === 'guest' && g.address) { %>
+    <% if (sample) { %><p class="ap-mute"><%= t('This is a sample stay, so these details are made up. On a real stay the host writes them.') %></p><% } %>
+    <div class="ar-place">
+      <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+      <p><%= say(g.address) %></p>
+      <div class="ar-act">
+        <% if (g.map) { %><a class="sx-btn" href="<%= g.map %>" target="_blank" rel="noopener noreferrer"><%= g.exact ? t('Open in Google Maps') : t('Search in Google Maps') %></a><% } %>
+        <%- include('../includes/copy', { value: g.address }) %>
+      </div>
+    </div>
+    <% if (g.more && !g.open) { %>
+      <p class="ar-later"><i class="fa-solid fa-lock" aria-hidden="true"></i> <span><b><%= t('From {d}', { d: fmtDateTime(g.opensAt) }) %></b><%= parts %></span></p>
+    <% } else if (g.open) { %>
+      <% if (g.code || g.wifi || g.phone) { %><div class="ar-tiles">
+        <% if (g.code) { %><div><small><%= t('Door code') %></small><b class="ar-code"><%= g.code %></b><%- include('../includes/copy', { value: g.code }) %></div><% } %>
+        <% if (g.wifi) { %><div><small><%= t('WiFi') %></small><b><%= g.wifi.name %></b>
+          <% if (g.wifi.password) { %><p><%= t('Password') %>: <b class="ar-pass"><%= g.wifi.password %></b></p><%- include('../includes/copy', { value: g.wifi.password }) %><% } else { %><p><%= t('No password') %></p><% } %>
+          <details><summary><%= t('Join with another phone') %></summary><img src="<%= g.wifi.qr %>" alt="<%= t('QR code for the WiFi') %>" width="150" height="150"><small><%= t('Point its camera at this code.') %></small></details></div><% } %>
+        <% if (g.phone) { %><div><small><%= t('Phone number') %></small><b><a href="tel:<%= g.phone %>"><%= g.phone %></a></b><p><%= t('For the day you arrive') %></p></div><% } %>
+      </div><% } %>
+      <% if (g.way) { %><h4><%= t('How to get in') %></h4><p class="ar-way"><%= say(g.way) %></p><% } %>
+    <% } %>
+
+  <% } else if (role === 'guest') { %>
+    <div class="ap-note ap-note-warn"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong><%= t("Your host hasn't added the exact address yet") %></strong>
+      <p><%= t("It appears here as soon as they add it, and we'll tell you.") %><% if (chatOpen) { %> <a href="#chat"><%= t('Write to your host') %></a><% } %></p></div></div>
+
+  <% } else if (role === 'host') { %>
+    <% if (g.kind === 'missing') { %>
+      <div class="ap-note ap-note-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><div><strong><%= t("Your guest can't see the exact address yet") %></strong><p><%= t('Write it once, and every guest with a booking sees it.') %></p></div></div>
+      <a class="sx-btn ar-edit" href="<%= edit %>"><%= t('Add the address') %></a>
+    <% } else if (sample) { %>
+      <p class="ap-mute"><%= t('This is a sample listing. Guests see made-up details until you write your own.') %></p>
+      <a class="sx-btn sx-btn-ghost ar-edit" href="<%= edit %>"><%= t('Write your own') %></a>
+    <% } else { %>
+      <ul class="ar-sees">
+        <li><i class="fa-solid fa-check" aria-hidden="true"></i> <%= t('Your guest sees the address.') %></li>
+        <% if (!g.more) { %><li><i class="fa-regular fa-lightbulb" aria-hidden="true"></i> <%= t('You can also add a door code, the WiFi and how to get in.') %></li>
+        <% } else if (g.open) { %><li><i class="fa-solid fa-check" aria-hidden="true"></i> <%= t('Your guest also sees:') %> <%= parts %></li>
+        <% } else { %><li><i class="fa-solid fa-lock" aria-hidden="true"></i> <%= t('From {d}', { d: fmtDateTime(g.opensAt) }) %>: <%= parts %></li><% } %>
+      </ul>
+      <a class="sx-btn sx-btn-ghost ar-edit" href="<%= edit %>"><%= t('See or change') %></a>
+    <% } %>
+
+  <% } else { %>
+    <p class="ap-mute"><%= sample ? t('This is a sample stay, so there is no real address.') : g.kind === 'missing' ? t("The host hasn't added the exact address yet.") : t('The host has added the exact address. Only the guest can see it.') %></p>
+  <% } %>
+
+  <% if (hasRules) { %><h4><%= t('House rules') %></h4><%- include('../includes/house-rules', { keys: snap.rules, note: snap.rulesNote }) %><% } %>
+</section>

@@ -1,5 +1,7 @@
 // Naye features ki Joi validation (account, booking, host). Har jagah stripUnknown + sirf strings.
 const Joi = require("joi");
+const { tidy, mapLink } = require("./arrival.js");
+const { normalizePhone } = require("./sms.js");
 
 // Sirf type aur size. Strength ke rules (utils/password.js) route mein, username/email ke saath check hote hain.
 const password = Joi.string().max(128)
@@ -12,6 +14,10 @@ const password = Joi.string().max(128)
     });
 
 const isoDate = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required().messages({ "string.pattern.base": "Please choose valid dates.", "any.required": "Please choose your dates." });
+
+// What a host writes for guests: hidden characters are taken out first (utils/arrival.js), then the length counts
+const hostText = (what, max, many = false) => Joi.string().custom(v => tidy(v, many)).max(max).messages({ "string.max": `${what} can be at most ${max} characters`, "string.base": `${what} must be text` });
+const optional = (what, max, many) => hostText(what, max, many).allow("").default("");
 
 module.exports = {
     forgot: Joi.object({
@@ -54,6 +60,17 @@ module.exports = {
     block: Joi.object({ from: isoDate, to: isoDate }).required(),
     unblock: Joi.object({ night: isoDate }).required(),
     verifyCode: Joi.object({ code: Joi.string().trim().uppercase().pattern(/^STY-[A-Z0-9]{6}$/).required().messages({ "string.pattern.base": "That booking code doesn't look right", "any.required": "Enter the booking code" }) }).required(),
+
+    // Address and check-in details of a place (services/stayGuide.js)
+    stayGuide: Joi.object({
+        address: hostText("The address", 300, true).custom(v => v.replace(/\n{2,}/g, "\n")).min(10).required().messages({ "string.empty": "Write the full address", "any.required": "Write the full address", "string.min": "Write the full address (at least 10 characters)" }),
+        map: optional("The Google Maps link", 1000).custom((v, h) => !v ? "" : mapLink(v) || h.message({ custom: "That is not a Google Maps link. In Google Maps, tap Share and then Copy link" })),
+        code: optional("The door code", 40),
+        way: optional("How to get in", 1000, true),
+        phone: optional("The phone number", 30).custom((v, h) => !v ? "" : normalizePhone(v) || h.message({ custom: "That mobile number doesn't look right" })),
+        wifiName: optional("The WiFi name", 32),
+        wifiPassword: optional("The WiFi password", 63)
+    }).custom((v, h) => v.wifiPassword && !v.wifiName ? h.message({ custom: "Write the WiFi name too" }) : v).required(),
 
     // Host payouts: a UPI ID, or a bank account (the number is typed twice). Only the fields of the chosen kind are kept.
     payoutDetails: Joi.object({

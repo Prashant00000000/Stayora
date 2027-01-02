@@ -12,6 +12,12 @@ const tstr = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month:
 const istDay = (at) => dstr(new Date(new Date(at).getTime() + 330 * 60000));   // the day in India of a moment in time (stays are saved as plain days and use dstr)
 const clean = (s) => String(s === undefined || s === null ? "" : s).replace(/[^\x20-\x7E -ÿ]/g, "?");   // Helvetica ke bahar ke akshar "?" ban jate hain
 
+// An address as the built-in font can print it. "" when it has letters the font doesn't know (Hindi): then the ticket points to the booking page
+function printable(s) {
+    const t = String(s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\u2026/g, "...");
+    return clean(t) === t ? t : "";
+}
+
 // Price ki lines (weekend raatein, lambe stay ki chhoot, coupon ke saath). Total alag se.
 function priceRows(b) {
     const n = (k) => `${k} night${k > 1 ? "s" : ""}`;
@@ -43,7 +49,7 @@ function changeNote(b) {
     return `Dates changed on ${tstr(last.at)}.` + (more ? ` Paid afterwards: ${inr(more)}.` : "") + (less ? ` Sent back: ${inr(less)}.` : "");
 }
 
-// booking: Booking doc/object, payment: Payment doc/object ya null, extra: { hostName, baseUrl }
+// booking: Booking doc/object, payment: Payment doc/object ya null, extra: { hostName, baseUrl, address (one line, only for the guest and the host) }
 // Payments from before the "test" field existed were all test payments (no real money was ever taken then)
 const isTestPayment = (p) => !(p && p.test === false);
 
@@ -76,6 +82,13 @@ async function buildSlip(booking, payment, extra = {}) {
     doc.fillColor(MUTE).font("Helvetica").fontSize(10).text("Show this code or the QR at check-in.", M, y + 54);
     doc.image(qr, W - M - 130, y - 6, { width: 130 });
     doc.fillColor(MUTE).fontSize(8).text("Scan to verify", W - M - 130, y + 126, { width: 130, align: "center" });
+    if (extra.address) {
+        const text = printable(extra.address) || "You find the address on your booking page on Stayora.", box = { width: W - 2 * M - 154, lineGap: 1.5 };
+        doc.fillColor(MUTE).font("Helvetica-Bold").fontSize(9).text("ADDRESS", M, y + 74);
+        doc.fillColor(INK).font("Helvetica");
+        for (let size = 11; doc.fontSize(size).heightOfString(text, box) > 66 && size > 6; size -= 0.5);   // a long address gets smaller letters, never cut off
+        doc.text(text, M, y + 87, box);
+    }
 
     y = 280;
     doc.moveTo(M, y).lineTo(W - M, y).strokeColor(LINE).lineWidth(1).stroke();

@@ -224,6 +224,10 @@
       el.addEventListener("input", upd); upd();
     });
 
+    // "Pets allowed" and "No pets" can't both be true: ticking one takes the other off
+    var pets = [lf.querySelector('[name="listing[amenities][]"][value="pets"]'), lf.querySelector('[name="listing[houseRules][]"][value="no_pets"]')];
+    pets.forEach(function (box, i) { if (box && pets[1 - i]) box.addEventListener("change", function () { if (box.checked) pets[1 - i].checked = false; }); });
+
     var input = $("lfPhotos"), prev = $("lfPreviews"), err = $("lfPhotoErr"), drop2 = $("lfDrop");
     var MAX = Number(lf.dataset.max) || 20, BATCH = Number(lf.dataset.batch) || 5, existing = Number(lf.dataset.existing) || 0;
     var OK = ["image/jpeg", "image/png", "image/webp"], LIMIT = 3 * 1024 * 1024;

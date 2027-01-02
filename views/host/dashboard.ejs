@@ -2,6 +2,9 @@
 <div class="ap">
   <div class="sx-pagehead hd-top" data-tone="luxury"><div><h1><%= t('Host dashboard') %></h1><p><%= t('Your listings, bookings and earnings.') %></p></div><div class="hd-actions"><a class="sx-btn sx-btn-ghost" href="/host/calendar"><i class="fa-regular fa-calendar"></i> <%= t('Calendar') %></a><a class="sx-btn sx-btn-ghost" href="/host/payouts"><i class="fa-solid fa-building-columns"></i> <%= t('Payouts') %></a><a class="sx-btn sx-btn-ghost" href="/inbox"><i class="fa-regular fa-comments"></i> <%= t('Messages') %></a><a class="sx-btn" href="/listings/new"><i class="fa-solid fa-plus"></i> <%= t('New listing') %></a></div><%- include('../includes/house', { key: 'luxury' }) %></div>
 
+  <% if (waiting.guests) { %><div class="ap-note ap-note-warn hd-addr"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i><div><strong><%= waiting.guests === 1 ? t("1 guest can't see your exact address yet") : t("{n} guests can't see your exact address yet", { n: waiting.guests }) %></strong>
+    <p><%= t('Add it for:') %> <% waiting.listings.forEach((l, i) => { %><%= i ? ', ' : '' %><a href="/host/listings/<%= l._id %>/check-in"><%= l.title %></a><% }) %></p></div></div><% } %>
+
   <div class="hd-stats">
     <div class="hd-stat"><span><%= t('Total earned') %></span><b><%= inr(stats.earned) %></b><small><%= t('excl. fees and GST') %></small></div>
     <div class="hd-stat"><span><%= t('This month') %></span><b><%= inr(stats.monthEarned) %></b><small><%= t('by check-in date') %></small></div>
@@ -55,8 +58,9 @@
         <div class="hd-ltop">
           <a href="/listings/<%= l._id %>"><b><%= l.title %></b></a>
           <% if (l.approval === 'pending') { %><span class="hd-appr hd-appr-wait"><i class="fa-solid fa-hourglass-half"></i> <%= t('Request pending') %></span><% } else if (l.approval === 'rejected') { %><span class="hd-appr hd-appr-no"><i class="fa-solid fa-circle-xmark"></i> <%= t('Not approved') %><% if (l.rejectReason) { %>: <%= l.rejectReason %><% } %></span><% } %>
+          <% if (l.noAddress) { %><span class="hd-appr hd-appr-wait"><i class="fa-solid fa-map-location-dot"></i> <%= t('No address yet') %></span><% } %>
           <span class="ap-mute"><%= l.location %> · <%= inr(l.price) %> <%= t('/ night') %></span>
-          <span class="hd-lbtn"><a class="sx-btn sx-btn-ghost" href="/host/calendar?listing=<%= l._id %>"><i class="fa-regular fa-calendar"></i> <%= t('Calendar') %></a><a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>/edit"><%= t('Edit') %></a></span>
+          <span class="hd-lbtn"><a class="sx-btn sx-btn-ghost" href="/host/calendar?listing=<%= l._id %>"><i class="fa-regular fa-calendar"></i> <%= t('Calendar') %></a><a class="sx-btn sx-btn-ghost" href="/host/listings/<%= l._id %>/check-in"><i class="fa-solid fa-key"></i> <%= t('Address and check-in') %></a><a class="sx-btn sx-btn-ghost" href="/listings/<%= l._id %>/edit"><%= t('Edit') %></a></span>
         </div>
         <form method="POST" action="/host/listings/<%= l._id %>/block" class="ap-inline">
           <label><%= t('Block from') %> <input type="date" name="from" min="<%= todayISO %>" required></label>

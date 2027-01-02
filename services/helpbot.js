@@ -10,6 +10,7 @@ const INTENTS = {
     dates: "Change my dates",
     cancel: "Cancel a booking",
     ticket: "My e-ticket / check-in",
+    address: "Address, door code, WiFi",
     host: "Talk to my host",
     account: "Login or password",
     safety: "Safety problem"
@@ -23,10 +24,12 @@ const WORDS = [
     ["payment", ["payment", "paid", "deduct", "debited", "kat gaya", "kat gaye", "cut", "charged", "upi", "card", "transaction", "भुगतान", "पेमेंट", "कट गया", "कट गए"]],
     ["dates", ["change date", "change my date", "change the date", "change booking date", "reschedule", "other dates", "new dates", "date badal", "dates badal", "date badl", "date change", "dates change", "तारीख बदल", "तारीखें बदल"]],
     ["cancel", ["cancel", "radd", "रद्द", "कैंसल"]],
+    ["address", ["exact address", "full address", "house address", "address of", "address kya", "address kaha", "address nahi", "address batao", "door code", "lock code", "key box", "keybox", "the key", "chabi", "wifi", "wi-fi", "how to get in", "how to reach", "how do i reach", "directions", "ghar ka pata", "poora pata", "pura pata", "kaise pahunch", "kaise pahuch", "पूरा पता", "सही पता", "घर का पता", "चाबी", "कोड क्या", "वाई-फ़ाई", "वाईफाई", "कैसे पहुँच"]],
     ["ticket", ["ticket", "e-ticket", "qr", "check in", "check-in", "checkin", "booking code", "slip", "invoice", "टिकट", "चेक इन"]],
     ["host", ["host", "owner", "contact", "message", "call host", "malik", "होस्ट", "मालिक"]],
-    ["account", ["login", "log in", "password", "sign in", "otp", "email verify", "verify", "account", "लॉगिन", "पासवर्ड", "अकाउंट"]],
-    ["booking", ["book", "booking", "reserve", "dates", "not working", "error", "nahi ho rahi", "nahi ho raha", "available", "बुकिंग", "बुक"]]
+    ["account", ["login", "log in", "password", "sign in", "otp", "email verify", "email address", "verify", "account", "लॉगिन", "पासवर्ड", "अकाउंट"]],
+    ["booking", ["book", "booking", "reserve", "dates", "not working", "error", "nahi ho rahi", "nahi ho raha", "available", "बुकिंग", "बुक"]],
+    ["address", ["address", "पता"]]
 ];
 
 function detectIntent(text) {
@@ -128,6 +131,16 @@ function answer(intent, { user, bookings = [], now = new Date() } = {}) {
             lines.push(`Your booking code is ${up.code} for ${title(up)}, check-in ${day(up.checkIn)}.`);
             lines.push("Show the QR code or this code to your host at check-in, with a photo ID.");
             actions.push(link("Download e-ticket (PDF)", `/bookings/${up._id}/slip.pdf`), link("Open booking", `/bookings/${up._id}`));
+            break;
+        }
+        case "address": {
+            if (!user) return need("Log in and I will show you where to find it.");
+            const up = mine.filter(b => b.stage === "confirmed" || b.stage === "checked_in").sort((a, b) => +new Date(a.checkIn) - +new Date(b.checkIn))[0];
+            if (!up) { lines.push("You have no upcoming confirmed booking. You get the exact address of a stay when your booking is confirmed."); actions.push(link("Find a stay", "/listings")); break; }
+            lines.push(`Open your booking ${up.code} (${title(up)}) and go to Address and check-in. The exact address is there.`);
+            lines.push(`If your host added a door code, the WiFi or how to get in, you see them in the same place from ${pricing.RULES.HALF_REFUND_HOURS / 24} days before check-in.`);
+            lines.push("Is something missing? Message your host from the same page.");
+            actions.push(link("Open booking", `/bookings/${up._id}#arrive`), link("Message host", `/bookings/${up._id}#chat`));
             break;
         }
         case "host": {

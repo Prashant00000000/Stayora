@@ -35,7 +35,7 @@ const bookingService = require("./services/bookingService.js");
 const { deleteListing } = require("./services/listingDelete.js");
 const alerts = require("./services/alerts.js");
 const pricing = require("./utils/pricing.js");
-const { CATEGORIES, AMENITIES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, MAX_REVIEW_PHOTOS, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
+const { CATEGORIES, AMENITIES, HOUSE_RULES, CATEGORY_KEYS, MAX_PHOTOS, MAX_UPLOAD, MAX_REVIEW_PHOTOS, PHOTO_CATEGORIES, inferCategory } = require("./utils/constants.js");
 const photoUtil = require("./utils/photos.js");
 const { applyDemoGalleries, markDemoListings } = require("./init/galleries.js");
 const seo = require("./routes/seo.js");
@@ -50,6 +50,7 @@ const SupportTicket = require("./Models/supportTicket.js");
 const announcementsSvc = require("./services/announcements.js");
 const notifySvc = require("./services/notify.js");
 const alternatives = require("./services/alternatives.js");
+const stayGuide = require("./services/stayGuide.js");
 const { cached, clearCache } = require("./utils/cache.js");
 
 // Optional packages: install nahi hon to app chalegi, bas wo protection band rahegi
@@ -187,6 +188,7 @@ app.engine('ejs', ejsmate);
 app.locals.CATEGORIES = CATEGORIES;
 app.locals.STAY_CATEGORIES = CATEGORIES;   // same list; pages like /support pass their own CATEGORIES, the footer reads this one
 app.locals.AMENITIES = AMENITIES;
+app.locals.HOUSE_RULES = HOUSE_RULES;
 app.locals.MAX_PHOTOS = MAX_PHOTOS;
 app.locals.MAX_UPLOAD = MAX_UPLOAD;
 app.locals.MAX_REVIEW_PHOTOS = MAX_REVIEW_PHOTOS;
@@ -1043,6 +1045,8 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
     const authorIds = [...new Set(reviews.filter(r => r.author).map(r => String(r.author)))];
     const reviewers = authorIds.length ? await User.find({ _id: { $in: authorIds }, avatar: { $exists: true } }).select("avatar disabled").lean() : [];
     const isOwner = !!(uid && listing.owner && String(listing.owner._id || listing.owner) === String(uid));
+    const isAdmin = !!(req.user && req.user.role === "admin");
+    const hasAddress = (isOwner || isAdmin) && (await stayGuide.added([listing._id])).size > 0;   // only the host and admins see whether it is there
     // Review control: apni listing par review nahi, aur (REVIEW_POLICY=stay) sirf wahi jo wahan ruka ho
     const reviewGate = !uid ? null : isOwner ? "owner" : (REVIEW_POLICY === "open" || hasStay) ? null : "no_stay";
 
@@ -1073,7 +1077,7 @@ app.get("/listings/:id", wrapAsync(async (req, res) => {
         isOwner,
         allowUnowned: ALLOW_UNOWNED,
         sold, wanted: wantedTaken ? wanted : null, similarStays,
-        isAdmin: !!(req.user && req.user.role === "admin")
+        isAdmin, hasAddress
     });
 }));
 
@@ -1357,6 +1361,9 @@ app.use(require("./routes/reviewPhotos.js")({ Listing, Review, wrapAsync, Expres
 app.use(require("./routes/host.js")({ Listing, Review, Booking, BookingNight, wrapAsync, Expresserror, isLoggedIn, setFlash, safePath }));
 app.use(require("./routes/admin.js")({ User, Listing, Booking, ContactMessage, wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash }));
 app.use(require("./routes/payouts.js")({ wrapAsync, Expresserror, isLoggedIn, requireAdmin, requirePermission, setFlash, makeLimiter }));   // after admin.js: its /admin checks and log run first
+
+// Exact address, door code, WiFi: the host writes them here, the guest of a confirmed booking sees them
+app.use(require("./routes/stayGuide.js")({ Listing, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));
 
 // Guest <-> host messages + inbox
 app.use(require("./routes/messages.js")({ Booking, User, wrapAsync, Expresserror, isLoggedIn, setFlash, makeLimiter }));

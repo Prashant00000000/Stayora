@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const { Schema } = mongoose;
-const { CATEGORY_KEYS, AMENITY_KEYS, PHOTO_CATEGORY_KEYS, MAX_PHOTOS } = require("../utils/constants.js");
+const { CATEGORY_KEYS, AMENITY_KEYS, HOUSE_RULE_KEYS, PHOTO_CATEGORY_KEYS, MAX_PHOTOS } = require("../utils/constants.js");
 const { okUrl, normalizeImages } = require("../utils/photos.js");
 
 // Ek photo: link, kis cheez ki hai (bedroom, pool...), aur zarurat ho to kisne li / kahan se (credit)
@@ -29,6 +29,9 @@ const listingSchema = new Schema({
 
     category:    { type: String, enum: { values: CATEGORY_KEYS, message: "Invalid category" }, index: true },
     amenities:   { type: [{ type: String, enum: AMENITY_KEYS }], default: [] },
+    // Everyone can read these before booking. The exact address and door code are not here: Models/stayGuide.js
+    houseRules:  { type: [{ type: String, enum: HOUSE_RULE_KEYS }], default: [] },
+    rulesNote:   { type: String, trim: true, maxlength: 500 },
     guests:      { type: Number, default: 2, min: 1, max: 20 },
     bedrooms:    { type: Number, default: 1, min: 0, max: 20 },
     beds:        { type: Number, default: 1, min: 0, max: 40 },

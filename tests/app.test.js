@@ -673,18 +673,7 @@ describe("booking widget, JSON errors, help pages", () => {
 
   it("PDF tickets and invoices only carry a test notice for test payments", async () => {
     const { buildSlip, buildInvoice } = require("../utils/pdf.js");
-    const zlib = require("zlib");
-    const textOf = (buf) => {   // pdfkit compresses page streams: inflate each one and join the text
-      const s = buf.toString("latin1"); let out = "", i = 0;
-      while ((i = s.indexOf(">>\nstream\n", i)) !== -1) {
-        const start = i + 10, e = s.indexOf("\nendstream", start);
-        if (e === -1) break;
-        try { out += zlib.inflateSync(Buffer.from(s.slice(start, e), "latin1")).toString("latin1"); } catch (x) { }
-        i = e + 10;
-      }
-      // Text is written as [<hex> kerning <hex> ...] TJ: join the hex pieces of each line back into words
-      return (out.match(/\[[^\]]*\] TJ/g) || []).map(tj => (tj.match(/<([0-9a-f]+)>/gi) || []).map(h => Buffer.from(h.slice(1, -1), "hex").toString("latin1")).join("")).join("\n");
-    };
+    const textOf = require("./pdf-text.js");
     const b = { code: "STY-PDF001", checkIn: new Date(), checkOut: new Date(Date.now() + 86400000), nights: 1, guests: 1, subtotal: 1000, tax: 50, serviceFee: 80, total: 1130, taxRate: 0.05,
       status: "confirmed", paymentStatus: "paid", guestName: "Test Guest", snapshot: { title: "Room", location: "Pune", country: "India" }, createdAt: new Date() };
     for (const build of [buildSlip, buildInvoice]) {
